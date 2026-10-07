@@ -13,3 +13,5 @@ uv.lock
 .venv
 
 # Data files
+# SDD scratch (subagent-driven-development)
+.superpowers/
