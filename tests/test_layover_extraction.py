@@ -45,15 +45,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
     ),
     ("1 stop2 hrAMSAmsterdam Airport Schiphol", ["AMS"]),
 ])
-def test_extrait_les_codes_descale(texte, attendu):
+def test_extracts_layover_codes(texte, attendu):
     assert extract_layover_codes(texte) == attendu
 
 
-def test_tolere_none():
+def test_tolerates_none():
     assert extract_layover_codes(None) == []
 
 
-def test_extract_layovers_from_html_respecte_lordre_de_parse_response():
+def test_extract_layovers_from_html_follows_parse_response_order():
     """Section 1 : 3 vols. Section 2 : 3 li, dernière tronquée → 2 vols.
     Total attendu : 5 entrées, dans l'ordre du document."""
     from fast_flights_patch import extract_layovers_from_html
@@ -68,13 +68,13 @@ def test_extract_layovers_from_html_respecte_lordre_de_parse_response():
     ]
 
 
-def test_extract_layovers_from_html_tolere_un_document_vide():
+def test_extract_layovers_from_html_tolerates_empty_document():
     from fast_flights_patch import extract_layovers_from_html
 
     assert extract_layovers_from_html("<div></div>") == []
 
 
-def test_le_patch_attache_layover_codes_aux_flight():
+def test_patch_attaches_layover_codes_to_flights():
     """parse_response patché doit rendre des Flight porteurs de layover_codes,
     alignés sur les vols, sans altérer les champs existants."""
     import fast_flights_patch  # applique les patches à l'import
@@ -94,7 +94,7 @@ def test_le_patch_attache_layover_codes_aux_flight():
     assert result.flights[0].price == "704"
 
 
-def test_le_patch_degrade_en_listes_vides_si_extract_layovers_leve(monkeypatch, capsys):
+def test_patch_degrades_to_empty_lists_when_extraction_raises(monkeypatch, capsys):
     """Si extract_layovers_from_html lève (DOM Google cassé), le patch ne doit
     pas planter : tous les vols reçoivent layover_codes=[] et un avertissement
     est affiché (pas de dégradation silencieuse)."""
@@ -117,7 +117,7 @@ def test_le_patch_degrade_en_listes_vides_si_extract_layovers_leve(monkeypatch, 
     assert "⚠️" in capsys.readouterr().out
 
 
-def test_le_patch_degrade_en_listes_vides_si_decompte_incoherent(monkeypatch, capsys):
+def test_patch_degrades_to_empty_lists_on_count_mismatch(monkeypatch, capsys):
     """Si extract_layovers_from_html rend un nombre de listes différent du
     nombre de vols (DOM Google modifié), le patch dégrade en listes vides par
     vol plutôt que de désaligner les escales — et avertit (pas de dégradation
@@ -140,7 +140,7 @@ def test_le_patch_degrade_en_listes_vides_si_decompte_incoherent(monkeypatch, ca
     assert "⚠️" in capsys.readouterr().out
 
 
-def test_cache_sérialise_et_relit_layover_codes(tmp_path, monkeypatch):
+def test_cache_roundtrips_layover_codes(tmp_path, monkeypatch):
     import cache
 
     monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "one_way"))
@@ -165,7 +165,7 @@ def test_cache_sérialise_et_relit_layover_codes(tmp_path, monkeypatch):
     assert relus[0].layover_codes == ["MAD"]
 
 
-def test_cache_ancien_format_relu_sans_layover_codes(tmp_path, monkeypatch):
+def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
     """Les 528 fichiers de cache existants n'ont pas le champ : ils doivent se
     relire en [] et non lever."""
     import json

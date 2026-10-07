@@ -8,7 +8,7 @@ def _route(carrier, gateway, seasonal=False):
     return DirectRoute(carrier=carrier, gateway=gateway, seasonal=seasonal)
 
 
-def test_normalize_carrier_retire_les_suffixes_usuels():
+def test_normalize_carrier_strips_common_suffixes():
     assert normalize_carrier("Plus Ultra Líneas Aéreas") == normalize_carrier(
         "Plus Ultra"
     )
@@ -16,14 +16,14 @@ def test_normalize_carrier_retire_les_suffixes_usuels():
     assert normalize_carrier("  LEVEL  ") == normalize_carrier("Level")
 
 
-def test_normalize_carrier_ne_rapproche_pas_des_compagnies_distinctes():
+def test_normalize_carrier_does_not_conflate_distinct_carriers():
     """Un faux positif ferait disparaître une compagnie de l'écart, donc
     perdrait silencieusement un hub. Pas de fuzzy matching."""
     assert normalize_carrier("Air Europa") != normalize_carrier("Air France")
     assert normalize_carrier("LATAM") != normalize_carrier("Level")
 
 
-def test_compute_gap_retire_les_compagnies_deja_vues():
+def test_compute_gap_drops_already_seen_carriers():
     network = [
         _route("Air France", "CDG"),
         _route("KLM", "AMS"),
@@ -35,7 +35,7 @@ def test_compute_gap_retire_les_compagnies_deja_vues():
     assert {r.gateway for r in gap} == {"MAD", "BCN"}
 
 
-def test_compute_gap_tolere_les_variantes_de_nom():
+def test_compute_gap_tolerates_name_variants():
     """'Plus Ultra' vu dans nos résultats doit neutraliser
     'Plus Ultra Líneas Aéreas' du réseau."""
     network = [_route("Plus Ultra Líneas Aéreas", "MAD"), _route("Level", "BCN")]
@@ -43,14 +43,14 @@ def test_compute_gap_tolere_les_variantes_de_nom():
     assert {r.gateway for r in gap} == {"BCN"}
 
 
-def test_compute_gap_premier_run_rend_tout_le_reseau():
+def test_compute_gap_first_run_returns_whole_network():
     """Au premier run le CSV est absent, seen est vide : on teste tout.
     Comportement sûr — on n'élimine rien par ignorance."""
     network = [_route("Air France", "CDG"), _route("Level", "BCN")]
     assert len(compute_gap(network, set())) == 2
 
 
-def test_seen_carriers_from_csv_lit_la_colonne_compagnies(tmp_path):
+def test_seen_carriers_from_csv_reads_carriers_column(tmp_path):
     from scrapers.hub_discovery import seen_carriers_from_csv
 
     csv = tmp_path / "google_flights.csv"
@@ -66,7 +66,7 @@ def test_seen_carriers_from_csv_lit_la_colonne_compagnies(tmp_path):
     }
 
 
-def test_seen_carriers_from_csv_absent_rend_un_set_vide(tmp_path):
+def test_seen_carriers_from_csv_missing_returns_empty_set(tmp_path):
     from scrapers.hub_discovery import seen_carriers_from_csv
 
     assert seen_carriers_from_csv(str(tmp_path / "inexistant.csv")) == set()

@@ -16,7 +16,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 LIM_TABLE = (FIXTURES / "wikipedia_lim_destinations.html").read_text(encoding="utf-8")
 
 
-def test_extrait_les_lignes_compagnie_destination():
+def test_extracts_carrier_destination_rows():
     lignes = parse_destinations_table(LIM_TABLE)
     assert len(lignes) > 40, "la table LIM compte 75 liens de destination"
     compagnies = {c for c, _, _ in lignes}
@@ -25,7 +25,7 @@ def test_extrait_les_lignes_compagnie_destination():
     assert "Air Europa" in compagnies
 
 
-def test_resout_les_titres_darticle_pas_les_libelles():
+def test_resolves_article_titles_not_display_labels():
     """Le libellé affiché est 'Madrid', le titre d'article est tout autre —
     c'est le titre qu'il faut, c'est lui qui résout en IATA."""
     lignes = parse_destinations_table(LIM_TABLE)
@@ -34,14 +34,14 @@ def test_resout_les_titres_darticle_pas_les_libelles():
     assert "Madrid" in plus_ultra[0] and "Barajas" in plus_ultra[0]
 
 
-def test_ignore_les_liens_de_citation():
+def test_ignores_citation_links():
     """Les <sup> de référence contiennent des <a href='#cite_note-N'> : aucun
     ne doit se retrouver pris pour une destination."""
     lignes = parse_destinations_table(LIM_TABLE)
     assert not [t for _, t, _ in lignes if t.startswith("#") or "cite_note" in t]
 
 
-def test_detecte_les_destinations_saisonnieres():
+def test_detects_seasonal_destinations():
     """Air Canada : Montréal–Trudeau en régulier, Toronto–Pearson après
     <b>Seasonal:</b>."""
     lignes = parse_destinations_table(LIM_TABLE)
@@ -52,11 +52,11 @@ def test_detecte_les_destinations_saisonnieres():
     assert toronto and air_canada[toronto[0]] is True
 
 
-def test_table_vide_rend_une_liste_vide():
+def test_empty_table_returns_empty_list():
     assert parse_destinations_table("<table class='wikitable'></table>") == []
 
 
-def test_absence_de_table_degrade_avec_avertissement_visible(capsys):
+def test_missing_table_degrades_with_visible_warning(capsys):
     """Un fragment sans <table> n'est pas une table vide légitime (la Task 4
     aurait dû en isoler une) : le signal perdu doit rester visible — pas de
     dégradation silencieuse — même si le résultat rendu est [] dans les deux cas."""
@@ -77,7 +77,7 @@ def _fetch_factice(reponses):
     return fetch
 
 
-def test_resolve_airport_article_enchaine_wikidata():
+def test_resolve_airport_article_chains_wikidata():
     fetch = _fetch_factice([
         {"query": {"search": [{"title": "Q1142219"}]}},
         {"entities": {"Q1142219": {"sitelinks": {
@@ -89,12 +89,12 @@ def test_resolve_airport_article_enchaine_wikidata():
     assert fetch.calls[0][1]["srsearch"] == "haswbstatement:P238=LIM"
 
 
-def test_resolve_airport_article_rend_none_si_introuvable():
+def test_resolve_airport_article_returns_none_when_not_found():
     fetch = _fetch_factice([{"query": {"search": []}}])
     assert resolve_airport_article("ZZZ", fetch=fetch) is None
 
 
-def test_resolve_titles_to_iata_demande_les_redirections():
+def test_resolve_titles_to_iata_requests_redirects():
     """Sans redirects=1, les deux variantes de titre de Madrid comptent pour
     deux passerelles distinctes et l'écart est faussé. Non négociable."""
     fetch = _fetch_factice([
@@ -122,7 +122,7 @@ def test_resolve_titles_to_iata_demande_les_redirections():
     }
 
 
-def test_resolve_titles_to_iata_ignore_les_entites_sans_p238():
+def test_resolve_titles_to_iata_skips_entities_without_p238():
     fetch = _fetch_factice([
         {"query": {"pages": [
             {"title": "Lima", "pageprops": {"wikibase_item": "Q2868"}}]}},
@@ -131,7 +131,7 @@ def test_resolve_titles_to_iata_ignore_les_entites_sans_p238():
     assert resolve_titles_to_iata(["Lima"], fetch=fetch) == {}
 
 
-def test_fetch_destination_network_compose_la_chaine():
+def test_fetch_destination_network_composes_the_chain():
     table = (
         '<table class="wikitable">'
         "<tr><th>Airlines</th><th>Destinations</th></tr>"
@@ -163,7 +163,7 @@ def test_fetch_destination_network_compose_la_chaine():
     }
 
 
-def test_fetch_destination_network_compte_les_non_resolues():
+def test_fetch_destination_network_counts_unresolved():
     table = (
         '<table class="wikitable">'
         "<tr><th>Airlines</th><th>Destinations</th></tr>"
@@ -183,7 +183,7 @@ def test_fetch_destination_network_compte_les_non_resolues():
     assert unresolved == 1
 
 
-def test_fetch_destination_network_article_introuvable(capsys):
+def test_fetch_destination_network_article_not_found(capsys):
     """Un code IATA sans article résolu n'est pas un aéroport à zéro
     destination : les deux rendent ([], 0), mais seul le premier est un
     signal perdu — il doit rester visible (pas de dégradation silencieuse)."""
@@ -192,7 +192,7 @@ def test_fetch_destination_network_article_introuvable(capsys):
     assert "⚠️" in capsys.readouterr().out
 
 
-def test_destinations_table_ignore_les_tables_decoy():
+def test_destinations_table_ignores_decoy_tables():
     """Un article d'aéroport contient plusieurs table.wikitable (trafic
     annuel, classement des liaisons) : seule celle aux en-têtes
     Airlines/Destinations doit être retenue, sinon le gap serait calculé sur

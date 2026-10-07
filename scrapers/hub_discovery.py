@@ -22,7 +22,7 @@ from scrapers.wiki_network import DirectRoute
 # Suffixes purement commerciaux : « Delta » et « Delta Air Lines » sont la même
 # compagnie. Liste volontairement courte — un rapprochement erroné ferait
 # disparaître une compagnie de l'écart, donc perdrait un hub silencieusement.
-_SUFFIXES_COMPAGNIE = (
+_CARRIER_SUFFIXES = (
     "lineas aereas", "líneas aéreas",
     "air lines", "airlines", "airways", "air",
 )
@@ -38,9 +38,9 @@ def normalize_carrier(name: str) -> str:
     if not name:
         return ""
     key = name.casefold().strip()
-    for suffixe in _SUFFIXES_COMPAGNIE:
-        if key.endswith(" " + suffixe):
-            key = key[: -len(suffixe) - 1].strip()
+    for suffix in _CARRIER_SUFFIXES:
+        if key.endswith(" " + suffix):
+            key = key[: -len(suffix) - 1].strip()
             break
     return _NON_ALPHANUM_RE.sub("", key)
 

@@ -27,7 +27,7 @@
 
 | Fichier | Responsabilité | État |
 |---|---|---|
-| `utils.py` | + `extract_layover_codes` — parsing pur d'une cellule d'escale | Modifié |
+| `utils.py` | + `extract_layover_codes` — parsing pur d'une cell d'escale | Modifié |
 | `fast_flights_patch.py` | + `extract_layovers_from_html` et `patch_fast_flights_layovers()` — capture les codes d'escale que `parse_response` jette | Étendu (additif) |
 | `cache.py` | + sérialisation de `layover_codes` dans le cache round-trip | Étendu (additif) |
 | `scrapers/wiki_network.py` | **Nouveau.** Acquisition : réseau de vols directs d'un aéroport depuis Wikipédia/Wikidata. Aucune logique de décision. | Créé |
@@ -65,7 +65,7 @@ Montréal–Trudeau International Airport      → Q736627 → YUL
 
 **Table LIM** : `table.wikitable` d'en-têtes `['Airlines', 'Destinations']`, 33 lignes de données, 75 liens de destination uniques, **tous** vers des articles d'aéroport. Marqueur saisonnier balisé `<b>Seasonal:</b>` (2 lignes sur 33).
 
-**Formats de cellule d'escale vus par selectolax** (`.text()` concatène, il n'y a **pas** de `\n` — le `\n` visible via Playwright `innerText` n'existe pas ici) :
+**Formats de cell d'escale vus par selectolax** (`.text()` concatène, il n'y a **pas** de `\n` — le `\n` visible via Playwright `innerText` n'existe pas ici) :
 
 ```
 'Nonstop'
@@ -141,11 +141,11 @@ from utils import extract_layover_codes
     ),
     ("1 stop2 hrAMSAmsterdam Airport Schiphol", ["AMS"]),
 ])
-def test_extrait_les_codes_descale(texte, expected):
+def test_extracts_layover_codes(texte, expected):
     assert extract_layover_codes(texte) == expected
 
 
-def test_tolere_none():
+def test_tolerates_none():
     assert extract_layover_codes(None) == []
 ```
 
@@ -159,7 +159,7 @@ Expected: FAIL — `ImportError: cannot import name 'extract_layover_codes' from
 Ajouter en fin de `utils.py` :
 
 ```python
-# Google concatène « <durée> <IATA><nom complet de l'aéroport> » dans la cellule
+# Google concatène « <durée> <IATA><nom complet de l'aéroport> » dans la cell
 # d'escale. On s'ancre sur l'unité de durée à gauche et sur la majuscule du nom
 # à droite : `\b([A-Z]{3})\b` ne marche PAS, il n'y a pas de frontière de mot
 # entre « AMS » et « Amsterdam ». Regex validée sur 14 formats réels.
@@ -167,7 +167,7 @@ _LAYOVER_CODE_RE = re.compile(r"(?:hr|min)\s*([A-Z]{3})(?=[A-Z])")
 
 
 def extract_layover_codes(stop_cell_text: str | None) -> list[str]:
-    """Codes IATA des escales lus dans le texte d'une cellule `.BbR8Ec`.
+    """Codes IATA des escales lus dans le texte d'une cell `.BbR8Ec`.
 
     '1 stop2 hr 15 min AMSAmsterdam Airport Schiphol' → ['AMS']
     'Nonstop'                                        → []
@@ -215,7 +215,7 @@ git commit -m "feat(utils): extract_layover_codes depuis les cellules d'escale G
 
 - [ ] **Step 1: Créer la fixture**
 
-Créer `tests/fixtures/google_flights_layovers.html`. Les textes de cellule sont des captures réelles ; la structure réplique les sélecteurs qu'utilise `parse_response` (`div[jsname="IWWDBc"]` / `div[jsname="YdtKid"]`, `ul.Rk10dc li`, `.BbR8Ec`).
+Créer `tests/fixtures/google_flights_layovers.html`. Les textes de cell sont des captures réelles ; la structure réplique les sélecteurs qu'utilise `parse_response` (`div[jsname="IWWDBc"]` / `div[jsname="YdtKid"]`, `ul.Rk10dc li`, `.BbR8Ec`).
 
 ```html
 <!-- Fixture minimale : 2 sections, formats d'escale réels (CDG→LIM 2026-11-20).
@@ -271,7 +271,7 @@ from pathlib import Path
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_extract_layovers_from_html_respecte_lordre_de_parse_response():
+def test_extract_layovers_from_html_follows_parse_response_order():
     """Section 1 : 3 vols. Section 2 : 3 li, dernière tronquée → 2 vols.
     Total attendu : 5 entrées, dans l'ordre du document."""
     from fast_flights_patch import extract_layovers_from_html
@@ -286,13 +286,13 @@ def test_extract_layovers_from_html_respecte_lordre_de_parse_response():
     ]
 
 
-def test_extract_layovers_from_html_tolere_un_document_vide():
+def test_extract_layovers_from_html_tolerates_empty_document():
     from fast_flights_patch import extract_layovers_from_html
 
     assert extract_layovers_from_html("<div></div>") == []
 
 
-def test_le_patch_attache_layover_codes_aux_flight():
+def test_patch_attaches_layover_codes_to_flights():
     """parse_response patché doit rendre des Flight porteurs de layover_codes,
     alignés sur les vols, sans altérer les champs existants."""
     import fast_flights_patch  # applique les patches à l'import
@@ -312,7 +312,7 @@ def test_le_patch_attache_layover_codes_aux_flight():
     assert result.flights[0].price == "704"
 
 
-def test_cache_sérialise_et_relit_layover_codes(tmp_path, monkeypatch):
+def test_cache_roundtrips_layover_codes(tmp_path, monkeypatch):
     import cache
 
     monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "one_way"))
@@ -337,7 +337,7 @@ def test_cache_sérialise_et_relit_layover_codes(tmp_path, monkeypatch):
     assert relus[0].layover_codes == ["MAD"]
 
 
-def test_cache_ancien_format_relu_sans_layover_codes(tmp_path, monkeypatch):
+def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
     """Les 528 fichiers de cache existants n'ont pas le champ : ils doivent se
     relire en [] et non lever."""
     import json
@@ -530,7 +530,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 LIM_TABLE = (FIXTURES / "wikipedia_lim_destinations.html").read_text(encoding="utf-8")
 
 
-def test_extrait_les_lignes_compagnie_destination():
+def test_extracts_carrier_destination_rows():
     rows = parse_destinations_table(LIM_TABLE)
     assert len(rows) > 40, "la table LIM compte 75 liens de destination"
     carriers = {c for c, _, _ in rows}
@@ -539,7 +539,7 @@ def test_extrait_les_lignes_compagnie_destination():
     assert "Air Europa" in carriers
 
 
-def test_resout_les_titres_darticle_pas_les_libelles():
+def test_resolves_article_titles_not_display_labels():
     """Le libellé affiché est 'Madrid', le titre d'article est tout autre —
     c'est le titre qu'il faut, c'est lui qui résout en IATA."""
     rows = parse_destinations_table(LIM_TABLE)
@@ -548,14 +548,14 @@ def test_resout_les_titres_darticle_pas_les_libelles():
     assert "Madrid" in plus_ultra[0] and "Barajas" in plus_ultra[0]
 
 
-def test_ignore_les_liens_de_citation():
+def test_ignores_citation_links():
     """Les <sup> de référence contiennent des <a href='#cite_note-N'> : aucun
     ne doit se retrouver pris pour une destination."""
     rows = parse_destinations_table(LIM_TABLE)
     assert not [t for _, t, _ in rows if t.startswith("#") or "cite_note" in t]
 
 
-def test_detecte_les_destinations_saisonnieres():
+def test_detects_seasonal_destinations():
     """Air Canada : Montréal–Trudeau en régulier, Toronto–Pearson après
     <b>Seasonal:</b>."""
     rows = parse_destinations_table(LIM_TABLE)
@@ -566,7 +566,7 @@ def test_detecte_les_destinations_saisonnieres():
     assert toronto and air_canada[toronto[0]] is True
 
 
-def test_table_vide_rend_une_liste_vide():
+def test_empty_table_returns_empty_list():
     assert parse_destinations_table("<table class='wikitable'></table>") == []
 ```
 
@@ -605,13 +605,13 @@ class DirectRoute:
     seasonal: bool
 
 
-# Le marqueur saisonnier est balisé <b>Seasonal:</b> dans le HTML de la cellule
+# Le marqueur saisonnier est balisé <b>Seasonal:</b> dans le HTML de la cell
 # (vérifié : 2 lignes sur 33 dans la table LIM). Tout ce qui suit est saisonnier.
 _SEASONAL_SPLIT_RE = re.compile(r"<b>\s*Seasonal\s*:?\s*</b>", re.IGNORECASE)
 
 
 def _titles_from_fragment(fragment_html: str) -> list[str]:
-    """Titres d'articles des liens de destination d'un fragment de cellule.
+    """Titres d'articles des liens de destination d'un fragment de cell.
 
     Ne garde que les `/wiki/...` sans `:` — exclut les `#cite_note-N` des
     références et les liens d'espace de noms (File:, Help:...).
@@ -714,7 +714,7 @@ def _fetch_factice(reponses):
     return fetch
 
 
-def test_resolve_airport_article_enchaine_wikidata():
+def test_resolve_airport_article_chains_wikidata():
     fetch = _fetch_factice([
         {"query": {"search": [{"title": "Q1142219"}]}},
         {"entities": {"Q1142219": {"sitelinks": {
@@ -726,12 +726,12 @@ def test_resolve_airport_article_enchaine_wikidata():
     assert fetch.calls[0][1]["srsearch"] == "haswbstatement:P238=LIM"
 
 
-def test_resolve_airport_article_rend_none_si_introuvable():
+def test_resolve_airport_article_returns_none_when_not_found():
     fetch = _fetch_factice([{"query": {"search": []}}])
     assert resolve_airport_article("ZZZ", fetch=fetch) is None
 
 
-def test_resolve_titles_to_iata_demande_les_redirections():
+def test_resolve_titles_to_iata_requests_redirects():
     """Sans redirects=1, les deux variantes de titre de Madrid comptent pour
     deux passerelles distinctes et l'écart est faussé. Non négociable."""
     fetch = _fetch_factice([
@@ -759,7 +759,7 @@ def test_resolve_titles_to_iata_demande_les_redirections():
     }
 
 
-def test_resolve_titles_to_iata_ignore_les_entites_sans_p238():
+def test_resolve_titles_to_iata_skips_entities_without_p238():
     fetch = _fetch_factice([
         {"query": {"pages": [
             {"title": "Lima", "pageprops": {"wikibase_item": "Q2868"}}]}},
@@ -768,7 +768,7 @@ def test_resolve_titles_to_iata_ignore_les_entites_sans_p238():
     assert resolve_titles_to_iata(["Lima"], fetch=fetch) == {}
 
 
-def test_fetch_destination_network_compose_la_chaine():
+def test_fetch_destination_network_composes_the_chain():
     table = (
         '<table class="wikitable">'
         "<tr><th>Airlines</th><th>Destinations</th></tr>"
@@ -800,7 +800,7 @@ def test_fetch_destination_network_compose_la_chaine():
     }
 
 
-def test_fetch_destination_network_compte_les_non_resolues():
+def test_fetch_destination_network_counts_unresolved():
     table = (
         '<table class="wikitable">'
         "<tr><th>Airlines</th><th>Destinations</th></tr>"
@@ -820,7 +820,7 @@ def test_fetch_destination_network_compte_les_non_resolues():
     assert unresolved == 1
 
 
-def test_fetch_destination_network_article_introuvable():
+def test_fetch_destination_network_article_not_found():
     fetch = _fetch_factice([{"query": {"search": []}}])
     assert fetch_destination_network("ZZZ", fetch=fetch) == ([], 0)
 ```
@@ -994,7 +994,7 @@ def _destinations_table(html: str) -> str:
     return ""
 ```
 
-Note : `parse_destinations_table` accepte déjà un fragment `<table>`. `_table_des_destinations` rendant `""`, `LexborHTMLParser("").css_first("table")` vaut `None` et le parser rend `[]` — le chemin dégradé est déjà couvert par `test_table_vide_rend_une_liste_vide`.
+Note : `parse_destinations_table` accepte déjà un fragment `<table>`. `_table_des_destinations` rendant `""`, `LexborHTMLParser("").css_first("table")` vaut `None` et le parser rend `[]` — le chemin dégradé est déjà couvert par `test_empty_table_returns_empty_list`.
 
 - [ ] **Step 4: Lancer les tests pour vérifier qu'ils passent**
 
@@ -1057,7 +1057,7 @@ def _route(carrier, gateway, seasonal=False):
     return DirectRoute(carrier=carrier, gateway=gateway, seasonal=seasonal)
 
 
-def test_normalize_carrier_retire_les_suffixes_usuels():
+def test_normalize_carrier_strips_common_suffixes():
     assert normalize_carrier("Plus Ultra Líneas Aéreas") == normalize_carrier(
         "Plus Ultra"
     )
@@ -1065,14 +1065,14 @@ def test_normalize_carrier_retire_les_suffixes_usuels():
     assert normalize_carrier("  LEVEL  ") == normalize_carrier("Level")
 
 
-def test_normalize_carrier_ne_rapproche_pas_des_compagnies_distinctes():
+def test_normalize_carrier_does_not_conflate_distinct_carriers():
     """Un faux positif ferait disparaître une compagnie de l'écart, donc
     perdrait silencieusement un hub. Pas de fuzzy matching."""
     assert normalize_carrier("Air Europa") != normalize_carrier("Air France")
     assert normalize_carrier("LATAM") != normalize_carrier("Level")
 
 
-def test_compute_gap_retire_les_compagnies_deja_vues():
+def test_compute_gap_drops_already_seen_carriers():
     network = [
         _route("Air France", "CDG"),
         _route("KLM", "AMS"),
@@ -1084,7 +1084,7 @@ def test_compute_gap_retire_les_compagnies_deja_vues():
     assert {r.gateway for r in gap} == {"MAD", "BCN"}
 
 
-def test_compute_gap_tolere_les_variantes_de_nom():
+def test_compute_gap_tolerates_name_variants():
     """'Plus Ultra' vu dans nos résultats doit neutraliser
     'Plus Ultra Líneas Aéreas' du réseau."""
     network = [_route("Plus Ultra Líneas Aéreas", "MAD"), _route("Level", "BCN")]
@@ -1092,14 +1092,14 @@ def test_compute_gap_tolere_les_variantes_de_nom():
     assert {r.gateway for r in gap} == {"BCN"}
 
 
-def test_compute_gap_premier_run_rend_tout_le_reseau():
+def test_compute_gap_first_run_returns_whole_network():
     """Au premier run le CSV est absent, seen est vide : on teste tout.
     Comportement sûr — on n'élimine rien par ignorance."""
     network = [_route("Air France", "CDG"), _route("Level", "BCN")]
     assert len(compute_gap(network, set())) == 2
 
 
-def test_seen_carriers_from_csv_lit_la_colonne_compagnies(tmp_path):
+def test_seen_carriers_from_csv_reads_carriers_column(tmp_path):
     from scrapers.hub_discovery import seen_carriers_from_csv
 
     csv = tmp_path / "google_flights.csv"
@@ -1115,7 +1115,7 @@ def test_seen_carriers_from_csv_lit_la_colonne_compagnies(tmp_path):
     }
 
 
-def test_seen_carriers_from_csv_absent_rend_un_set_vide(tmp_path):
+def test_seen_carriers_from_csv_missing_returns_empty_set(tmp_path):
     from scrapers.hub_discovery import seen_carriers_from_csv
 
     assert seen_carriers_from_csv(str(tmp_path / "inexistant.csv")) == set()
@@ -1155,7 +1155,7 @@ from scrapers.wiki_network import DirectRoute
 # Suffixes purement commerciaux : « Delta » et « Delta Air Lines » sont la même
 # compagnie. Liste volontairement courte — un rapprochement erroné ferait
 # disparaître une compagnie de l'écart, donc perdrait un hub silencieusement.
-_SUFFIXES_COMPAGNIE = (
+_CARRIER_SUFFIXES = (
     "lineas aereas", "líneas aéreas",
     "air lines", "airlines", "airways", "air",
 )
@@ -1171,9 +1171,9 @@ def normalize_carrier(name: str) -> str:
     if not name:
         return ""
     key = name.casefold().strip()
-    for suffixe in _SUFFIXES_COMPAGNIE:
-        if key.endswith(" " + suffixe):
-            key = key[: -len(suffixe) - 1].strip()
+    for suffix in _CARRIER_SUFFIXES:
+        if key.endswith(" " + suffix):
+            key = key[: -len(suffix) - 1].strip()
             break
     return _NON_ALPHANUM_RE.sub("", key)
 
@@ -1281,7 +1281,7 @@ Ajouter à `tests/test_hub_discovery.py` :
 from scrapers.hub_discovery import HubCandidate, rank_candidates
 
 
-def test_rank_candidates_elimine_les_leg1_trop_chers():
+def test_rank_candidates_drops_expensive_leg1():
     gap = [_route("Plus Ultra", "MAD"), _route("Sky Airline", "MIA")]
     classement = rank_candidates(
         gap,
@@ -1293,7 +1293,7 @@ def test_rank_candidates_elimine_les_leg1_trop_chers():
     assert [c.gateway for c in classement] == ["MAD"]
 
 
-def test_rank_candidates_elimine_les_passerelles_sans_prix_leg1():
+def test_rank_candidates_drops_gateways_without_leg1_price():
     """Pas de sonde réussie = passerelle inatteignable, on n'invente pas."""
     gap = [_route("Plus Ultra", "MAD")]
     assert rank_candidates(
@@ -1302,7 +1302,7 @@ def test_rank_candidates_elimine_les_passerelles_sans_prix_leg1():
     ) == []
 
 
-def test_rank_candidates_ordonne_par_escales_observees_puis_prix():
+def test_rank_candidates_orders_by_observed_layovers_then_price():
     gap = [
         _route("A", "MAD"), _route("B", "BCN"), _route("C", "LIS"),
     ]
@@ -1318,7 +1318,7 @@ def test_rank_candidates_ordonne_par_escales_observees_puis_prix():
     assert [c.gateway for c in classement] == ["MAD", "BCN", "LIS"]
 
 
-def test_rank_candidates_applique_le_cap():
+def test_rank_candidates_applies_cap():
     gap = [_route(f"C{i}", f"H{i}") for i in range(10)]
     prix = {f"H{i}": (float(10 + i), "CDG") for i in range(10)}
     classement = rank_candidates(
@@ -1329,7 +1329,7 @@ def test_rank_candidates_applique_le_cap():
     assert [c.gateway for c in classement] == ["H0", "H1", "H2"]
 
 
-def test_rank_candidates_regroupe_les_compagnies_par_passerelle():
+def test_rank_candidates_groups_carriers_by_gateway():
     gap = [
         _route("Plus Ultra", "MAD"),
         _route("Iberojet", "MAD"),
@@ -1345,7 +1345,7 @@ def test_rank_candidates_regroupe_les_compagnies_par_passerelle():
     assert by_gateway["MAD"].best_leg1_from == "ORY"
 
 
-def test_count_observed_layovers_agrege_le_cache(tmp_path, monkeypatch):
+def test_count_observed_layovers_aggregates_cache(tmp_path, monkeypatch):
     import json
     from datetime import datetime
 
@@ -1370,7 +1370,7 @@ def test_count_observed_layovers_agrege_le_cache(tmp_path, monkeypatch):
     assert hub_discovery.count_observed_layovers() == {"AMS": 2, "MAD": 1}
 
 
-def test_count_observed_layovers_cache_absent(tmp_path, monkeypatch):
+def test_count_observed_layovers_missing_cache(tmp_path, monkeypatch):
     import cache
     from scrapers import hub_discovery
 
@@ -1410,7 +1410,7 @@ def count_observed_layovers() -> dict[str, int]:
 
     if not os.path.isdir(ROUND_TRIP_CACHE):
         return {}
-    compteur: dict[str, int] = defaultdict(int)
+    counter: dict[str, int] = defaultdict(int)
     for name in os.listdir(ROUND_TRIP_CACHE):
         if not name.endswith(".json"):
             continue
@@ -1421,8 +1421,8 @@ def count_observed_layovers() -> dict[str, int]:
             continue
         for vol in data.get("flights") or []:
             for code in vol.get("layover_codes") or []:
-                compteur[code] += 1
-    return dict(compteur)
+                counter[code] += 1
+    return dict(counter)
 
 
 def rank_candidates(
@@ -1509,7 +1509,7 @@ class _VolFactice:
         self.name = "Test Air"
 
 
-async def test_probe_leg1_retient_le_moins_cher_par_passerelle():
+async def test_probe_leg1_keeps_cheapest_per_gateway():
     calls = []
 
     def search(date_dep, from_ap, to_ap, max_results):
@@ -1526,7 +1526,7 @@ async def test_probe_leg1_retient_le_moins_cher_par_passerelle():
     assert len(calls) == 4
 
 
-async def test_probe_leg1_ignore_les_passerelles_sans_vol():
+async def test_probe_leg1_skips_gateways_without_flights():
     def search(date_dep, from_ap, to_ap, max_results):
         return []
 
@@ -1536,7 +1536,7 @@ async def test_probe_leg1_ignore_les_passerelles_sans_vol():
     assert result == {}
 
 
-async def test_probe_leg1_saute_passerelle_egale_au_depart():
+async def test_probe_leg1_skips_gateway_equal_to_departure():
     """CDG comme passerelle depuis CDG n'a pas de sens — pas de requête."""
     calls = []
 
@@ -1550,7 +1550,7 @@ async def test_probe_leg1_saute_passerelle_egale_au_depart():
     assert ("CDG", "CDG") not in calls
 
 
-async def test_probe_leg1_survit_a_une_exception_de_recherche():
+async def test_probe_leg1_survives_search_exception():
     def search(date_dep, from_ap, to_ap, max_results):
         if to_ap == "MAD":
             raise RuntimeError("timeout simulé")
@@ -1697,7 +1697,7 @@ SELF_TRANSFER_HUBS = None
 Ajouter à `tests/test_hub_discovery.py` :
 
 ```python
-def test_cache_discovery_aller_retour(tmp_path, monkeypatch):
+def test_discovery_cache_roundtrip(tmp_path, monkeypatch):
     from scrapers import hub_discovery
 
     path = tmp_path / "hub_discovery.json"
@@ -1707,7 +1707,7 @@ def test_cache_discovery_aller_retour(tmp_path, monkeypatch):
     assert hub_discovery._load_discovery(["LIM"]) == ["MAD", "BCN"]
 
 
-def test_cache_discovery_expire(tmp_path, monkeypatch):
+def test_discovery_cache_expires(tmp_path, monkeypatch):
     import json
     from datetime import datetime, timedelta
 
@@ -1723,7 +1723,7 @@ def test_cache_discovery_expire(tmp_path, monkeypatch):
     assert hub_discovery._load_discovery(["LIM"]) is None
 
 
-def test_cache_discovery_invalide_si_arrivees_changent(tmp_path, monkeypatch):
+def test_discovery_cache_invalid_when_arrivals_change(tmp_path, monkeypatch):
     """Changer ARRIVAL_AIRPORTS change le réseau, donc les hubs."""
     from scrapers import hub_discovery
 
@@ -1734,7 +1734,7 @@ def test_cache_discovery_invalide_si_arrivees_changent(tmp_path, monkeypatch):
     assert hub_discovery._load_discovery(["LIM", "CUZ"]) is None
 
 
-def test_cache_discovery_corrompu_traite_comme_un_miss(tmp_path, monkeypatch):
+def test_discovery_cache_corrupt_treated_as_miss(tmp_path, monkeypatch):
     from scrapers import hub_discovery
 
     path = tmp_path / "hub_discovery.json"
@@ -2011,7 +2011,7 @@ COMBO_B = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "CUZ")
 COMBO_C = (date(2026, 11, 27), date(2026, 12, 20), 23, "CDG", "LIM")
 
 
-def test_six_requetes_par_combo_et_hub():
+def test_six_queries_per_combo_and_hub():
     """leg1 jour J + leg1 veille + leg2 + leg3 + leg4 jour R + leg4 lendemain."""
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     assert queries == {
@@ -2024,7 +2024,7 @@ def test_six_requetes_par_combo_et_hub():
     }
 
 
-def test_deduplique_les_legs_partages_entre_combos():
+def test_deduplicates_legs_shared_across_combos():
     """COMBO_A et COMBO_B partagent les dates et le départ : les requêtes leg1
     et leg4 sont identiques, elles ne doivent apparaître qu'une fois. C'est tout
     l'intérêt de la passe collect."""
@@ -2037,23 +2037,23 @@ def test_deduplique_les_legs_partages_entre_combos():
     assert (date(2026, 12, 13), "CUZ", "MAD") in deux
 
 
-def test_dates_distinctes_ne_sont_pas_dedupliquees():
+def test_distinct_dates_are_not_deduplicated():
     queries = collect_leg_queries([COMBO_A, COMBO_C], ["MAD"])
     assert len(queries) == 12
 
 
-def test_saute_le_hub_egal_au_depart_ou_a_larrivee():
+def test_skips_hub_equal_to_departure_or_arrival():
     assert collect_leg_queries([COMBO_A], ["CDG"]) == set()
     assert collect_leg_queries([COMBO_A], ["LIM"]) == set()
 
 
-def test_plusieurs_hubs_multiplient_les_requetes():
+def test_several_hubs_multiply_queries():
     queries = collect_leg_queries([COMBO_A], ["MAD", "BCN"])
     assert len(queries) == 12
     assert {h for _, _, h in queries} | {h for _, h, _ in queries} >= {"MAD", "BCN"}
 
 
-def test_sans_veille_ni_lendemain(monkeypatch):
+def test_without_day_before_or_after(monkeypatch):
     from scrapers import self_transfer_builder
 
     monkeypatch.setattr(
@@ -2152,7 +2152,7 @@ class _Leg:
         self.stops = 0
 
 
-async def test_fetch_legs_une_requete_par_cle():
+async def test_fetch_legs_one_request_per_key():
     calls = []
 
     def search(date_dep, from_ap, to_ap, max_results):
@@ -2167,7 +2167,7 @@ async def test_fetch_legs_une_requete_par_cle():
     assert set(legs) == queries
 
 
-async def test_fetch_legs_isole_les_echecs():
+async def test_fetch_legs_isolates_failures():
     """Une recherche qui lève ne doit pas faire tomber les autres."""
     def search(date_dep, from_ap, to_ap, max_results):
         if to_ap == "MAD" and from_ap == "CDG":
@@ -2181,14 +2181,14 @@ async def test_fetch_legs_isole_les_echecs():
     assert legs[(date(2026, 11, 20), "MAD", "LIM")] != []
 
 
-async def test_fetch_legs_ensemble_vide():
+async def test_fetch_legs_empty_set():
     async def _never_called(*a, **k):
         raise AssertionError("ne doit pas être appelé")
 
     assert await fetch_legs_async(set(), search=_never_called) == {}
 
 
-async def test_fetch_legs_normalise_none_en_liste_vide():
+async def test_fetch_legs_normalises_none_to_empty_list():
     def search(date_dep, from_ap, to_ap, max_results):
         return None
 
@@ -2320,7 +2320,7 @@ def _legs_coherents():
     }
 
 
-def test_combine_offers_construit_une_offre_sans_reseau():
+def test_combine_offers_builds_offer_without_network():
     offers = combine_offers([COMBO_A], ["MAD"], _legs_coherents())
     assert len(offers) == 1
     offer = offers[0]
@@ -2332,18 +2332,18 @@ def test_combine_offers_construit_une_offre_sans_reseau():
     assert "MAD" in offer.escale
 
 
-def test_combine_offers_sans_legs_ne_produit_rien():
+def test_combine_offers_without_legs_produces_nothing():
     assert combine_offers([COMBO_A], ["MAD"], {}) == []
 
 
-def test_combine_offers_leg_manquant_au_milieu():
+def test_combine_offers_missing_middle_leg():
     """Si leg2 manque, aucune offre — pas d'exception."""
     legs = _legs_coherents()
     del legs[(date(2026, 11, 20), "MAD", "LIM")]
     assert combine_offers([COMBO_A], ["MAD"], legs) == []
 
 
-def test_combine_offers_rejette_les_escales_trop_courtes():
+def test_combine_offers_rejects_too_short_layovers():
     """MIN_LAYOVER_HOURS = 4 : une escale de 1 h doit être écartée."""
     legs = _legs_coherents()
     legs[(date(2026, 11, 20), "MAD", "LIM")] = [
@@ -2353,7 +2353,7 @@ def test_combine_offers_rejette_les_escales_trop_courtes():
     assert combine_offers([COMBO_A], ["MAD"], legs) == []
 
 
-def test_combine_offers_garde_la_meilleure_par_combo_et_hub():
+def test_combine_offers_keeps_best_per_combo_and_hub():
     """Deux leg2 possibles → une seule offre, celle du meilleur score."""
     legs = _legs_coherents()
     legs[(date(2026, 11, 20), "MAD", "LIM")] = [
@@ -2369,11 +2369,11 @@ def test_combine_offers_garde_la_meilleure_par_combo_et_hub():
     assert offers[0].prix_billet == 45 + 450 + 430 + 50
 
 
-def test_combine_offers_saute_le_hub_egal_au_depart():
+def test_combine_offers_skips_hub_equal_to_departure():
     assert combine_offers([COMBO_A], ["CDG"], _legs_coherents()) == []
 
 
-async def test_pipeline_complet_sans_reseau():
+async def test_full_pipeline_without_network():
     """collect → fetch → combine, bout en bout, transport factice."""
     known_legs = _legs_coherents()
 
@@ -2388,7 +2388,7 @@ async def test_pipeline_complet_sans_reseau():
     assert offers[0].prix_billet == 45 + 450 + 430 + 50
 
 
-def test_run_self_transfer_builder_sans_hub_ne_leve_pas():
+def test_run_self_transfer_builder_without_hub_does_not_raise():
     from scrapers.self_transfer_builder import run_self_transfer_builder
 
     assert run_self_transfer_builder([], hubs=[]) == []
@@ -2693,7 +2693,7 @@ git commit -m "feat(hubs): Phase 0 opérationnelle - hubs calculés, plus décla
 | Tests 1 à 7 de la section Tests du spec | 3, 1, 5, 6, 9, 10, 2+8 |
 | Critère d'acceptation | 11 step 9 |
 
-**Écart assumé avec le spec :** le spec listait un tracker Rich live pour le builder, calqué sur `ScraperTracker`. Le plan ne le prévoit pas : la passe fetch est un `asyncio.gather` sur un ensemble de clés sans structure de progression par route, et les deux trackers existants sont couplés à leur domaine. Un compteur simple (`trouvés/total` après fetch) suffit et évite ~80 lignes d'UI non testée. À reprendre si le besoin se confirme à l'usage.
+**Écart assumé avec le spec :** le spec listait un tracker Rich live pour le builder, calqué sur `ScraperTracker`. Le plan ne le prévoit pas : la passe fetch est un `asyncio.gather` sur un ensemble de clés sans structure de progression par route, et les deux trackers existants sont couplés à leur domaine. Un counter simple (`trouvés/total` après fetch) suffit et évite ~80 lignes d'UI non testée. À reprendre si le besoin se confirme à l'usage.
 
 **Scan des placeholders :** aucun « TBD », « TODO », « gérer les erreurs », « similaire à la tâche N ». Chaque étape de code porte son code. Les deux seules valeurs non dérivées d'une mesure — `HUB_MAX_LEG1_PRICE = 150` et `MAX_DISCOVERED_HUBS = 6` — sont signalées comme tunables et traversées par des tests paramétrés.
 
