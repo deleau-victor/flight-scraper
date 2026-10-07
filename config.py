@@ -67,6 +67,10 @@ SELF_TRANSFER_MAX_COMBOS = 30
 SELF_TRANSFER_LEGS_PER_SEARCH = 8
 SELF_TRANSFER_TEST_DAY_BEFORE = True
 
+# ============ PHASE 0 — HUB DISCOVERY ============
+MAX_DISCOVERED_HUBS = 6     # au-delà, Phase 3 devient trop longue
+HUB_MAX_LEG1_PRICE = 150    # € A/R ; au-delà, la passerelle ne se rentabilise pas
+
 # ============ SCORING ============
 COST_PER_HOUR_OVER_REF = 30
 DURATION_REFERENCE_HOURS = 16

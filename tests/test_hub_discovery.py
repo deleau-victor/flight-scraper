@@ -88,3 +88,104 @@ def test_seen_carriers_from_csv_bad_encoding_warns_and_returns_empty_set(
 
     assert seen_carriers_from_csv(str(csv_path)) == set()
     assert "⚠️" in capsys.readouterr().out
+
+
+from scrapers.hub_discovery import HubCandidate, rank_candidates
+
+
+def test_rank_candidates_drops_expensive_leg1():
+    gap = [_route("Plus Ultra", "MAD"), _route("Sky Airline", "MIA")]
+    classement = rank_candidates(
+        gap,
+        layover_counts={},
+        leg1_prices={"MAD": (60.0, "ORY"), "MIA": (480.0, "CDG")},
+        max_leg1_price=150,
+        max_hubs=6,
+    )
+    assert [c.gateway for c in classement] == ["MAD"]
+
+
+def test_rank_candidates_drops_gateways_without_leg1_price():
+    """Pas de sonde réussie = passerelle inatteignable, on n'invente pas."""
+    gap = [_route("Plus Ultra", "MAD")]
+    assert rank_candidates(
+        gap, layover_counts={}, leg1_prices={},
+        max_leg1_price=150, max_hubs=6,
+    ) == []
+
+
+def test_rank_candidates_orders_by_observed_layovers_then_price():
+    gap = [
+        _route("A", "MAD"), _route("B", "BCN"), _route("C", "LIS"),
+    ]
+    classement = rank_candidates(
+        gap,
+        layover_counts={"MAD": 12, "BCN": 0, "LIS": 0},
+        leg1_prices={"MAD": (80.0, "ORY"), "BCN": (40.0, "CDG"),
+                     "LIS": (90.0, "ORY")},
+        max_leg1_price=150, max_hubs=6,
+    )
+    # MAD d'abord (12 escales observées), puis BCN et LIS à égalité sur les
+    # escales, départagés par le prix du leg-1
+    assert [c.gateway for c in classement] == ["MAD", "BCN", "LIS"]
+
+
+def test_rank_candidates_applies_cap():
+    gap = [_route(f"C{i}", f"H{i}") for i in range(10)]
+    prix = {f"H{i}": (float(10 + i), "CDG") for i in range(10)}
+    classement = rank_candidates(
+        gap, layover_counts={}, leg1_prices=prix,
+        max_leg1_price=150, max_hubs=3,
+    )
+    assert len(classement) == 3
+    assert [c.gateway for c in classement] == ["H0", "H1", "H2"]
+
+
+def test_rank_candidates_groups_carriers_by_gateway():
+    gap = [
+        _route("Plus Ultra", "MAD"),
+        _route("Iberojet", "MAD"),
+        _route("Level", "BCN"),
+    ]
+    classement = rank_candidates(
+        gap, layover_counts={},
+        leg1_prices={"MAD": (60.0, "ORY"), "BCN": (40.0, "CDG")},
+        max_leg1_price=150, max_hubs=6,
+    )
+    by_gateway = {c.gateway: c for c in classement}
+    assert set(by_gateway["MAD"].gap_carriers) == {"Plus Ultra", "Iberojet"}
+    assert by_gateway["MAD"].best_leg1_from == "ORY"
+
+
+def test_count_observed_layovers_aggregates_cache(tmp_path, monkeypatch):
+    import json
+    from datetime import datetime
+
+    import cache
+    from scrapers import hub_discovery
+
+    monkeypatch.setattr(cache, "ROUND_TRIP_CACHE", str(tmp_path / "rt"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    cache._ensure_cache_dirs()
+
+    (tmp_path / "rt" / "CDG_LIM_2026-11-20_2026-12-13.json").write_text(
+        json.dumps({
+            "cached_at": datetime.now().isoformat(),
+            "flights": [
+                {"name": "KLM", "layover_codes": ["AMS"]},
+                {"name": "Air Europa", "layover_codes": ["MAD"]},
+                {"name": "Air France", "layover_codes": []},
+                {"name": "Delta", "layover_codes": ["AMS"]},
+            ],
+        }), encoding="utf-8")
+
+    assert hub_discovery.count_observed_layovers() == {"AMS": 2, "MAD": 1}
+
+
+def test_count_observed_layovers_missing_cache(tmp_path, monkeypatch):
+    import cache
+    from scrapers import hub_discovery
+
+    monkeypatch.setattr(cache, "ROUND_TRIP_CACHE", str(tmp_path / "vide"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    assert hub_discovery.count_observed_layovers() == {}

@@ -14,8 +14,11 @@ Ce module décide ; l'acquisition des données vit dans `wiki_network.py`.
 """
 
 import csv
+import json
 import os
 import re
+from collections import defaultdict
+from dataclasses import dataclass
 
 from scrapers.wiki_network import DirectRoute
 
@@ -90,3 +93,79 @@ def seen_carriers_from_csv(path: str) -> set[str]:
     except (OSError, csv.Error):
         return set()
     return out
+
+
+@dataclass(frozen=True)
+class HubCandidate:
+    """Une passerelle retenue, avec ce qui a motivé sa sélection."""
+    gateway: str
+    gap_carriers: tuple[str, ...]   # compagnies de l'écart desservies via elle
+    observed_layovers: int          # signal B : escales Google observées
+    best_leg1_price: float
+    best_leg1_from: str
+
+
+def count_observed_layovers() -> dict[str, int]:
+    """Fréquence des codes d'escale présents dans le cache round-trip.
+
+    Signal B. Vide tant que le cache n'a pas été réécrit après l'ajout de
+    `layover_codes` — c'est assumé : le signal A porte la découverte, B n'est
+    qu'une pondération qui s'enrichit aux runs suivants.
+    """
+    from cache import ROUND_TRIP_CACHE
+
+    if not os.path.isdir(ROUND_TRIP_CACHE):
+        return {}
+    counter: dict[str, int] = defaultdict(int)
+    for name in os.listdir(ROUND_TRIP_CACHE):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(ROUND_TRIP_CACHE, name), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        for vol in data.get("flights") or []:
+            for code in vol.get("layover_codes") or []:
+                counter[code] += 1
+    return dict(counter)
+
+
+def rank_candidates(
+    gap: list[DirectRoute],
+    layover_counts: dict[str, int],
+    leg1_prices: dict[str, tuple[float, str]],
+    *,
+    max_leg1_price: float,
+    max_hubs: int,
+) -> list[HubCandidate]:
+    """Filtre dur puis tri lexicographique, pas de somme pondérée.
+
+    Filtre : la passerelle doit avoir un leg-1 sondé avec succès et sous
+    `max_leg1_price`. Tri : escales observées décroissantes (signal B), puis
+    prix du leg-1 croissant. Cap à `max_hubs`.
+
+    Pas de poids arbitraires : chaque critère est vérifiable séparément.
+    """
+    by_gateway: dict[str, list[str]] = defaultdict(list)
+    for route in gap:
+        by_gateway[route.gateway].append(route.carrier)
+
+    candidates: list[HubCandidate] = []
+    for gateway, carriers in by_gateway.items():
+        price_info = leg1_prices.get(gateway)
+        if price_info is None:
+            continue
+        prix, from_ap = price_info
+        if prix > max_leg1_price:
+            continue
+        candidates.append(HubCandidate(
+            gateway=gateway,
+            gap_carriers=tuple(dict.fromkeys(carriers)),
+            observed_layovers=layover_counts.get(gateway, 0),
+            best_leg1_price=prix,
+            best_leg1_from=from_ap,
+        ))
+
+    candidates.sort(key=lambda c: (-c.observed_layovers, c.best_leg1_price, c.gateway))
+    return candidates[:max_hubs]
