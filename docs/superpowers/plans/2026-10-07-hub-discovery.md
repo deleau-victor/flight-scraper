@@ -141,8 +141,8 @@ from utils import extract_layover_codes
     ),
     ("1 stop2 hrAMSAmsterdam Airport Schiphol", ["AMS"]),
 ])
-def test_extrait_les_codes_descale(texte, attendu):
-    assert extract_layover_codes(texte) == attendu
+def test_extrait_les_codes_descale(texte, expected):
+    assert extract_layover_codes(texte) == expected
 
 
 def test_tolere_none():
@@ -350,8 +350,8 @@ def test_cache_ancien_format_relu_sans_layover_codes(tmp_path, monkeypatch):
 
     from datetime import date, datetime
 
-    chemin = tmp_path / "one_way" / "CDG_LIM_2026-11-20.json"
-    chemin.write_text(json.dumps({
+    path = tmp_path / "one_way" / "CDG_LIM_2026-11-20.json"
+    path.write_text(json.dumps({
         "cached_at": datetime.now().isoformat(),
         "flights": [{"name": "KLM", "price": "704", "stops": 1}],
     }), encoding="utf-8")
@@ -531,19 +531,19 @@ LIM_TABLE = (FIXTURES / "wikipedia_lim_destinations.html").read_text(encoding="u
 
 
 def test_extrait_les_lignes_compagnie_destination():
-    lignes = parse_destinations_table(LIM_TABLE)
-    assert len(lignes) > 40, "la table LIM compte 75 liens de destination"
-    compagnies = {c for c, _, _ in lignes}
-    assert "Plus Ultra Líneas Aéreas" in compagnies
-    assert "Level" in compagnies
-    assert "Air Europa" in compagnies
+    rows = parse_destinations_table(LIM_TABLE)
+    assert len(rows) > 40, "la table LIM compte 75 liens de destination"
+    carriers = {c for c, _, _ in rows}
+    assert "Plus Ultra Líneas Aéreas" in carriers
+    assert "Level" in carriers
+    assert "Air Europa" in carriers
 
 
 def test_resout_les_titres_darticle_pas_les_libelles():
     """Le libellé affiché est 'Madrid', le titre d'article est tout autre —
     c'est le titre qu'il faut, c'est lui qui résout en IATA."""
-    lignes = parse_destinations_table(LIM_TABLE)
-    plus_ultra = [t for c, t, _ in lignes if c == "Plus Ultra Líneas Aéreas"]
+    rows = parse_destinations_table(LIM_TABLE)
+    plus_ultra = [t for c, t, _ in rows if c == "Plus Ultra Líneas Aéreas"]
     assert len(plus_ultra) == 1
     assert "Madrid" in plus_ultra[0] and "Barajas" in plus_ultra[0]
 
@@ -551,15 +551,15 @@ def test_resout_les_titres_darticle_pas_les_libelles():
 def test_ignore_les_liens_de_citation():
     """Les <sup> de référence contiennent des <a href='#cite_note-N'> : aucun
     ne doit se retrouver pris pour une destination."""
-    lignes = parse_destinations_table(LIM_TABLE)
-    assert not [t for _, t, _ in lignes if t.startswith("#") or "cite_note" in t]
+    rows = parse_destinations_table(LIM_TABLE)
+    assert not [t for _, t, _ in rows if t.startswith("#") or "cite_note" in t]
 
 
 def test_detecte_les_destinations_saisonnieres():
     """Air Canada : Montréal–Trudeau en régulier, Toronto–Pearson après
     <b>Seasonal:</b>."""
-    lignes = parse_destinations_table(LIM_TABLE)
-    air_canada = {t: s for c, t, s in lignes if c == "Air Canada"}
+    rows = parse_destinations_table(LIM_TABLE)
+    air_canada = {t: s for c, t, s in rows if c == "Air Canada"}
     montreal = [t for t in air_canada if "Trudeau" in t]
     toronto = [t for t in air_canada if "Pearson" in t]
     assert montreal and air_canada[montreal[0]] is False
@@ -610,21 +610,21 @@ class DirectRoute:
 _SEASONAL_SPLIT_RE = re.compile(r"<b>\s*Seasonal\s*:?\s*</b>", re.IGNORECASE)
 
 
-def _titres_depuis_fragment(fragment_html: str) -> list[str]:
+def _titles_from_fragment(fragment_html: str) -> list[str]:
     """Titres d'articles des liens de destination d'un fragment de cellule.
 
     Ne garde que les `/wiki/...` sans `:` — exclut les `#cite_note-N` des
     références et les liens d'espace de noms (File:, Help:...).
     """
-    titres = []
+    titles = []
     for href in re.findall(r'href="([^"]+)"', fragment_html):
         if not href.startswith("/wiki/"):
             continue
-        titre = unquote(href[len("/wiki/"):]).replace("_", " ")
-        if ":" in titre:
+        title = unquote(href[len("/wiki/"):]).replace("_", " ")
+        if ":" in title:
             continue
-        titres.append(titre)
-    return titres
+        titles.append(title)
+    return titles
 
 
 def parse_destinations_table(html: str) -> list[tuple[str, str, bool]]:
@@ -645,15 +645,15 @@ def parse_destinations_table(html: str) -> list[tuple[str, str, bool]]:
         cells = row.css("td, th")
         if len(cells) < 2:
             continue
-        compagnie = cells[0].text(strip=True)
-        if not compagnie:
+        carrier = cells[0].text(strip=True)
+        if not carrier:
             continue
         inner = cells[1].html or ""
-        parties = _SEASONAL_SPLIT_RE.split(inner)
-        for index, partie in enumerate(parties):
-            saisonnier = index > 0
-            for titre in _titres_depuis_fragment(partie):
-                out.append((compagnie, titre, saisonnier))
+        parts = _SEASONAL_SPLIT_RE.split(inner)
+        for index, part in enumerate(parts):
+            seasonal = index > 0
+            for title in _titles_from_fragment(part):
+                out.append((carrier, title, seasonal))
     return out
 ```
 
@@ -704,13 +704,13 @@ from scrapers.wiki_network import (
 
 def _fetch_factice(reponses):
     """Transport factice : rend les réponses dans l'ordre et enregistre les appels."""
-    appels = []
+    calls = []
 
     def fetch(host, params):
-        appels.append((host, params))
-        return reponses[len(appels) - 1]
+        calls.append((host, params))
+        return reponses[len(calls) - 1]
 
-    fetch.appels = appels
+    fetch.calls = calls
     return fetch
 
 
@@ -723,7 +723,7 @@ def test_resolve_airport_article_enchaine_wikidata():
     assert resolve_airport_article("LIM", fetch=fetch) == (
         "Jorge Chávez International Airport"
     )
-    assert fetch.appels[0][1]["srsearch"] == "haswbstatement:P238=LIM"
+    assert fetch.calls[0][1]["srsearch"] == "haswbstatement:P238=LIM"
 
 
 def test_resolve_airport_article_rend_none_si_introuvable():
@@ -748,12 +748,12 @@ def test_resolve_titles_to_iata_demande_les_redirections():
         {"entities": {"Q166276": {"claims": {"P238": [
             {"mainsnak": {"datavalue": {"value": "MAD"}}}]}}}},
     ])
-    resultat = resolve_titles_to_iata([
+    result = resolve_titles_to_iata([
         "Adolfo Suárez Madrid-Barajas Airport",
         "Adolfo Suárez Madrid–Barajas Airport",
     ], fetch=fetch)
-    assert fetch.appels[0][1]["redirects"] == "1"
-    assert resultat == {
+    assert fetch.calls[0][1]["redirects"] == "1"
+    assert result == {
         "Adolfo Suárez Madrid-Barajas Airport": "MAD",
         "Adolfo Suárez Madrid–Barajas Airport": "MAD",
     }
@@ -792,8 +792,8 @@ def test_fetch_destination_network_compose_la_chaine():
             "Q2": {"claims": {"P238": [{"mainsnak": {"datavalue": {"value": "BCN"}}}]}},
         }},
     ])
-    routes, non_resolues = fetch_destination_network("LIM", fetch=fetch)
-    assert non_resolues == 0
+    routes, unresolved = fetch_destination_network("LIM", fetch=fetch)
+    assert unresolved == 0
     assert {(r.carrier, r.gateway) for r in routes} == {
         ("Plus Ultra Líneas Aéreas", "MAD"),
         ("Level", "BCN"),
@@ -815,9 +815,9 @@ def test_fetch_destination_network_compte_les_non_resolues():
                               "pageprops": {"wikibase_item": "Q9"}}]}},
         {"entities": {"Q9": {"claims": {}}}},
     ])
-    routes, non_resolues = fetch_destination_network("LIM", fetch=fetch)
+    routes, unresolved = fetch_destination_network("LIM", fetch=fetch)
     assert routes == []
-    assert non_resolues == 1
+    assert unresolved == 1
 
 
 def test_fetch_destination_network_article_introuvable():
@@ -857,29 +857,29 @@ def wiki_api_get(host: str, params: dict) -> dict:
         return json.load(resp)
 
 
-def _lots(items: list, taille: int = _BATCH_SIZE):
-    for debut in range(0, len(items), taille):
-        yield items[debut:debut + taille]
+def _batches(items: list, size: int = _BATCH_SIZE):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
 
 
 def resolve_airport_article(iata: str, *, fetch=wiki_api_get) -> str | None:
     """Titre de l'article Wikipédia (en) de l'aéroport de code `iata`."""
-    recherche = fetch(_WIKIDATA_HOST, {
+    search_result = fetch(_WIKIDATA_HOST, {
         "action": "query", "list": "search",
         "srsearch": f"haswbstatement:P238={iata}", "srlimit": "1",
     })
-    hits = (recherche.get("query") or {}).get("search") or []
+    hits = (search_result.get("query") or {}).get("search") or []
     if not hits:
         return None
     qid = hits[0]["title"]
 
-    entites = fetch(_WIKIDATA_HOST, {
+    entities = fetch(_WIKIDATA_HOST, {
         "action": "wbgetentities", "ids": qid,
         "props": "sitelinks", "sitefilter": "enwiki",
     })
-    sitelinks = ((entites.get("entities") or {}).get(qid) or {}).get("sitelinks") or {}
-    titre = (sitelinks.get("enwiki") or {}).get("title")
-    return titre or None
+    sitelinks = ((entities.get("entities") or {}).get(qid) or {}).get("sitelinks") or {}
+    title = (sitelinks.get("enwiki") or {}).get("title")
+    return title or None
 
 
 def resolve_titles_to_iata(
@@ -896,48 +896,48 @@ def resolve_titles_to_iata(
         return {}
 
     host = f"{lang}.wikipedia.org"
-    uniques = list(dict.fromkeys(titles))
-    alias: dict[str, str] = {}        # titre demandé -> titre canonique
-    canonique_vers_qid: dict[str, str] = {}
+    unique = list(dict.fromkeys(titles))
+    aliases: dict[str, str] = {}        # titre demandé -> titre canonique
+    canonical_to_qid: dict[str, str] = {}
 
-    for lot in _lots(uniques):
-        reponse = fetch(host, {
+    for batch in _batches(unique):
+        response = fetch(host, {
             "action": "query", "prop": "pageprops",
-            "ppprop": "wikibase_item", "titles": "|".join(lot),
+            "ppprop": "wikibase_item", "titles": "|".join(batch),
             "redirects": "1",
         })
-        query = reponse.get("query") or {}
-        for etape in ("normalized", "redirects"):
-            for item in query.get(etape) or []:
-                alias[item["from"]] = item["to"]
+        query = response.get("query") or {}
+        for step in ("normalized", "redirects"):
+            for item in query.get(step) or []:
+                aliases[item["from"]] = item["to"]
         for page in query.get("pages") or []:
             qid = (page.get("pageprops") or {}).get("wikibase_item")
             if qid:
-                canonique_vers_qid[page["title"]] = qid
+                canonical_to_qid[page["title"]] = qid
 
-    qid_vers_iata: dict[str, str] = {}
-    for lot in _lots(sorted(set(canonique_vers_qid.values()))):
-        reponse = fetch(_WIKIDATA_HOST, {
-            "action": "wbgetentities", "ids": "|".join(lot), "props": "claims",
+    qid_to_iata: dict[str, str] = {}
+    for batch in _batches(sorted(set(canonical_to_qid.values()))):
+        response = fetch(_WIKIDATA_HOST, {
+            "action": "wbgetentities", "ids": "|".join(batch), "props": "claims",
         })
-        for qid, entite in (reponse.get("entities") or {}).items():
-            revendications = (entite.get("claims") or {}).get("P238") or []
-            if not revendications:
+        for qid, entity in (response.get("entities") or {}).items():
+            claims = (entity.get("claims") or {}).get("P238") or []
+            if not claims:
                 continue
             try:
-                qid_vers_iata[qid] = revendications[0]["mainsnak"]["datavalue"]["value"]
+                qid_to_iata[qid] = claims[0]["mainsnak"]["datavalue"]["value"]
             except (KeyError, TypeError):
                 continue
 
     out: dict[str, str] = {}
-    for titre in uniques:
+    for title in unique:
         # Suivre la chaîne normalized → redirects (2 sauts suffisent en pratique)
-        canonique = titre
+        canonical = title
         for _ in range(2):
-            canonique = alias.get(canonique, canonique)
-        iata = qid_vers_iata.get(canonique_vers_qid.get(canonique, ""))
+            canonical = aliases.get(canonical, canonical)
+        iata = qid_to_iata.get(canonical_to_qid.get(canonical, ""))
         if iata:
-            out[titre] = iata
+            out[title] = iata
     return out
 
 
@@ -957,27 +957,27 @@ def fetch_destination_network(
         "action": "parse", "page": article, "prop": "text",
     })
     html = (page.get("parse") or {}).get("text") or ""
-    lignes = parse_destinations_table(_table_des_destinations(html))
+    rows = parse_destinations_table(_destinations_table(html))
 
-    titres = [titre for _, titre, _ in lignes]
-    titre_vers_iata = resolve_titles_to_iata(titres, fetch=fetch, lang=lang)
+    titles = [title for _, title, _ in rows]
+    title_to_iata = resolve_titles_to_iata(titles, fetch=fetch, lang=lang)
 
     routes: list[DirectRoute] = []
-    non_resolues = 0
-    for compagnie, titre, saisonnier in lignes:
-        passerelle = titre_vers_iata.get(titre)
-        if passerelle is None:
-            non_resolues += 1
+    unresolved = 0
+    for carrier, title, seasonal in rows:
+        gateway = title_to_iata.get(title)
+        if gateway is None:
+            unresolved += 1
             continue
-        if passerelle == iata:        # la destination elle-même, pas une passerelle
+        if gateway == iata:        # la destination elle-même, pas une passerelle
             continue
         routes.append(DirectRoute(
-            carrier=compagnie, gateway=passerelle, seasonal=saisonnier,
+            carrier=carrier, gateway=gateway, seasonal=seasonal,
         ))
-    return routes, non_resolues
+    return routes, unresolved
 
 
-def _table_des_destinations(html: str) -> str:
+def _destinations_table(html: str) -> str:
     """Isole la `table.wikitable` d'en-têtes « Airlines » + « Destinations ».
 
     Un article d'aéroport en contient plusieurs (trafic annuel, classement des
@@ -986,9 +986,9 @@ def _table_des_destinations(html: str) -> str:
     from selectolax.lexbor import LexborHTMLParser
 
     for table in LexborHTMLParser(html).css("table.wikitable"):
-        entetes = [th.text(strip=True).lower() for th in table.css("tr th")][:3]
-        if any("airline" in h for h in entetes) and any(
-            "destination" in h for h in entetes
+        headers = [th.text(strip=True).lower() for th in table.css("tr th")][:3]
+        if any("airline" in h for h in headers) and any(
+            "destination" in h for h in headers
         ):
             return table.html or ""
     return ""
@@ -1073,30 +1073,30 @@ def test_normalize_carrier_ne_rapproche_pas_des_compagnies_distinctes():
 
 
 def test_compute_gap_retire_les_compagnies_deja_vues():
-    reseau = [
+    network = [
         _route("Air France", "CDG"),
         _route("KLM", "AMS"),
         _route("Plus Ultra Líneas Aéreas", "MAD"),
         _route("Level", "BCN"),
     ]
     vues = {"Air France", "KLM"}
-    ecart = compute_gap(reseau, vues)
-    assert {r.gateway for r in ecart} == {"MAD", "BCN"}
+    gap = compute_gap(network, vues)
+    assert {r.gateway for r in gap} == {"MAD", "BCN"}
 
 
 def test_compute_gap_tolere_les_variantes_de_nom():
     """'Plus Ultra' vu dans nos résultats doit neutraliser
     'Plus Ultra Líneas Aéreas' du réseau."""
-    reseau = [_route("Plus Ultra Líneas Aéreas", "MAD"), _route("Level", "BCN")]
-    ecart = compute_gap(reseau, {"Plus Ultra"})
-    assert {r.gateway for r in ecart} == {"BCN"}
+    network = [_route("Plus Ultra Líneas Aéreas", "MAD"), _route("Level", "BCN")]
+    gap = compute_gap(network, {"Plus Ultra"})
+    assert {r.gateway for r in gap} == {"BCN"}
 
 
 def test_compute_gap_premier_run_rend_tout_le_reseau():
     """Au premier run le CSV est absent, seen est vide : on teste tout.
     Comportement sûr — on n'élimine rien par ignorance."""
-    reseau = [_route("Air France", "CDG"), _route("Level", "BCN")]
-    assert len(compute_gap(reseau, set())) == 2
+    network = [_route("Air France", "CDG"), _route("Level", "BCN")]
+    assert len(compute_gap(network, set())) == 2
 
 
 def test_seen_carriers_from_csv_lit_la_colonne_compagnies(tmp_path):
@@ -1170,12 +1170,12 @@ def normalize_carrier(name: str) -> str:
     """
     if not name:
         return ""
-    cle = name.casefold().strip()
+    key = name.casefold().strip()
     for suffixe in _SUFFIXES_COMPAGNIE:
-        if cle.endswith(" " + suffixe):
-            cle = cle[: -len(suffixe) - 1].strip()
+        if key.endswith(" " + suffixe):
+            key = key[: -len(suffixe) - 1].strip()
             break
-    return _NON_ALPHANUM_RE.sub("", cle)
+    return _NON_ALPHANUM_RE.sub("", key)
 
 
 def compute_gap(
@@ -1202,11 +1202,11 @@ def seen_carriers_from_csv(path: str) -> set[str]:
     try:
         with open(path, "r", encoding="utf-8") as f:
             for row in csv.DictReader(f):
-                brut = (row.get("compagnies") or "").replace(" + ", ",")
-                for nom in brut.split(","):
-                    nom = nom.strip()
-                    if nom:
-                        out.add(nom)
+                raw = (row.get("compagnies") or "").replace(" + ", ",")
+                for name in raw.split(","):
+                    name = name.strip()
+                    if name:
+                        out.add(name)
     except (OSError, csv.Error):
         return set()
     return out
@@ -1282,9 +1282,9 @@ from scrapers.hub_discovery import HubCandidate, rank_candidates
 
 
 def test_rank_candidates_elimine_les_leg1_trop_chers():
-    ecart = [_route("Plus Ultra", "MAD"), _route("Sky Airline", "MIA")]
+    gap = [_route("Plus Ultra", "MAD"), _route("Sky Airline", "MIA")]
     classement = rank_candidates(
-        ecart,
+        gap,
         layover_counts={},
         leg1_prices={"MAD": (60.0, "ORY"), "MIA": (480.0, "CDG")},
         max_leg1_price=150,
@@ -1295,19 +1295,19 @@ def test_rank_candidates_elimine_les_leg1_trop_chers():
 
 def test_rank_candidates_elimine_les_passerelles_sans_prix_leg1():
     """Pas de sonde réussie = passerelle inatteignable, on n'invente pas."""
-    ecart = [_route("Plus Ultra", "MAD")]
+    gap = [_route("Plus Ultra", "MAD")]
     assert rank_candidates(
-        ecart, layover_counts={}, leg1_prices={},
+        gap, layover_counts={}, leg1_prices={},
         max_leg1_price=150, max_hubs=6,
     ) == []
 
 
 def test_rank_candidates_ordonne_par_escales_observees_puis_prix():
-    ecart = [
+    gap = [
         _route("A", "MAD"), _route("B", "BCN"), _route("C", "LIS"),
     ]
     classement = rank_candidates(
-        ecart,
+        gap,
         layover_counts={"MAD": 12, "BCN": 0, "LIS": 0},
         leg1_prices={"MAD": (80.0, "ORY"), "BCN": (40.0, "CDG"),
                      "LIS": (90.0, "ORY")},
@@ -1319,10 +1319,10 @@ def test_rank_candidates_ordonne_par_escales_observees_puis_prix():
 
 
 def test_rank_candidates_applique_le_cap():
-    ecart = [_route(f"C{i}", f"H{i}") for i in range(10)]
+    gap = [_route(f"C{i}", f"H{i}") for i in range(10)]
     prix = {f"H{i}": (float(10 + i), "CDG") for i in range(10)}
     classement = rank_candidates(
-        ecart, layover_counts={}, leg1_prices=prix,
+        gap, layover_counts={}, leg1_prices=prix,
         max_leg1_price=150, max_hubs=3,
     )
     assert len(classement) == 3
@@ -1330,19 +1330,19 @@ def test_rank_candidates_applique_le_cap():
 
 
 def test_rank_candidates_regroupe_les_compagnies_par_passerelle():
-    ecart = [
+    gap = [
         _route("Plus Ultra", "MAD"),
         _route("Iberojet", "MAD"),
         _route("Level", "BCN"),
     ]
     classement = rank_candidates(
-        ecart, layover_counts={},
+        gap, layover_counts={},
         leg1_prices={"MAD": (60.0, "ORY"), "BCN": (40.0, "CDG")},
         max_leg1_price=150, max_hubs=6,
     )
-    par_passerelle = {c.gateway: c for c in classement}
-    assert set(par_passerelle["MAD"].gap_carriers) == {"Plus Ultra", "Iberojet"}
-    assert par_passerelle["MAD"].best_leg1_from == "ORY"
+    by_gateway = {c.gateway: c for c in classement}
+    assert set(by_gateway["MAD"].gap_carriers) == {"Plus Ultra", "Iberojet"}
+    assert by_gateway["MAD"].best_leg1_from == "ORY"
 
 
 def test_count_observed_layovers_agrege_le_cache(tmp_path, monkeypatch):
@@ -1411,11 +1411,11 @@ def count_observed_layovers() -> dict[str, int]:
     if not os.path.isdir(ROUND_TRIP_CACHE):
         return {}
     compteur: dict[str, int] = defaultdict(int)
-    for nom in os.listdir(ROUND_TRIP_CACHE):
-        if not nom.endswith(".json"):
+    for name in os.listdir(ROUND_TRIP_CACHE):
+        if not name.endswith(".json"):
             continue
         try:
-            with open(os.path.join(ROUND_TRIP_CACHE, nom), encoding="utf-8") as f:
+            with open(os.path.join(ROUND_TRIP_CACHE, name), encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
@@ -1441,28 +1441,28 @@ def rank_candidates(
 
     Pas de poids arbitraires : chaque critère est vérifiable séparément.
     """
-    par_passerelle: dict[str, list[str]] = defaultdict(list)
+    by_gateway: dict[str, list[str]] = defaultdict(list)
     for route in gap:
-        par_passerelle[route.gateway].append(route.carrier)
+        by_gateway[route.gateway].append(route.carrier)
 
-    candidats: list[HubCandidate] = []
-    for passerelle, compagnies in par_passerelle.items():
-        prix_info = leg1_prices.get(passerelle)
-        if prix_info is None:
+    candidates: list[HubCandidate] = []
+    for gateway, carriers in by_gateway.items():
+        price_info = leg1_prices.get(gateway)
+        if price_info is None:
             continue
-        prix, depuis = prix_info
+        prix, from_ap = price_info
         if prix > max_leg1_price:
             continue
-        candidats.append(HubCandidate(
-            gateway=passerelle,
-            gap_carriers=tuple(dict.fromkeys(compagnies)),
-            observed_layovers=layover_counts.get(passerelle, 0),
+        candidates.append(HubCandidate(
+            gateway=gateway,
+            gap_carriers=tuple(dict.fromkeys(carriers)),
+            observed_layovers=layover_counts.get(gateway, 0),
             best_leg1_price=prix,
-            best_leg1_from=depuis,
+            best_leg1_from=from_ap,
         ))
 
-    candidats.sort(key=lambda c: (-c.observed_layovers, c.best_leg1_price, c.gateway))
-    return candidats[:max_hubs]
+    candidates.sort(key=lambda c: (-c.observed_layovers, c.best_leg1_price, c.gateway))
+    return candidates[:max_hubs]
 ```
 
 Note : les paramètres `max_leg1_price` et `max_hubs` sont explicites et non lus de `config` — c'est ce qui rend la fonction testable sans monkeypatch de module.
@@ -1510,56 +1510,56 @@ class _VolFactice:
 
 
 async def test_probe_leg1_retient_le_moins_cher_par_passerelle():
-    appels = []
+    calls = []
 
-    def search(date_dep, depuis, vers, max_results):
-        appels.append((date_dep, depuis, vers))
+    def search(date_dep, from_ap, to_ap, max_results):
+        calls.append((date_dep, from_ap, to_ap))
         tarifs = {("CDG", "MAD"): 120.0, ("ORY", "MAD"): 55.0,
                   ("CDG", "BCN"): 40.0, ("ORY", "BCN"): 95.0}
-        prix = tarifs.get((depuis, vers))
+        prix = tarifs.get((from_ap, to_ap))
         return [_VolFactice(f"€{prix:.0f}")] if prix else []
 
-    resultat = await probe_leg1_prices_async(
+    result = await probe_leg1_prices_async(
         ["MAD", "BCN"], ["CDG", "ORY"], date(2026, 11, 20), search=search,
     )
-    assert resultat == {"MAD": (55.0, "ORY"), "BCN": (40.0, "CDG")}
-    assert len(appels) == 4
+    assert result == {"MAD": (55.0, "ORY"), "BCN": (40.0, "CDG")}
+    assert len(calls) == 4
 
 
 async def test_probe_leg1_ignore_les_passerelles_sans_vol():
-    def search(date_dep, depuis, vers, max_results):
+    def search(date_dep, from_ap, to_ap, max_results):
         return []
 
-    resultat = await probe_leg1_prices_async(
+    result = await probe_leg1_prices_async(
         ["MAD"], ["CDG"], date(2026, 11, 20), search=search,
     )
-    assert resultat == {}
+    assert result == {}
 
 
 async def test_probe_leg1_saute_passerelle_egale_au_depart():
     """CDG comme passerelle depuis CDG n'a pas de sens — pas de requête."""
-    appels = []
+    calls = []
 
-    def search(date_dep, depuis, vers, max_results):
-        appels.append((depuis, vers))
+    def search(date_dep, from_ap, to_ap, max_results):
+        calls.append((from_ap, to_ap))
         return [_VolFactice("€50")]
 
     await probe_leg1_prices_async(
         ["CDG", "MAD"], ["CDG"], date(2026, 11, 20), search=search,
     )
-    assert ("CDG", "CDG") not in appels
+    assert ("CDG", "CDG") not in calls
 
 
 async def test_probe_leg1_survit_a_une_exception_de_recherche():
-    def search(date_dep, depuis, vers, max_results):
-        if vers == "MAD":
+    def search(date_dep, from_ap, to_ap, max_results):
+        if to_ap == "MAD":
             raise RuntimeError("timeout simulé")
         return [_VolFactice("€40")]
 
-    resultat = await probe_leg1_prices_async(
+    result = await probe_leg1_prices_async(
         ["MAD", "BCN"], ["CDG"], date(2026, 11, 20), search=search,
     )
-    assert resultat == {"BCN": (40.0, "CDG")}
+    assert result == {"BCN": (40.0, "CDG")}
 ```
 
 - [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
@@ -1589,7 +1589,7 @@ async def probe_leg1_prices_async(
     *,
     search=None,
 ) -> dict[str, tuple[float, str]]:
-    """`{passerelle: (meilleur prix leg-1, aéroport de départ correspondant)}`.
+    """`{gateway: (meilleur prix leg-1, aéroport de départ correspondant)}`.
 
     Filtre C du design : une passerelle ne vaut que si on l'atteint à bas coût.
     Une passerelle absente du résultat est une passerelle sans vol trouvé — elle
@@ -1600,36 +1600,36 @@ async def probe_leg1_prices_async(
 
     search = search or _default_leg1_search
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
-    meilleurs: dict[str, tuple[float, str]] = {}
-    verrou = asyncio.Lock()
+    best_by_gateway: dict[str, tuple[float, str]] = {}
+    lock = asyncio.Lock()
 
-    async def sonde(depuis: str, passerelle: str):
+    async def probe(from_ap: str, gateway: str):
         async with semaphore:
             try:
-                vols = await asyncio.to_thread(
-                    search, probe_date, depuis, passerelle, _LEG1_PROBE_RESULTS,
+                flights = await asyncio.to_thread(
+                    search, probe_date, from_ap, gateway, _LEG1_PROBE_RESULTS,
                 )
             except Exception:
                 return
         prix = min(
-            (parse_price(getattr(v, "price", None)) for v in vols or []),
+            (parse_price(getattr(v, "price", None)) for v in flights or []),
             default=float("inf"),
         )
         if prix == float("inf"):
             return
-        async with verrou:
-            actuel = meilleurs.get(passerelle)
+        async with lock:
+            actuel = best_by_gateway.get(gateway)
             if actuel is None or prix < actuel[0]:
-                meilleurs[passerelle] = (prix, depuis)
+                best_by_gateway[gateway] = (prix, from_ap)
 
     taches = [
-        sonde(depuis, passerelle)
-        for passerelle in gateways
-        for depuis in departures
-        if passerelle != depuis
+        probe(from_ap, gateway)
+        for gateway in gateways
+        for from_ap in departures
+        if gateway != from_ap
     ]
     await asyncio.gather(*taches)
-    return meilleurs
+    return best_by_gateway
 ```
 
 - [ ] **Step 4: Lancer le test pour vérifier qu'il passe**
@@ -1700,8 +1700,8 @@ Ajouter à `tests/test_hub_discovery.py` :
 def test_cache_discovery_aller_retour(tmp_path, monkeypatch):
     from scrapers import hub_discovery
 
-    fichier = tmp_path / "hub_discovery.json"
-    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(fichier))
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
 
     hub_discovery._save_discovery(["MAD", "BCN"], ["LIM"])
     assert hub_discovery._load_discovery(["LIM"]) == ["MAD", "BCN"]
@@ -1713,11 +1713,11 @@ def test_cache_discovery_expire(tmp_path, monkeypatch):
 
     from scrapers import hub_discovery
 
-    fichier = tmp_path / "hub_discovery.json"
-    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(fichier))
-    vieux = (datetime.now() - timedelta(days=60)).isoformat()
-    fichier.write_text(json.dumps({
-        "checked_at": vieux, "arrivals": ["LIM"], "hubs": ["MAD"],
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    stale = (datetime.now() - timedelta(days=60)).isoformat()
+    path.write_text(json.dumps({
+        "checked_at": stale, "arrivals": ["LIM"], "hubs": ["MAD"],
     }), encoding="utf-8")
 
     assert hub_discovery._load_discovery(["LIM"]) is None
@@ -1727,8 +1727,8 @@ def test_cache_discovery_invalide_si_arrivees_changent(tmp_path, monkeypatch):
     """Changer ARRIVAL_AIRPORTS change le réseau, donc les hubs."""
     from scrapers import hub_discovery
 
-    fichier = tmp_path / "hub_discovery.json"
-    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(fichier))
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
     hub_discovery._save_discovery(["MAD"], ["LIM"])
 
     assert hub_discovery._load_discovery(["LIM", "CUZ"]) is None
@@ -1737,9 +1737,9 @@ def test_cache_discovery_invalide_si_arrivees_changent(tmp_path, monkeypatch):
 def test_cache_discovery_corrompu_traite_comme_un_miss(tmp_path, monkeypatch):
     from scrapers import hub_discovery
 
-    fichier = tmp_path / "hub_discovery.json"
-    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(fichier))
-    fichier.write_text("{ ceci n'est pas du json", encoding="utf-8")
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    path.write_text("{ ceci n'est pas du json", encoding="utf-8")
 
     assert hub_discovery._load_discovery(["LIM"]) is None
 ```
@@ -1798,7 +1798,7 @@ def _save_discovery(hubs: list[str], arrival_airports: list[str]) -> None:
         print(f"⚠️  Écriture de {HUB_DISCOVERY_FILE} impossible : {e}")
 
 
-def render_candidates_table(candidats: list[HubCandidate]):
+def render_candidates_table(candidates: list[HubCandidate]):
     """Tableau Rich des passerelles retenues et de ce qui les a motivées."""
     from rich.table import Table
 
@@ -1810,7 +1810,7 @@ def render_candidates_table(candidats: list[HubCandidate]):
     table.add_column("Compagnies de l'écart")
     table.add_column("Escales vues", justify="right")
     table.add_column("Leg-1", justify="right")
-    for c in candidats:
+    for c in candidates:
         table.add_row(
             c.gateway,
             ", ".join(c.gap_carriers)[:52],
@@ -1845,35 +1845,35 @@ async def discover_hubs_async(
     print("═" * 80 + "\n")
 
     if not force_refresh:
-        en_cache = _load_discovery(arrival_airports)
-        if en_cache is not None:
-            print(f"📦 Hubs en cache ({HUB_DISCOVERY_FILE}) : {en_cache}")
-            return en_cache
+        cached = _load_discovery(arrival_airports)
+        if cached is not None:
+            print(f"📦 Hubs en cache ({HUB_DISCOVERY_FILE}) : {cached}")
+            return cached
 
     # 1. réseau de vols directs de chaque destination
-    reseau = []
-    total_non_resolues = 0
-    for arrivee in arrival_airports:
+    network = []
+    total_unresolved = 0
+    for arrival in arrival_airports:
         try:
-            routes, non_resolues = await asyncio.to_thread(
-                fetch_destination_network, arrivee, lang=WIKIPEDIA_LANG,
+            routes, unresolved = await asyncio.to_thread(
+                fetch_destination_network, arrival, lang=WIKIPEDIA_LANG,
             )
         except Exception as e:
-            print(f"⚠️  Réseau Wikipédia indisponible pour {arrivee} : "
+            print(f"⚠️  Réseau Wikipédia indisponible pour {arrival} : "
                   f"{type(e).__name__}. Signal A perdu pour cette destination.")
             continue
         if not routes:
-            print(f"⚠️  Aucune table de destinations exploitable pour {arrivee}. "
+            print(f"⚠️  Aucune table de destinations exploitable pour {arrival}. "
                   f"Signal A perdu pour cette destination.")
-        reseau.extend(routes)
-        total_non_resolues += non_resolues
-    if total_non_resolues:
-        print(f"⚠️  {total_non_resolues} destination(s) non résolues en code IATA "
+        network.extend(routes)
+        total_unresolved += unresolved
+    if total_unresolved:
+        print(f"⚠️  {total_unresolved} destination(s) non résolues en code IATA "
               f"(ignorées)")
-    print(f"🌐 Réseau direct : {len(reseau)} liaisons, "
-          f"{len({r.gateway for r in reseau})} passerelles")
+    print(f"🌐 Réseau direct : {len(network)} liaisons, "
+          f"{len({r.gateway for r in network})} passerelles")
 
-    if not reseau:
+    if not network:
         print("❌ Aucun réseau obtenu → aucun hub calculable. Phase 3 sera sautée.")
         return []
 
@@ -1882,37 +1882,37 @@ async def discover_hubs_async(
     if not vues:
         print(f"ℹ️  {GOOGLE_FLIGHTS_CSV} absent ou vide → aucune compagnie connue, "
               f"tout le réseau est candidat (comportement du premier run)")
-    ecart = compute_gap(reseau, vues)
-    print(f"🔍 Écart : {len(ecart)} liaisons portées par des compagnies jamais "
+    gap = compute_gap(network, vues)
+    print(f"🔍 Écart : {len(gap)} liaisons portées par des compagnies jamais "
           f"vues en billet unique ({len(vues)} compagnies connues)")
 
     # 3. signal B
-    escales = count_observed_layovers()
-    if not escales:
+    layovers = count_observed_layovers()
+    if not layovers:
         print("ℹ️  Aucune escale en cache → signal B vide, le classement repose "
               "sur le prix du leg-1 (normal au premier run après la mise à jour)")
 
     # 4. filtre C
-    date_sonde = START_DATE + _timedelta(days=HUB_PROBE_DATE_OFFSET_DAYS)
-    passerelles = sorted({r.gateway for r in ecart})
-    print(f"💰 Sonde leg-1 vers {len(passerelles)} passerelles "
-          f"depuis {len(DEPARTURE_AIRPORTS)} départs (date témoin {date_sonde})")
-    prix_leg1 = await probe_leg1_prices_async(
-        passerelles, list(DEPARTURE_AIRPORTS), date_sonde,
+    probe_date = START_DATE + _timedelta(days=HUB_PROBE_DATE_OFFSET_DAYS)
+    gateways = sorted({r.gateway for r in gap})
+    print(f"💰 Sonde leg-1 vers {len(gateways)} passerelles "
+          f"depuis {len(DEPARTURE_AIRPORTS)} départs (date témoin {probe_date})")
+    leg1_prices = await probe_leg1_prices_async(
+        gateways, list(DEPARTURE_AIRPORTS), probe_date,
     )
 
     # 5. classement
-    candidats = rank_candidates(
-        ecart, escales, prix_leg1,
+    candidates = rank_candidates(
+        gap, layovers, leg1_prices,
         max_leg1_price=HUB_MAX_LEG1_PRICE, max_hubs=MAX_DISCOVERED_HUBS,
     )
-    if not candidats:
+    if not candidates:
         print(f"❌ Aucune passerelle sous {HUB_MAX_LEG1_PRICE} € de leg-1. "
               f"Augmente HUB_MAX_LEG1_PRICE ou vérifie les sondes.")
         return []
 
-    console.print(render_candidates_table(candidats))
-    hubs = [c.gateway for c in candidats]
+    console.print(render_candidates_table(candidates))
+    hubs = [c.gateway for c in candidates]
     _save_discovery(hubs, arrival_airports)
     print(f"\n💾 {len(hubs)} hubs sauvés dans {HUB_DISCOVERY_FILE} : {hubs}")
     return hubs
@@ -2013,8 +2013,8 @@ COMBO_C = (date(2026, 11, 27), date(2026, 12, 20), 23, "CDG", "LIM")
 
 def test_six_requetes_par_combo_et_hub():
     """leg1 jour J + leg1 veille + leg2 + leg3 + leg4 jour R + leg4 lendemain."""
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    assert requetes == {
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    assert queries == {
         (date(2026, 11, 20), "CDG", "MAD"),   # leg1 jour J
         (date(2026, 11, 19), "CDG", "MAD"),   # leg1 veille
         (date(2026, 11, 20), "MAD", "LIM"),   # leg2
@@ -2038,8 +2038,8 @@ def test_deduplique_les_legs_partages_entre_combos():
 
 
 def test_dates_distinctes_ne_sont_pas_dedupliquees():
-    requetes = collect_leg_queries([COMBO_A, COMBO_C], ["MAD"])
-    assert len(requetes) == 12
+    queries = collect_leg_queries([COMBO_A, COMBO_C], ["MAD"])
+    assert len(queries) == 12
 
 
 def test_saute_le_hub_egal_au_depart_ou_a_larrivee():
@@ -2048,9 +2048,9 @@ def test_saute_le_hub_egal_au_depart_ou_a_larrivee():
 
 
 def test_plusieurs_hubs_multiplient_les_requetes():
-    requetes = collect_leg_queries([COMBO_A], ["MAD", "BCN"])
-    assert len(requetes) == 12
-    assert {h for _, _, h in requetes} | {h for _, h, _ in requetes} >= {"MAD", "BCN"}
+    queries = collect_leg_queries([COMBO_A], ["MAD", "BCN"])
+    assert len(queries) == 12
+    assert {h for _, _, h in queries} | {h for _, h, _ in queries} >= {"MAD", "BCN"}
 
 
 def test_sans_veille_ni_lendemain(monkeypatch):
@@ -2059,10 +2059,10 @@ def test_sans_veille_ni_lendemain(monkeypatch):
     monkeypatch.setattr(
         self_transfer_builder, "SELF_TRANSFER_TEST_DAY_BEFORE", False
     )
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    assert len(requetes) == 4
-    assert (date(2026, 11, 19), "CDG", "MAD") not in requetes
-    assert (date(2026, 12, 14), "MAD", "CDG") not in requetes
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    assert len(queries) == 4
+    assert (date(2026, 11, 19), "CDG", "MAD") not in queries
+    assert (date(2026, 12, 14), "MAD", "CDG") not in queries
 ```
 
 - [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
@@ -2088,19 +2088,19 @@ def collect_leg_queries(
     Les 6 requêtes par (combo, hub) sont celles de l'implémentation d'origine :
     leg1 jour J, leg1 veille, leg2, leg3, leg4 jour R, leg4 lendemain.
     """
-    requetes: set[tuple[date, str, str]] = set()
+    queries: set[tuple[date, str, str]] = set()
     for date_aller, date_retour, _duration, dep, arrival in combos:
         for hub in hubs:
             if hub == dep or hub == arrival:
                 continue
-            requetes.add((date_aller, dep, hub))                       # leg1 jour J
-            requetes.add((date_aller, hub, arrival))                   # leg2
-            requetes.add((date_retour, arrival, hub))                  # leg3
-            requetes.add((date_retour, hub, dep))                      # leg4 jour R
+            queries.add((date_aller, dep, hub))                       # leg1 jour J
+            queries.add((date_aller, hub, arrival))                   # leg2
+            queries.add((date_retour, arrival, hub))                  # leg3
+            queries.add((date_retour, hub, dep))                      # leg4 jour R
             if SELF_TRANSFER_TEST_DAY_BEFORE:
-                requetes.add((date_aller - timedelta(days=1), dep, hub))
-                requetes.add((date_retour + timedelta(days=1), hub, dep))
-    return requetes
+                queries.add((date_aller - timedelta(days=1), dep, hub))
+                queries.add((date_retour + timedelta(days=1), hub, dep))
+    return queries
 ```
 
 `date`, `timedelta` et `SELF_TRANSFER_TEST_DAY_BEFORE` sont déjà importés en tête du module.
@@ -2153,47 +2153,47 @@ class _Leg:
 
 
 async def test_fetch_legs_une_requete_par_cle():
-    appels = []
+    calls = []
 
-    def search(date_dep, depuis, vers, max_results):
-        appels.append((date_dep, depuis, vers))
+    def search(date_dep, from_ap, to_ap, max_results):
+        calls.append((date_dep, from_ap, to_ap))
         return [_Leg("Test", "€100", "", "")]
 
-    requetes = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
+    queries = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
 
-    assert len(appels) == len(requetes) == 8
-    assert len(set(appels)) == len(appels), "aucune clé ne doit être demandée deux fois"
-    assert set(legs) == requetes
+    assert len(calls) == len(queries) == 8
+    assert len(set(calls)) == len(calls), "aucune clé ne doit être demandée deux fois"
+    assert set(legs) == queries
 
 
 async def test_fetch_legs_isole_les_echecs():
     """Une recherche qui lève ne doit pas faire tomber les autres."""
-    def search(date_dep, depuis, vers, max_results):
-        if vers == "MAD" and depuis == "CDG":
+    def search(date_dep, from_ap, to_ap, max_results):
+        if to_ap == "MAD" and from_ap == "CDG":
             raise RuntimeError("timeout simulé")
         return [_Leg("Test", "€100", "", "")]
 
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
 
     assert legs[(date(2026, 11, 20), "CDG", "MAD")] == []
     assert legs[(date(2026, 11, 20), "MAD", "LIM")] != []
 
 
 async def test_fetch_legs_ensemble_vide():
-    async def _jamais_appele(*a, **k):
+    async def _never_called(*a, **k):
         raise AssertionError("ne doit pas être appelé")
 
-    assert await fetch_legs_async(set(), search=_jamais_appele) == {}
+    assert await fetch_legs_async(set(), search=_never_called) == {}
 
 
 async def test_fetch_legs_normalise_none_en_liste_vide():
-    def search(date_dep, depuis, vers, max_results):
+    def search(date_dep, from_ap, to_ap, max_results):
         return None
 
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
     assert all(v == [] for v in legs.values())
 ```
 
@@ -2221,24 +2221,24 @@ async def fetch_legs_async(
     """
     search = search or search_one_way
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
-    resultats: dict[tuple[date, str, str], list] = {}
-    verrou = asyncio.Lock()
+    results: dict[tuple[date, str, str], list] = {}
+    lock = asyncio.Lock()
 
-    async def resoudre(cle: tuple[date, str, str]):
-        date_dep, depuis, vers = cle
+    async def resolve(key: tuple[date, str, str]):
+        date_dep, from_ap, to_ap = key
         async with semaphore:
             try:
-                vols = await asyncio.to_thread(
-                    search, date_dep, depuis, vers, SELF_TRANSFER_LEGS_PER_SEARCH,
+                flights = await asyncio.to_thread(
+                    search, date_dep, from_ap, to_ap, SELF_TRANSFER_LEGS_PER_SEARCH,
                 )
             except Exception:
-                vols = []
+                flights = []
             await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
-        async with verrou:
-            resultats[cle] = vols or []
+        async with lock:
+            results[key] = flights or []
 
-    await asyncio.gather(*(resoudre(cle) for cle in queries))
-    return resultats
+    await asyncio.gather(*(resolve(key) for key in queries))
+    return results
 ```
 
 Le bloc d'import depuis `config` devient :
@@ -2321,15 +2321,15 @@ def _legs_coherents():
 
 
 def test_combine_offers_construit_une_offre_sans_reseau():
-    offres = combine_offers([COMBO_A], ["MAD"], _legs_coherents())
-    assert len(offres) == 1
-    offre = offres[0]
-    assert offre.source == "self_transfer_built"
-    assert offre.self_transfer is True
-    assert offre.from_airport == "CDG"
-    assert offre.to_airport == "LIM"
-    assert offre.prix_billet == 45 + 450 + 430 + 50
-    assert "MAD" in offre.escale
+    offers = combine_offers([COMBO_A], ["MAD"], _legs_coherents())
+    assert len(offers) == 1
+    offer = offers[0]
+    assert offer.source == "self_transfer_built"
+    assert offer.self_transfer is True
+    assert offer.from_airport == "CDG"
+    assert offer.to_airport == "LIM"
+    assert offer.prix_billet == 45 + 450 + 430 + 50
+    assert "MAD" in offer.escale
 
 
 def test_combine_offers_sans_legs_ne_produit_rien():
@@ -2364,9 +2364,9 @@ def test_combine_offers_garde_la_meilleure_par_combo_et_hub():
              "5:00 PM on Friday, November 20",
              "11:30 PM on Friday, November 20", "12 hr 0 min"),
     ]
-    offres = combine_offers([COMBO_A], ["MAD"], legs)
-    assert len(offres) == 1
-    assert offres[0].prix_billet == 45 + 450 + 430 + 50
+    offers = combine_offers([COMBO_A], ["MAD"], legs)
+    assert len(offers) == 1
+    assert offers[0].prix_billet == 45 + 450 + 430 + 50
 
 
 def test_combine_offers_saute_le_hub_egal_au_depart():
@@ -2375,17 +2375,17 @@ def test_combine_offers_saute_le_hub_egal_au_depart():
 
 async def test_pipeline_complet_sans_reseau():
     """collect → fetch → combine, bout en bout, transport factice."""
-    legs_connus = _legs_coherents()
+    known_legs = _legs_coherents()
 
-    def search(date_dep, depuis, vers, max_results):
-        return legs_connus.get((date_dep, depuis, vers), [])
+    def search(date_dep, from_ap, to_ap, max_results):
+        return known_legs.get((date_dep, from_ap, to_ap), [])
 
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
-    offres = combine_offers([COMBO_A], ["MAD"], legs)
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+    offers = combine_offers([COMBO_A], ["MAD"], legs)
 
-    assert len(offres) == 1
-    assert offres[0].prix_billet == 45 + 450 + 430 + 50
+    assert len(offers) == 1
+    assert offers[0].prix_billet == 45 + 450 + 430 + 50
 
 
 def test_run_self_transfer_builder_sans_hub_ne_leve_pas():
@@ -2416,26 +2416,26 @@ def combine_offers(
     Étant pure, elle est testable — ce qui était impossible tant que les appels
     réseau étaient enchâssés dans les boucles.
     """
-    resultats: list[FlightOffer] = []
+    results: list[FlightOffer] = []
 
     for date_aller, date_retour, duration, dep, arrival in combos:
         for hub in hubs:
             if hub == dep or hub == arrival:
                 continue
 
-            veille = date_aller - timedelta(days=1)
-            lendemain = date_retour + timedelta(days=1)
+            day_before = date_aller - timedelta(days=1)
+            day_after = date_retour + timedelta(days=1)
 
             legs1_jour_j = legs.get((date_aller, dep, hub), [])
             legs1_veille = (
-                legs.get((veille, dep, hub), [])
+                legs.get((day_before, dep, hub), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
             legs2 = legs.get((date_aller, hub, arrival), [])
             legs3 = legs.get((date_retour, arrival, hub), [])
             legs4_jour_r = legs.get((date_retour, hub, dep), [])
             legs4_lendemain = (
-                legs.get((lendemain, hub, dep), [])
+                legs.get((day_after, hub, dep), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
 
@@ -2447,27 +2447,27 @@ def combine_offers(
                 continue
 
             # (legs1, date du leg1) × (legs4, date du leg4)
-            variantes_aller = [(legs1_jour_j, date_aller), (legs1_veille, veille)]
-            variantes_retour = [(legs4_jour_r, date_retour),
-                                (legs4_lendemain, lendemain)]
+            outbound_variants = [(legs1_jour_j, date_aller), (legs1_veille, day_before)]
+            inbound_variants = [(legs4_jour_r, date_retour),
+                                (legs4_lendemain, day_after)]
 
             candidates: list[FlightOffer] = []
-            for legs1, date_leg1 in variantes_aller:
+            for legs1, leg1_date in outbound_variants:
                 if not legs1:
                     continue
-                for legs4, date_leg4 in variantes_retour:
+                for legs4, leg4_date in inbound_variants:
                     if not legs4:
                         continue
                     candidates.extend(try_combinations(
                         legs1, legs2, legs3, legs4,
-                        date_leg1, date_aller, date_retour, date_leg4,
+                        leg1_date, date_aller, date_retour, leg4_date,
                         duration, dep, arrival, hub,
                     ))
 
             if candidates:
-                resultats.append(min(candidates, key=lambda o: o.score))
+                results.append(min(candidates, key=lambda o: o.score))
 
-    return resultats
+    return results
 ```
 
 - [ ] **Step 4: Remplacer l'orchestration**
@@ -2482,19 +2482,19 @@ def _target_combos(google_flights_results: list[FlightOffer] | None) -> list[tup
         print(f"📊 {len(combos)} combinaisons (échantillon)\n")
         return combos
 
-    uniques: dict[tuple, FlightOffer] = {}
+    unique: dict[tuple, FlightOffer] = {}
     for offer in sorted(google_flights_results, key=lambda x: x.score):
-        cle = (offer.depart_date, offer.retour_date,
+        key = (offer.depart_date, offer.retour_date,
                offer.from_airport, offer.to_airport)
-        if cle not in uniques:
-            uniques[cle] = offer
-            if len(uniques) >= SELF_TRANSFER_MAX_COMBOS:
+        if key not in unique:
+            unique[key] = offer
+            if len(unique) >= SELF_TRANSFER_MAX_COMBOS:
                 break
 
     combos = [
         (date.fromisoformat(depart), date.fromisoformat(retour),
          offer.nuits + 1, dep, arrival)
-        for (depart, retour, dep, arrival), offer in uniques.items()
+        for (depart, retour, dep, arrival), offer in unique.items()
     ]
     print(f"📊 {len(combos)} meilleures combinaisons sélectionnées du run Google\n")
     return combos
@@ -2519,25 +2519,25 @@ async def run_self_transfer_builder_async(
         print("⚠️  Aucun combo à explorer → self-transfer sauté.")
         return []
 
-    requetes = collect_leg_queries(combos, hubs)
-    emises_avant_dedup = len(combos) * len(hubs) * (
+    queries = collect_leg_queries(combos, hubs)
+    issued_before_dedup = len(combos) * len(hubs) * (
         6 if SELF_TRANSFER_TEST_DAY_BEFORE else 4
     )
-    print(f"🔍 {len(requetes)} recherches one-way uniques "
-          f"(contre {emises_avant_dedup} sans déduplication) "
+    print(f"🔍 {len(queries)} recherches one-way uniques "
+          f"(contre {issued_before_dedup} sans déduplication) "
           f"| {PARALLEL_WORKERS} workers\n")
 
-    legs = await fetch_legs_async(requetes)
-    trouves = sum(1 for v in legs.values() if v)
-    print(f"📥 {trouves}/{len(legs)} clés avec au moins un vol")
+    legs = await fetch_legs_async(queries)
+    found = sum(1 for v in legs.values() if v)
+    print(f"📥 {found}/{len(legs)} clés avec au moins un vol")
 
-    resultats = combine_offers(combos, hubs, legs)
-    print(f"\n✅ Self-transfer builder terminé : {len(resultats)} offres construites")
-    if not resultats:
+    results = combine_offers(combos, hubs, legs)
+    print(f"\n✅ Self-transfer builder terminé : {len(results)} offres construites")
+    if not results:
         print("ℹ️  Aucune combinaison ne respecte les contraintes d'escale "
               f"({MIN_LAYOVER_HOURS}h-{MAX_LAYOVER_HOURS}h), de prix "
               f"({MIN_PRICE}-{MAX_PRICE} €) ou de durée ({MAX_DURATION_HOURS}h).")
-    return resultats
+    return results
 
 
 def run_self_transfer_builder(
