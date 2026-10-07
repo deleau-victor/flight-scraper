@@ -70,3 +70,21 @@ def test_seen_carriers_from_csv_missing_returns_empty_set(tmp_path):
     from scrapers.hub_discovery import seen_carriers_from_csv
 
     assert seen_carriers_from_csv(str(tmp_path / "inexistant.csv")) == set()
+
+
+def test_seen_carriers_from_csv_bad_encoding_warns_and_returns_empty_set(
+    tmp_path, capsys,
+):
+    """Un CSV non UTF-8 (ex. ré-enregistré depuis Excel) n'est pas un fichier
+    absent : il doit se degrader de façon visible, pas planter ni se taire."""
+    from scrapers.hub_discovery import seen_carriers_from_csv
+
+    csv_path = tmp_path / "google_flights.csv"
+    csv_path.write_bytes(
+        "source,compagnies\ngoogle_flights,Plus Ultra Líneas Aéreas\n".encode(
+            "latin-1"
+        )
+    )
+
+    assert seen_carriers_from_csv(str(csv_path)) == set()
+    assert "⚠️" in capsys.readouterr().out

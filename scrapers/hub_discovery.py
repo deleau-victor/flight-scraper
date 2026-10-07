@@ -62,6 +62,12 @@ def seen_carriers_from_csv(path: str) -> set[str]:
 
     La colonne `compagnies` contient soit « Air France, KLM » (Google), soit
     « Delta + LATAM » (self-transfer). On éclate sur les deux séparateurs.
+
+    Fichier absent (premier run) → set() silencieux, c'est le cas attendu.
+    Fichier présent mais illisible (encodage non UTF-8, ex. ré-enregistré
+    depuis Excel) → set() aussi, mais avec un avertissement visible : ce
+    n'est pas la même situation, et un set() muet serait indiscernable du
+    premier run alors que la cause est un fichier corrompu.
     """
     if not os.path.exists(path):
         return set()
@@ -74,6 +80,13 @@ def seen_carriers_from_csv(path: str) -> set[str]:
                     name = name.strip()
                     if name:
                         out.add(name)
+    except UnicodeDecodeError as exc:
+        # Capturé spécifiquement (pas ValueError au sens large, pas
+        # errors="replace") : on nomme la cause réelle plutôt que
+        # d'élargir la capture à des erreurs qu'on ne veut pas masquer, et
+        # sans mutiler silencieusement les noms accentués (Líneas Aéreas).
+        print(f"⚠️  CSV illisible (encodage non UTF-8) : {path} ({exc})")
+        return set()
     except (OSError, csv.Error):
         return set()
     return out
