@@ -31,7 +31,7 @@
 | `fast_flights_patch.py` | + `extract_layovers_from_html` et `patch_fast_flights_layovers()` — capture les codes d'escale que `parse_response` jette | Étendu (additif) |
 | `cache.py` | + sérialisation de `layover_codes` dans le cache round-trip | Étendu (additif) |
 | `scrapers/wiki_network.py` | **Nouveau.** Acquisition : réseau de vols directs d'un aéroport depuis Wikipédia/Wikidata. Aucune logique de décision. | Créé |
-| `scrapers/hub_discovery.py` | **Nouveau.** Décision : écart, pondération, filtre prix, classement, cache, orchestration Phase 0. | Créé |
+| `scrapers/hub_discovery.py` | **Nouveau.** Décision : écart, pondération, filtre prix, ranking, cache, orchestration Phase 0. | Créé |
 | `scrapers/self_transfer_builder.py` | Refonte de l'orchestration en collect / fetch / combine. `build_offer_from_legs` et `try_combinations` intacts. | Modifié |
 | `config.py` | + bloc `PHASE 0 — HUB DISCOVERY` ; `SELF_TRANSFER_HUBS` devient un override | Modifié |
 | `main.py` | + câblage Phase 0, modes `--discover-hubs` / `--force-hubs` | Modifié |
@@ -583,7 +583,7 @@ Créer `scrapers/wiki_network.py` :
 """Réseau de vols directs d'un aéroport, lu depuis Wikipédia et Wikidata.
 
 Ce module ne fait que de l'acquisition : il produit des `DirectRoute` et ne
-décide rien. La logique d'écart et de classement vit dans `hub_discovery.py`.
+décide rien. La logique d'écart et de ranking vit dans `hub_discovery.py`.
 
 Chaîne de résolution (vérifiée le 2026-10-07) :
     IATA  → Wikidata haswbstatement:P238=<code>  → QID
@@ -980,7 +980,7 @@ def fetch_destination_network(
 def _destinations_table(html: str) -> str:
     """Isole la `table.wikitable` d'en-têtes « Airlines » + « Destinations ».
 
-    Un article d'aéroport en contient plusieurs (trafic annuel, classement des
+    Un article d'aéroport en contient plusieurs (trafic annuel, ranking des
     liaisons). Rend une chaîne vide si aucune ne correspond.
     """
     from selectolax.lexbor import LexborHTMLParser
@@ -1047,7 +1047,7 @@ git commit -m "feat(wiki): résolution batchée destination -> IATA + compositio
 Créer `tests/test_hub_discovery.py` :
 
 ```python
-"""Logique de décision de Phase 0 : écart, classement, cache."""
+"""Logique de décision de Phase 0 : écart, ranking, cache."""
 
 from scrapers.hub_discovery import compute_gap, normalize_carrier
 from scrapers.wiki_network import DirectRoute
@@ -1283,14 +1283,14 @@ from scrapers.hub_discovery import HubCandidate, rank_candidates
 
 def test_rank_candidates_drops_expensive_leg1():
     gap = [_route("Plus Ultra", "MAD"), _route("Sky Airline", "MIA")]
-    classement = rank_candidates(
+    ranking = rank_candidates(
         gap,
         layover_counts={},
         leg1_prices={"MAD": (60.0, "ORY"), "MIA": (480.0, "CDG")},
         max_leg1_price=150,
         max_hubs=6,
     )
-    assert [c.gateway for c in classement] == ["MAD"]
+    assert [c.gateway for c in ranking] == ["MAD"]
 
 
 def test_rank_candidates_drops_gateways_without_leg1_price():
@@ -1306,7 +1306,7 @@ def test_rank_candidates_orders_by_observed_layovers_then_price():
     gap = [
         _route("A", "MAD"), _route("B", "BCN"), _route("C", "LIS"),
     ]
-    classement = rank_candidates(
+    ranking = rank_candidates(
         gap,
         layover_counts={"MAD": 12, "BCN": 0, "LIS": 0},
         leg1_prices={"MAD": (80.0, "ORY"), "BCN": (40.0, "CDG"),
@@ -1315,18 +1315,21 @@ def test_rank_candidates_orders_by_observed_layovers_then_price():
     )
     # MAD d'abord (12 escales observées), puis BCN et LIS à égalité sur les
     # escales, départagés par le prix du leg-1
-    assert [c.gateway for c in classement] == ["MAD", "BCN", "LIS"]
+    assert [c.gateway for c in ranking] == ["MAD", "BCN", "LIS"]
 
 
 def test_rank_candidates_applies_cap():
+    # Ordre d'insertion H0..H9 mais prix DECROISSANT : H9 est le moins cher.
+    # Si les deux ordres coincidaient, un bug "cap avant tri" rendrait le meme
+    # resultat et le test ne prouverait rien.
     gap = [_route(f"C{i}", f"H{i}") for i in range(10)]
-    prix = {f"H{i}": (float(10 + i), "CDG") for i in range(10)}
-    classement = rank_candidates(
+    prix = {f"H{i}": (float(100 - i * 10), "CDG") for i in range(10)}
+    ranking = rank_candidates(
         gap, layover_counts={}, leg1_prices=prix,
         max_leg1_price=150, max_hubs=3,
     )
-    assert len(classement) == 3
-    assert [c.gateway for c in classement] == ["H0", "H1", "H2"]
+    assert len(ranking) == 3
+    assert [c.gateway for c in ranking] == ["H9", "H8", "H7"]
 
 
 def test_rank_candidates_groups_carriers_by_gateway():
@@ -1335,12 +1338,12 @@ def test_rank_candidates_groups_carriers_by_gateway():
         _route("Iberojet", "MAD"),
         _route("Level", "BCN"),
     ]
-    classement = rank_candidates(
+    ranking = rank_candidates(
         gap, layover_counts={},
         leg1_prices={"MAD": (60.0, "ORY"), "BCN": (40.0, "CDG")},
         max_leg1_price=150, max_hubs=6,
     )
-    by_gateway = {c.gateway: c for c in classement}
+    by_gateway = {c.gateway: c for c in ranking}
     assert set(by_gateway["MAD"].gap_carriers) == {"Plus Ultra", "Iberojet"}
     assert by_gateway["MAD"].best_leg1_from == "ORY"
 
@@ -1419,8 +1422,8 @@ def count_observed_layovers() -> dict[str, int]:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        for vol in data.get("flights") or []:
-            for code in vol.get("layover_codes") or []:
+        for flight in data.get("flights") or []:
+            for code in flight.get("layover_codes") or []:
                 counter[code] += 1
     return dict(counter)
 
@@ -1476,7 +1479,7 @@ Expected: PASS — 14 tests
 
 ```bash
 git add config.py scrapers/hub_discovery.py tests/test_hub_discovery.py
-git commit -m "feat(hubs): pondération par escales observées + classement des candidats"
+git commit -m "feat(hubs): pondération par escales observées + ranking des candidats"
 ```
 
 ---
@@ -1826,7 +1829,7 @@ async def discover_hubs_async(
     """Hubs self-transfer calculés pour ces aéroports d'arrivée.
 
     Ordre : cache → réseau Wikipédia → écart → signal B → sonde leg-1 →
-    classement → cache. Tout signal perdu est annoncé.
+    ranking → cache. Tout signal perdu est annoncé.
     """
     from datetime import timedelta as _timedelta
 
@@ -1889,7 +1892,7 @@ async def discover_hubs_async(
     # 3. signal B
     layovers = count_observed_layovers()
     if not layovers:
-        print("ℹ️  Aucune escale en cache → signal B vide, le classement repose "
+        print("ℹ️  Aucune escale en cache → signal B vide, le ranking repose "
               "sur le prix du leg-1 (normal au premier run après la mise à jour)")
 
     # 4. filtre C
@@ -1901,7 +1904,7 @@ async def discover_hubs_async(
         gateways, list(DEPARTURE_AIRPORTS), probe_date,
     )
 
-    # 5. classement
+    # 5. ranking
     candidates = rank_candidates(
         gap, layovers, leg1_prices,
         max_leg1_price=HUB_MAX_LEG1_PRICE, max_hubs=MAX_DISCOVERED_HUBS,
