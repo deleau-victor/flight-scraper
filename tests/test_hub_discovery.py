@@ -234,7 +234,7 @@ from datetime import date
 from scrapers.hub_discovery import probe_leg1_prices_async
 
 
-class _VolFactice:
+class _FakeFlight:
     def __init__(self, price):
         self.price = price
         self.name = "Test Air"
@@ -245,10 +245,10 @@ async def test_probe_leg1_keeps_cheapest_per_gateway():
 
     def search(date_dep, from_ap, to_ap, max_results):
         calls.append((date_dep, from_ap, to_ap))
-        tarifs = {("CDG", "MAD"): 120.0, ("ORY", "MAD"): 55.0,
+        fares = {("CDG", "MAD"): 120.0, ("ORY", "MAD"): 55.0,
                   ("CDG", "BCN"): 40.0, ("ORY", "BCN"): 95.0}
-        prix = tarifs.get((from_ap, to_ap))
-        return [_VolFactice(f"€{prix:.0f}")] if prix else []
+        prix = fares.get((from_ap, to_ap))
+        return [_FakeFlight(f"€{prix:.0f}")] if prix else []
 
     result = await probe_leg1_prices_async(
         ["MAD", "BCN"], ["CDG", "ORY"], date(2026, 11, 20), search=search,
@@ -268,24 +268,56 @@ async def test_probe_leg1_skips_gateways_without_flights():
 
 
 async def test_probe_leg1_skips_gateway_equal_to_departure():
-    """CDG comme passerelle depuis CDG n'a pas de sens — pas de requête."""
+    """CDG comme passerelle depuis CDG n'a pas de sens — pas de requête.
+
+    L'assertion négative seule ne distingue pas « filtre correct » de
+    « plus aucune sonde ne part » (ex. filtre inversé) : on vérifie aussi
+    que la paire légitime CDG→MAD a bien été requêtée.
+    """
     calls = []
 
     def search(date_dep, from_ap, to_ap, max_results):
         calls.append((from_ap, to_ap))
-        return [_VolFactice("€50")]
+        return [_FakeFlight("€50")]
 
     await probe_leg1_prices_async(
         ["CDG", "MAD"], ["CDG"], date(2026, 11, 20), search=search,
     )
     assert ("CDG", "CDG") not in calls
+    assert ("CDG", "MAD") in calls
 
 
 async def test_probe_leg1_survives_search_exception():
     def search(date_dep, from_ap, to_ap, max_results):
         if to_ap == "MAD":
             raise RuntimeError("timeout simulé")
-        return [_VolFactice("€40")]
+        return [_FakeFlight("€40")]
+
+    result = await probe_leg1_prices_async(
+        ["MAD", "BCN"], ["CDG"], date(2026, 11, 20), search=search,
+    )
+    assert result == {"BCN": (40.0, "CDG")}
+
+
+class _ExplodingFlight:
+    """Vol dont la lecture de `.price` lève — simule une exception de
+    post-traitement (hors appel réseau), ex. un champ inattendu renvoyé."""
+
+    @property
+    def price(self):
+        raise ValueError("prix illisible")
+
+
+async def test_probe_leg1_survives_post_processing_exception():
+    """Une exception après l'appel réseau (ici pendant la lecture du prix,
+    pas pendant `search`) doit être traitée comme une exception réseau :
+    pas de propagation jusqu'à `asyncio.gather`, pas de perte des résultats
+    des autres sondes. Le garde-fou ne doit pas être plus étroit que la
+    garantie qu'il porte."""
+    def search(date_dep, from_ap, to_ap, max_results):
+        if to_ap == "MAD":
+            return [_ExplodingFlight()]
+        return [_FakeFlight("€40")]
 
     result = await probe_leg1_prices_async(
         ["MAD", "BCN"], ["CDG"], date(2026, 11, 20), search=search,

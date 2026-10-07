@@ -225,33 +225,38 @@ async def probe_leg1_prices_async(
     lock = asyncio.Lock()
 
     async def probe(from_ap: str, gateway: str):
-        async with semaphore:
-            try:
+        # Le try englobe tout le corps de la sonde, pas seulement l'appel
+        # réseau : une exception dans parse_price ou dans l'écriture sous
+        # verrou doit être traitée exactement comme une exception réseau,
+        # sinon elle remonterait non capturée jusqu'à asyncio.gather (appelé
+        # sans return_exceptions=True) et ferait échouer tout le balayage —
+        # perdant les résultats déjà obtenus par les autres sondes.
+        try:
+            async with semaphore:
                 flights = await asyncio.to_thread(
                     search, probe_date, from_ap, gateway, _LEG1_PROBE_RESULTS,
                 )
-            except Exception as exc:
-                async with lock:
-                    errors.append(f"{from_ap}→{gateway} ({exc!r})")
+            prix = min(
+                (parse_price(getattr(v, "price", None)) for v in flights or []),
+                default=float("inf"),
+            )
+            if prix == float("inf"):
                 return
-        prix = min(
-            (parse_price(getattr(v, "price", None)) for v in flights or []),
-            default=float("inf"),
-        )
-        if prix == float("inf"):
-            return
-        async with lock:
-            actuel = best_by_gateway.get(gateway)
-            if actuel is None or prix < actuel[0]:
-                best_by_gateway[gateway] = (prix, from_ap)
+            async with lock:
+                current = best_by_gateway.get(gateway)
+                if current is None or prix < current[0]:
+                    best_by_gateway[gateway] = (prix, from_ap)
+        except Exception as exc:
+            async with lock:
+                errors.append(f"{from_ap}→{gateway} ({exc!r})")
 
-    taches = [
+    tasks = [
         probe(from_ap, gateway)
         for gateway in gateways
         for from_ap in departures
         if gateway != from_ap
     ]
-    await asyncio.gather(*taches)
+    await asyncio.gather(*tasks)
     if errors:
         print(
             f"⚠️  {len(errors)} sonde(s) leg-1 en erreur, ignorée(s) : "
