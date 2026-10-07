@@ -195,6 +195,11 @@ def fetch_destination_network(
     """
     article = resolve_airport_article(iata, fetch=fetch)
     if article is None:
+        # Aucune dégradation silencieuse : un code IATA sans article résolu
+        # n'est pas un aéroport sans destinations, c'est un signal perdu —
+        # sinon indiscernable d'un ([], 0) légitime pour l'appelant.
+        print(f"⚠️  Aucun article Wikipédia résolu pour le code IATA {iata} : "
+              "réseau de destinations introuvable.")
         return [], 0
 
     page = fetch(f"{lang}.wikipedia.org", {

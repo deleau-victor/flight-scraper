@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from scrapers.wiki_network import (
+    _destinations_table,
     fetch_destination_network,
     parse_destinations_table,
     resolve_airport_article,
@@ -182,6 +183,32 @@ def test_fetch_destination_network_compte_les_non_resolues():
     assert unresolved == 1
 
 
-def test_fetch_destination_network_article_introuvable():
+def test_fetch_destination_network_article_introuvable(capsys):
+    """Un code IATA sans article résolu n'est pas un aéroport à zéro
+    destination : les deux rendent ([], 0), mais seul le premier est un
+    signal perdu — il doit rester visible (pas de dégradation silencieuse)."""
     fetch = _fetch_factice([{"query": {"search": []}}])
     assert fetch_destination_network("ZZZ", fetch=fetch) == ([], 0)
+    assert "⚠️" in capsys.readouterr().out
+
+
+def test_destinations_table_ignore_les_tables_decoy():
+    """Un article d'aéroport contient plusieurs table.wikitable (trafic
+    annuel, classement des liaisons) : seule celle aux en-têtes
+    Airlines/Destinations doit être retenue, sinon le gap serait calculé sur
+    des statistiques de trafic plutôt que sur le réseau de vols directs."""
+    html = (
+        '<table class="wikitable">'
+        "<tr><th>Rank</th><th>Airport</th><th>Passengers</th></tr>"
+        '<tr><td>1</td><td><a href="/wiki/Decoy_Airport">Decoy</a></td>'
+        "<td>12345</td></tr>"
+        "</table>"
+        '<table class="wikitable">'
+        "<tr><th>Airlines</th><th>Destinations</th></tr>"
+        '<tr><td>Real Carrier</td>'
+        '<td><a href="/wiki/Real_Destination">Real</a></td></tr>'
+        "</table>"
+    )
+    rows = parse_destinations_table(_destinations_table(html))
+    assert {c for c, _, _ in rows} == {"Real Carrier"}
+    assert not any(title == "Decoy Airport" for _, title, _ in rows)
