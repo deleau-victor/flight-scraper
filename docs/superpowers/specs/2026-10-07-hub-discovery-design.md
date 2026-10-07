@@ -284,7 +284,17 @@ action=query&prop=pageprops&titles=A|B|C...   (≤ 50)  → wikibase_item par ti
 action=wbgetentities&ids=Q1|Q2|...&props=claims        → P238 (code IATA)
 ```
 
-**Risque principal, à lever en premier** : certaines cellules pointent vers un article de *ville* et non d'aéroport — une ville n'a pas de P238. Mitigation : ignorer avec un warning compté, et exposer le nombre de destinations non résolues dans la sortie Phase 0 pour que la dégradation soit visible. Les mentions « seasonal », « charter », « begins <date> », « ends <date> » sont portées par des notes textuelles dans la cellule : `seasonal=True` est conservé comme attribut, les `begins`/`ends` hors fenêtre `[START_DATE, END_DATE]` sont exclus.
+**Spike effectué le 2026-10-07 — la structure réelle est confirmée.** Article LIM : `table.wikitable` d'en-têtes `['Airlines', 'Destinations']`, 33 lignes, 75 liens de destination uniques. Résultats :
+
+- Les liens de destination pointent **tous** vers des articles d'aéroport. Le risque « article de ville sans P238 » que je pressentais ne s'est pas matérialisé : même `Aeroparque Jorge Newbery`, le seul titre sans « Airport », résout en `AEP`. La mitigation défensive est conservée, mais ce n'est pas un risque bloquant.
+- **Les variantes de titre sont le vrai piège.** Madrid apparaît sous deux titres distincts dans la même table : `Adolfo Suárez Madrid-Barajas Airport` (trait d'union, depuis Air Europa/Iberia) et `Adolfo Suárez Madrid–Barajas Airport` (tiret demi-cadratin, depuis Plus Ultra). Les deux sont des redirections vers `Madrid–Barajas Airport`. **`redirects=1` est obligatoire** sur l'appel `pageprops`, sinon Plus Ultra et Air Europa comptent pour deux passerelles différentes et l'écart est faussé.
+- Les liens de citation (`#cite_note-N`) doivent être filtrés : ne garder que les `href` commençant par `/wiki/` et sans `:`. Les titres sont URL-encodés, à passer par `unquote`.
+- **Les API Wikimedia renvoient 403 sans `User-Agent` descriptif.** Non négociable.
+- Chaîne validée de bout en bout, 7/7 : les deux variantes Madrid → `MAD`, Barcelone → `BCN`, Amsterdam → `AMS`, CDG → `CDG`, Aeroparque → `AEP`, Montréal → `YUL`.
+
+Marqueur saisonnier : balisé proprement en `<b>Seasonal:</b>` dans le HTML de la cellule (2 lignes sur 33 — Air Canada, Delta). Les destinations situées après ce marqueur portent `seasonal=True`.
+
+**Décision : pas de parsing de `begins <date>` / `ends <date>`.** Le cas existe (`United Airlines → Newark (ends 27 March 2027)`) mais une seule fois, en texte libre de format non garanti. Le coût d'un faux candidat est une sonde leg-1 inutile (~2 s) ; le coût d'un parser de dates fragile est une élimination silencieuse de hub valide. Filtre C et la recherche self-transfer elle-même sont les vrais validateurs : une passerelle dont le long-courrier n'opère pas dans la fenêtre ne produit simplement aucune offre. Le système s'autocorrige.
 
 ## Gestion des erreurs
 
@@ -316,8 +326,8 @@ Fonctions pures, sur fixtures — pas de mock réseau :
 
 ## Ordre d'implémentation suggéré
 
-1. **Spike `parse_destinations_table`** sur l'article LIM réel : confirmer la structure des `href`, capturer la fixture. C'est le seul maillon non encore vérifié de la chaîne — le valider avant d'écrire le reste.
-2. `resolve_airport_article` + résolution batchée destination → IATA, avec tests.
+1. ~~Spike `parse_destinations_table`~~ — **fait le 2026-10-07**, résultats intégrés ci-dessus. Reste à capturer la fixture depuis `/tmp/lim.html`.
+2. `resolve_airport_article_async` + résolution batchée destination → IATA (avec `redirects=1` et `User-Agent`), avec tests.
 3. `extract_layover_codes` (pur, tests) → `patch_fast_flights_layovers()` → sérialisation dans `cache.py`. Vérifier qu'un fichier de cache existant (sans le champ) se relit sans erreur.
 4. `compute_gap` + `rank_candidates` (pur, tests).
 5. `probe_leg1_prices_async` + `discover_hubs_async` + cache `hub_discovery.json`.
