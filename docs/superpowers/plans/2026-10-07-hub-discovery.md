@@ -109,7 +109,7 @@ import pytest
 from utils import extract_layover_codes
 
 
-@pytest.mark.parametrize("texte, attendu", [
+@pytest.mark.parametrize("text, expected", [
     # --- formats observés en production ---
     ("1 stop2 hr 15 min AMSAmsterdam Airport Schiphol", ["AMS"]),
     ("1 stop1 hr 5 min MADAdolfo Suárez Madrid-Barajas Airport", ["MAD"]),
@@ -141,8 +141,8 @@ from utils import extract_layover_codes
     ),
     ("1 stop2 hrAMSAmsterdam Airport Schiphol", ["AMS"]),
 ])
-def test_extracts_layover_codes(texte, expected):
-    assert extract_layover_codes(texte) == expected
+def test_extracts_layover_codes(text, expected):
+    assert extract_layover_codes(text) == expected
 
 
 def test_tolerates_none():
@@ -715,7 +715,7 @@ def _fetch_factice(reponses):
 
 
 def test_resolve_airport_article_chains_wikidata():
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"search": [{"title": "Q1142219"}]}},
         {"entities": {"Q1142219": {"sitelinks": {
             "enwiki": {"title": "Jorge Chávez International Airport"}}}}},
@@ -727,14 +727,14 @@ def test_resolve_airport_article_chains_wikidata():
 
 
 def test_resolve_airport_article_returns_none_when_not_found():
-    fetch = _fetch_factice([{"query": {"search": []}}])
+    fetch = _fake_fetch([{"query": {"search": []}}])
     assert resolve_airport_article("ZZZ", fetch=fetch) is None
 
 
 def test_resolve_titles_to_iata_requests_redirects():
     """Sans redirects=1, les deux variantes de titre de Madrid comptent pour
     deux passerelles distinctes et l'écart est faussé. Non négociable."""
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {
             "redirects": [
                 {"from": "Adolfo Suárez Madrid-Barajas Airport",
@@ -760,7 +760,7 @@ def test_resolve_titles_to_iata_requests_redirects():
 
 
 def test_resolve_titles_to_iata_skips_entities_without_p238():
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"pages": [
             {"title": "Lima", "pageprops": {"wikibase_item": "Q2868"}}]}},
         {"entities": {"Q2868": {"claims": {}}}},
@@ -779,7 +779,7 @@ def test_fetch_destination_network_composes_the_chain():
         '<td><a href="/wiki/Barcelona_Airport">Barcelona</a></td></tr>'
         "</table>"
     )
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"search": [{"title": "Q1142219"}]}},
         {"entities": {"Q1142219": {"sitelinks": {"enwiki": {"title": "LIM Article"}}}}},
         {"parse": {"text": table}},
@@ -807,7 +807,7 @@ def test_fetch_destination_network_counts_unresolved():
         '<tr><td>Test Air</td><td><a href="/wiki/Une_Ville">Ville</a></td></tr>'
         "</table>"
     )
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"search": [{"title": "Q1"}]}},
         {"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "A"}}}}},
         {"parse": {"text": table}},
@@ -821,7 +821,7 @@ def test_fetch_destination_network_counts_unresolved():
 
 
 def test_fetch_destination_network_article_not_found():
-    fetch = _fetch_factice([{"query": {"search": []}}])
+    fetch = _fake_fetch([{"query": {"search": []}}])
     assert fetch_destination_network("ZZZ", fetch=fetch) == ([], 0)
 ```
 
@@ -1506,7 +1506,7 @@ from datetime import date
 from scrapers.hub_discovery import probe_leg1_prices_async
 
 
-class _VolFactice:
+class _FakeFlight:
     def __init__(self, price):
         self.price = price
         self.name = "Test Air"
@@ -1517,10 +1517,10 @@ async def test_probe_leg1_keeps_cheapest_per_gateway():
 
     def search(date_dep, from_ap, to_ap, max_results):
         calls.append((date_dep, from_ap, to_ap))
-        tarifs = {("CDG", "MAD"): 120.0, ("ORY", "MAD"): 55.0,
+        fares = {("CDG", "MAD"): 120.0, ("ORY", "MAD"): 55.0,
                   ("CDG", "BCN"): 40.0, ("ORY", "BCN"): 95.0}
-        prix = tarifs.get((from_ap, to_ap))
-        return [_VolFactice(f"€{prix:.0f}")] if prix else []
+        prix = fares.get((from_ap, to_ap))
+        return [_FakeFlight(f"€{prix:.0f}")] if prix else []
 
     result = await probe_leg1_prices_async(
         ["MAD", "BCN"], ["CDG", "ORY"], date(2026, 11, 20), search=search,
@@ -1545,7 +1545,7 @@ async def test_probe_leg1_skips_gateway_equal_to_departure():
 
     def search(date_dep, from_ap, to_ap, max_results):
         calls.append((from_ap, to_ap))
-        return [_VolFactice("€50")]
+        return [_FakeFlight("€50")]
 
     await probe_leg1_prices_async(
         ["CDG", "MAD"], ["CDG"], date(2026, 11, 20), search=search,
@@ -1557,7 +1557,7 @@ async def test_probe_leg1_survives_search_exception():
     def search(date_dep, from_ap, to_ap, max_results):
         if to_ap == "MAD":
             raise RuntimeError("timeout simulé")
-        return [_VolFactice("€40")]
+        return [_FakeFlight("€40")]
 
     result = await probe_leg1_prices_async(
         ["MAD", "BCN"], ["CDG"], date(2026, 11, 20), search=search,
@@ -1621,17 +1621,17 @@ async def probe_leg1_prices_async(
         if prix == float("inf"):
             return
         async with lock:
-            actuel = best_by_gateway.get(gateway)
-            if actuel is None or prix < actuel[0]:
+            current = best_by_gateway.get(gateway)
+            if current is None or prix < current[0]:
                 best_by_gateway[gateway] = (prix, from_ap)
 
-    taches = [
+    tasks = [
         probe(from_ap, gateway)
         for gateway in gateways
         for from_ap in departures
         if gateway != from_ap
     ]
-    await asyncio.gather(*taches)
+    await asyncio.gather(*tasks)
     return best_by_gateway
 ```
 
@@ -2300,7 +2300,7 @@ Ajouter à `tests/test_self_transfer_passes.py` :
 from scrapers.self_transfer_builder import combine_offers
 
 
-def _legs_coherents():
+def _coherent_legs():
     """Un enchaînement CDG→MAD→LIM / LIM→MAD→CDG avec des escales de ~6 h,
     dans la fenêtre MIN_LAYOVER_HOURS..MAX_LAYOVER_HOURS (4 h..28 h)."""
     return {
@@ -2324,7 +2324,7 @@ def _legs_coherents():
 
 
 def test_combine_offers_builds_offer_without_network():
-    offers = combine_offers([COMBO_A], ["MAD"], _legs_coherents())
+    offers = combine_offers([COMBO_A], ["MAD"], _coherent_legs())
     assert len(offers) == 1
     offer = offers[0]
     assert offer.source == "self_transfer_built"
@@ -2341,14 +2341,14 @@ def test_combine_offers_without_legs_produces_nothing():
 
 def test_combine_offers_missing_middle_leg():
     """Si leg2 manque, aucune offre — pas d'exception."""
-    legs = _legs_coherents()
+    legs = _coherent_legs()
     del legs[(date(2026, 11, 20), "MAD", "LIM")]
     assert combine_offers([COMBO_A], ["MAD"], legs) == []
 
 
 def test_combine_offers_rejects_too_short_layovers():
     """MIN_LAYOVER_HOURS = 4 : une escale de 1 h doit être écartée."""
-    legs = _legs_coherents()
+    legs = _coherent_legs()
     legs[(date(2026, 11, 20), "MAD", "LIM")] = [
         _Leg("Plus Ultra", "€450",
              "11:00 AM on Friday, November 20",
@@ -2358,7 +2358,7 @@ def test_combine_offers_rejects_too_short_layovers():
 
 def test_combine_offers_keeps_best_per_combo_and_hub():
     """Deux leg2 possibles → une seule offre, celle du meilleur score."""
-    legs = _legs_coherents()
+    legs = _coherent_legs()
     legs[(date(2026, 11, 20), "MAD", "LIM")] = [
         _Leg("Plus Ultra", "€450",
              "4:00 PM on Friday, November 20",
@@ -2373,12 +2373,12 @@ def test_combine_offers_keeps_best_per_combo_and_hub():
 
 
 def test_combine_offers_skips_hub_equal_to_departure():
-    assert combine_offers([COMBO_A], ["CDG"], _legs_coherents()) == []
+    assert combine_offers([COMBO_A], ["CDG"], _coherent_legs()) == []
 
 
 async def test_full_pipeline_without_network():
     """collect → fetch → combine, bout en bout, transport factice."""
-    known_legs = _legs_coherents()
+    known_legs = _coherent_legs()
 
     def search(date_dep, from_ap, to_ap, max_results):
         return known_legs.get((date_dep, from_ap, to_ap), [])
@@ -2430,29 +2430,29 @@ def combine_offers(
             day_after = date_retour + timedelta(days=1)
 
             legs1_jour_j = legs.get((date_aller, dep, hub), [])
-            legs1_veille = (
+            legs1_day_before = (
                 legs.get((day_before, dep, hub), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
             legs2 = legs.get((date_aller, hub, arrival), [])
             legs3 = legs.get((date_retour, arrival, hub), [])
             legs4_jour_r = legs.get((date_retour, hub, dep), [])
-            legs4_lendemain = (
+            legs4_day_after = (
                 legs.get((day_after, hub, dep), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
 
             if not legs2 or not legs3:
                 continue
-            if not legs1_jour_j and not legs1_veille:
+            if not legs1_jour_j and not legs1_day_before:
                 continue
-            if not legs4_jour_r and not legs4_lendemain:
+            if not legs4_jour_r and not legs4_day_after:
                 continue
 
             # (legs1, date du leg1) × (legs4, date du leg4)
-            outbound_variants = [(legs1_jour_j, date_aller), (legs1_veille, day_before)]
+            outbound_variants = [(legs1_jour_j, date_aller), (legs1_day_before, day_before)]
             inbound_variants = [(legs4_jour_r, date_retour),
-                                (legs4_lendemain, day_after)]
+                                (legs4_day_after, day_after)]
 
             candidates: list[FlightOffer] = []
             for legs1, leg1_date in outbound_variants:
