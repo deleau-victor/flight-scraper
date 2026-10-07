@@ -46,3 +46,12 @@ def test_detecte_les_destinations_saisonnieres():
 
 def test_table_vide_rend_une_liste_vide():
     assert parse_destinations_table("<table class='wikitable'></table>") == []
+
+
+def test_absence_de_table_degrade_avec_avertissement_visible(capsys):
+    """Un fragment sans <table> n'est pas une table vide légitime (la Task 4
+    aurait dû en isoler une) : le signal perdu doit rester visible — pas de
+    dégradation silencieuse — même si le résultat rendu est [] dans les deux cas."""
+    lignes = parse_destinations_table("<p>pas de table ici</p>")
+    assert lignes == []
+    assert "⚠️" in capsys.readouterr().out

@@ -28,21 +28,21 @@ class DirectRoute:
 _SEASONAL_SPLIT_RE = re.compile(r"<b>\s*Seasonal\s*:?\s*</b>", re.IGNORECASE)
 
 
-def _titres_depuis_fragment(fragment_html: str) -> list[str]:
+def _titles_from_fragment(fragment_html: str) -> list[str]:
     """Titres d'articles des liens de destination d'un fragment de cellule.
 
     Ne garde que les `/wiki/...` sans `:` — exclut les `#cite_note-N` des
     références et les liens d'espace de noms (File:, Help:...).
     """
-    titres = []
+    titles = []
     for href in re.findall(r'href="([^"]+)"', fragment_html):
         if not href.startswith("/wiki/"):
             continue
-        titre = unquote(href[len("/wiki/"):]).replace("_", " ")
-        if ":" in titre:
+        title = unquote(href[len("/wiki/"):]).replace("_", " ")
+        if ":" in title:
             continue
-        titres.append(titre)
-    return titres
+        titles.append(title)
+    return titles
 
 
 def parse_destinations_table(html: str) -> list[tuple[str, str, bool]]:
@@ -56,6 +56,11 @@ def parse_destinations_table(html: str) -> list[tuple[str, str, bool]]:
 
     table = LexborHTMLParser(html).css_first("table")
     if table is None:
+        # Aucune dégradation silencieuse (contrainte globale du projet) : un
+        # fragment sans <table> n'est pas une table vide légitime, c'est un
+        # signal perdu — l'appelant doit pouvoir le voir.
+        print("⚠️  Aucune <table> trouvée dans le fragment HTML fourni : "
+              "réseau de destinations vide.")
         return []
 
     out: list[tuple[str, str, bool]] = []
@@ -63,13 +68,13 @@ def parse_destinations_table(html: str) -> list[tuple[str, str, bool]]:
         cells = row.css("td, th")
         if len(cells) < 2:
             continue
-        compagnie = cells[0].text(strip=True)
-        if not compagnie:
+        carrier = cells[0].text(strip=True)
+        if not carrier:
             continue
         inner = cells[1].html or ""
-        parties = _SEASONAL_SPLIT_RE.split(inner)
-        for index, partie in enumerate(parties):
-            saisonnier = index > 0
-            for titre in _titres_depuis_fragment(partie):
-                out.append((compagnie, titre, saisonnier))
+        parts = _SEASONAL_SPLIT_RE.split(inner)
+        for index, part in enumerate(parts):
+            seasonal = index > 0
+            for title in _titles_from_fragment(part):
+                out.append((carrier, title, seasonal))
     return out
