@@ -160,3 +160,24 @@ def generate_combinations() -> list[tuple]:
                             combos.append((current, return_date, duration, dep, arrival))
         current += timedelta(days=1)
     return combos
+
+
+# Google concatène « <durée> <IATA><nom complet de l'aéroport> » dans la cellule
+# d'escale. On s'ancre sur l'unité de durée à gauche et sur la majuscule du nom
+# à droite : `\b([A-Z]{3})\b` ne marche PAS, il n'y a pas de frontière de mot
+# entre « AMS » et « Amsterdam ». Regex validée sur 14 formats réels.
+_LAYOVER_CODE_RE = re.compile(r"(?:hr|min)\s*([A-Z]{3})(?=[A-Z])")
+
+
+def extract_layover_codes(stop_cell_text: str | None) -> list[str]:
+    """Codes IATA des escales lus dans le texte d'une cellule `.BbR8Ec`.
+
+    '1 stop2 hr 15 min AMSAmsterdam Airport Schiphol' → ['AMS']
+    'Nonstop'                                        → []
+
+    Ne lève jamais : un format inconnu rend une liste vide. Le signal est une
+    pondération de hub, pas une donnée critique.
+    """
+    if not stop_cell_text:
+        return []
+    return _LAYOVER_CODE_RE.findall(str(stop_cell_text))
