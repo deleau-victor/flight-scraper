@@ -1984,6 +1984,309 @@ git commit -m "feat(hubs): orchestration Phase 0 + cache 30j + modes --discover-
 
 ---
 
+## Amendement — élagage par pays (P17), décidé le 2026-10-07
+
+**Motif.** Le premier run live de Phase 0 a calé. Filter C sondait 63 passerelles
+× 3 aéroports de départ ≈ 190 recherches Playwright, dont ~156 structurellement
+inutiles : l'écart est dominé par le réseau **intérieur** de la destination
+(Ayacucho, Cusco, Iquitos, Jauja, Pucallpa, Trujillo, Tacna…). Un aéroport
+péruvien ne peut pas servir de hub self-transfer vers le Pérou, et la sonde
+Playwright qui l'élimine coûte ~10 s.
+
+Mesure sur les données réelles : 63 passerelles dans l'écart, dont 11 seulement
+plausibles depuis l'Europe (`ATL BCN BOG JFK LAX MAD MEX MIA PTY YUL YYZ`).
+
+**Décision (arbitrée par le partenaire humain).** Élaguer par pays, à coût
+réseau nul.
+
+L'appel `wbgetentities ... props=claims` que `resolve_titles_to_iata` effectue
+déjà pour lire `P238` (code IATA) renvoie **toutes** les revendications de
+l'entité, dont `P17` (pays). Vérifié le 2026-10-07 sur la même réponse :
+
+```
+Q166276 (Madrid-Barajas)      IATA=MAD  P17=Q29   (Espagne)
+Q1142219 (Jorge Chávez, Lima) IATA=LIM  P17=Q419  (Pérou)
+Q999047 (Aeroparque)          IATA=AEP  P17=Q414  (Argentine)
+```
+
+On lit donc cette donnée au lieu de la jeter. Aucune requête supplémentaire —
+ce qui compte, Wikidata nous ayant déjà renvoyé deux HTTP 429 pendant ce plan.
+
+**Pourquoi pas le réseau des aéroports de départ.** L'alternative envisagée
+(`hubs = réseau(destination) ∩ réseau(départ)`) est plus élégante sémantiquement
+mais coûte ~30 appels Wikidata de plus : CDG a ~300 destinations directes, soit
+6 lots de 50 par aéroport de départ. Tentée, elle a déclenché un 429 immédiat.
+Écartée pour cette raison, pas pour une raison de conception.
+
+**Où vit l'élagage.** `wiki_network` **fournit** le pays (acquisition) ;
+`hub_discovery` **décide** d'écarter (décision). Cette frontière est celle que
+cinq revues de ce plan ont fait respecter ; l'élagage est un jugement sur ce qui
+constitue un hub utile, donc il n'appartient pas à la couche d'acquisition.
+
+### Modifications
+
+**`scrapers/wiki_network.py`**
+
+`DirectRoute` gagne un champ, avec défaut pour ne pas casser les appelants
+existants (Tasks 5-6 construisent des `DirectRoute` dans leurs tests) :
+
+```python
+@dataclass(frozen=True)
+class DirectRoute:
+    """Une liaison directe depuis une passerelle vers la destination étudiée."""
+    carrier: str        # "Plus Ultra Líneas Aéreas"
+    gateway: str        # "MAD"
+    seasonal: bool
+    country: str = ""   # QID Wikidata du pays de la passerelle, "" si inconnu
+```
+
+`resolve_titles_to_iata` rend désormais le pays en plus du code. Signature et
+docstring :
+
+```python
+def resolve_titles_to_iata(
+    titles: list[str], *, fetch=wiki_api_get, lang: str = "en",
+) -> dict[str, tuple[str, str]]:
+    """`{titre d'origine: (code IATA, QID du pays)}` pour les titres qui résolvent.
+
+    Le pays vient de la revendication `P17`, présente dans la même réponse
+    `wbgetentities` que `P238` — aucune requête supplémentaire. Il sert à écarter
+    les passerelles situées dans le pays de la destination, qui ne peuvent pas
+    être des hubs self-transfer.
+
+    `redirects=1` est obligatoire : les variantes de titre (trait d'union vs
+    tiret demi-cadratin pour Madrid-Barajas) doivent converger, sinon une même
+    passerelle compte deux fois. Les titres sans P238 sont simplement absents
+    du résultat ; un P17 manquant donne `""`, pas une exception.
+    """
+```
+
+L'extraction du pays, à côté de celle du code, dans la même boucle sur les
+entités :
+
+```python
+    qid_to_iata: dict[str, tuple[str, str]] = {}
+    for batch in _batches(sorted(set(canonical_to_qid.values()))):
+        response = fetch(_WIKIDATA_HOST, {
+            "action": "wbgetentities", "ids": "|".join(batch), "props": "claims",
+        })
+        for qid, entity in (response.get("entities") or {}).items():
+            claims = (entity.get("claims") or {})
+            iata_claims = claims.get("P238") or []
+            if not iata_claims:
+                continue
+            try:
+                iata = iata_claims[0]["mainsnak"]["datavalue"]["value"]
+            except (KeyError, TypeError):
+                continue
+            # P17 est optionnel : une entité sans pays rend "" plutôt que de lever.
+            country = ""
+            country_claims = claims.get("P17") or []
+            if country_claims:
+                try:
+                    country = country_claims[0]["mainsnak"]["datavalue"]["value"]["id"]
+                except (KeyError, TypeError):
+                    country = ""
+            qid_to_iata[qid] = (iata, country)
+```
+
+`fetch_destination_network` propage le pays et rend aussi celui de la
+destination, dont `hub_discovery` a besoin pour comparer :
+
+```python
+def fetch_destination_network(
+    iata: str, *, fetch=wiki_api_get, lang: str = "en",
+) -> tuple[list[DirectRoute], int, str]:
+    """`(routes directes vers `iata`, nombre de destinations non résolues,
+    QID du pays de la destination)`.
+
+    Le deuxième membre alimente l'affichage : une destination non résolue est un
+    signal perdu, il doit être visible. Le troisième permet d'écarter les
+    passerelles du même pays que la destination.
+    """
+```
+
+Le pays de la destination se lit en résolvant son propre titre, qui est déjà
+connu, dans le même appel batché que les destinations :
+
+```python
+    titles = [title for _, title, _ in rows]
+    title_to_iata = resolve_titles_to_iata(
+        titles + [article], fetch=fetch, lang=lang,
+    )
+    destination_country = title_to_iata.get(article, ("", ""))[1]
+
+    routes: list[DirectRoute] = []
+    unresolved = 0
+    for carrier, title, seasonal in rows:
+        resolved = title_to_iata.get(title)
+        if resolved is None:
+            unresolved += 1
+            continue
+        gateway, country = resolved
+        if gateway == iata:        # la destination elle-même, pas une passerelle
+            continue
+        routes.append(DirectRoute(
+            carrier=carrier, gateway=gateway, seasonal=seasonal, country=country,
+        ))
+    return routes, unresolved, destination_country
+```
+
+**`scrapers/hub_discovery.py`**
+
+Nouvelle fonction pure, testable sans réseau :
+
+```python
+def prune_domestic_gateways(
+    gap: list[DirectRoute], destination_countries: set[str],
+) -> tuple[list[DirectRoute], int]:
+    """Écarte les passerelles situées dans un pays de destination.
+
+    Un aéroport péruvien ne peut pas être un hub self-transfer vers le Pérou :
+    l'écart est dominé par le réseau intérieur de la destination (~52 des 63
+    passerelles mesurées pour LIM), et chacune coûterait une sonde Playwright
+    de ~10 s pour être éliminée par le filtre prix.
+
+    Rend `(écart élagué, nombre d'écartées)` — le compte est affiché, car
+    élaguer est une perte d'information volontaire et doit rester visible.
+
+    Plusieurs destinations pouvant être dans des pays différents, une passerelle
+    n'est écartée que si elle est dans l'un d'eux.
+
+    `destination_countries` vide (P17 absent partout) → aucun élagage : on
+    préfère sonder pour rien que risquer d'écarter une passerelle valide.
+    """
+    if not destination_countries:
+        return gap, 0
+    kept = [r for r in gap if r.country not in destination_countries]
+    return kept, len(gap) - len(kept)
+```
+
+Dans `discover_hubs_async`, entre le calcul de l'écart et la sonde :
+
+```python
+    gap, pruned = prune_domestic_gateways(gap, destination_countries)
+    if pruned:
+        print(f"🔪 {pruned} passerelle(s) écartée(s) : même pays que la "
+              f"destination, donc inutilisables comme hub self-transfer")
+```
+
+La boucle d'acquisition déballe maintenant trois valeurs et retient le pays de
+chaque destination :
+
+```python
+    network = []
+    total_unresolved = 0
+    destination_countries: set[str] = set()
+    for arrival in arrival_airports:
+        try:
+            routes, unresolved, country = await asyncio.to_thread(
+                fetch_destination_network, arrival, lang=WIKIPEDIA_LANG,
+            )
+        except Exception as e:
+            print(f"⚠️  Réseau Wikipédia indisponible pour {arrival} : "
+                  f"{type(e).__name__}. Signal A perdu pour cette destination.")
+            continue
+        ...
+        if country:
+            destination_countries.add(country)
+        else:
+            print(f"⚠️  Pays inconnu pour {arrival} (P17 absent) : pas d'élagage "
+                  f"par pays pour cette destination.")
+```
+
+### Tests à ajouter
+
+```python
+def test_prune_domestic_gateways_drops_same_country():
+    """Les passerelles du pays de la destination sont écartées : un aéroport
+    péruvien n'est pas un hub self-transfer vers le Pérou."""
+    gap = [
+        DirectRoute(carrier="A", gateway="MAD", seasonal=False, country="Q29"),
+        DirectRoute(carrier="B", gateway="CUZ", seasonal=False, country="Q419"),
+        DirectRoute(carrier="C", gateway="AQP", seasonal=False, country="Q419"),
+    ]
+    kept, pruned = prune_domestic_gateways(gap, {"Q419"})
+    assert [r.gateway for r in kept] == ["MAD"]
+    assert pruned == 2
+
+
+def test_prune_domestic_gateways_without_country_prunes_nothing():
+    """P17 absent → on préfère sonder pour rien que d'écarter à tort."""
+    gap = [DirectRoute(carrier="A", gateway="MAD", seasonal=False, country="")]
+    kept, pruned = prune_domestic_gateways(gap, set())
+    assert kept == gap
+    assert pruned == 0
+
+
+def test_prune_domestic_gateways_several_destination_countries():
+    """Plusieurs destinations peuvent être dans des pays différents ; une
+    passerelle n'est écartée que si elle est dans l'un d'eux."""
+    gap = [
+        DirectRoute(carrier="A", gateway="MAD", seasonal=False, country="Q29"),
+        DirectRoute(carrier="B", gateway="CUZ", seasonal=False, country="Q419"),
+        DirectRoute(carrier="C", gateway="GRU", seasonal=False, country="Q155"),
+    ]
+    kept, pruned = prune_domestic_gateways(gap, {"Q419", "Q155"})
+    assert [r.gateway for r in kept] == ["MAD"]
+    assert pruned == 2
+
+
+def test_resolve_titles_to_iata_returns_country():
+    """P17 vient de la même réponse que P238, sans requête supplémentaire."""
+    fetch = _fake_fetch([
+        {"query": {"pages": [
+            {"title": "Madrid Airport", "pageprops": {"wikibase_item": "Q1"}}]}},
+        {"entities": {"Q1": {"claims": {
+            "P238": [{"mainsnak": {"datavalue": {"value": "MAD"}}}],
+            "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q29"}}}}],
+        }}}},
+    ])
+    assert resolve_titles_to_iata(["Madrid Airport"], fetch=fetch) == {
+        "Madrid Airport": ("MAD", "Q29"),
+    }
+    # Un seul appel wbgetentities : le pays ne coûte aucune requête de plus.
+    assert sum(1 for h, p in fetch.calls
+               if p.get("action") == "wbgetentities") == 1
+
+
+def test_resolve_titles_to_iata_tolerates_missing_country():
+    """Une entité sans P17 rend un pays vide, pas une exception."""
+    fetch = _fake_fetch([
+        {"query": {"pages": [
+            {"title": "X Airport", "pageprops": {"wikibase_item": "Q1"}}]}},
+        {"entities": {"Q1": {"claims": {
+            "P238": [{"mainsnak": {"datavalue": {"value": "XXX"}}}]}}}},
+    ])
+    assert resolve_titles_to_iata(["X Airport"], fetch=fetch) == {
+        "X Airport": ("XXX", ""),
+    }
+```
+
+### Appelants à mettre à jour
+
+`resolve_titles_to_iata` et `fetch_destination_network` changent de type de
+retour. Les appelants et tests existants qui déballent l'ancienne forme doivent
+suivre :
+
+- `tests/test_wiki_network.py` — les assertions sur `resolve_titles_to_iata`
+  comparent désormais des tuples `(iata, country)`, et celles sur
+  `fetch_destination_network` déballent trois valeurs.
+- le snippet de vérification live de Task 4 déballe trois valeurs.
+- `scrapers/hub_discovery.py::discover_hubs_async` — déjà décrit ci-dessus.
+
+Aucun autre module ne consomme ces fonctions.
+
+### Gain attendu
+
+63 passerelles → ~28 après élagage (les ~35 aéroports péruviens disparaissent),
+soit ~84 sondes au lieu de ~190. Le reliquat sud-américain (GRU, EZE, SCL, BOG,
+UIO, LPB…) est conservé volontairement : BOG (Avianca) et PTY (Copa) sont de
+vrais hubs pour Europe→Pérou, et c'est au filtre prix de trancher.
+
+---
+
+
 ## Task 9: `collect_leg_queries`
 
 **Files:**
