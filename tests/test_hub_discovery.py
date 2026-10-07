@@ -227,3 +227,89 @@ def test_count_observed_layovers_warns_on_corrupt_file_but_keeps_valid_ones(
     out = capsys.readouterr().out
     assert "⚠️" in out
     assert "ORY_LIM_2026-11-21_2026-12-14.json" in out
+
+
+from datetime import date
+
+from scrapers.hub_discovery import probe_leg1_prices_async
+
+
+class _VolFactice:
+    def __init__(self, price):
+        self.price = price
+        self.name = "Test Air"
+
+
+async def test_probe_leg1_keeps_cheapest_per_gateway():
+    calls = []
+
+    def search(date_dep, from_ap, to_ap, max_results):
+        calls.append((date_dep, from_ap, to_ap))
+        tarifs = {("CDG", "MAD"): 120.0, ("ORY", "MAD"): 55.0,
+                  ("CDG", "BCN"): 40.0, ("ORY", "BCN"): 95.0}
+        prix = tarifs.get((from_ap, to_ap))
+        return [_VolFactice(f"€{prix:.0f}")] if prix else []
+
+    result = await probe_leg1_prices_async(
+        ["MAD", "BCN"], ["CDG", "ORY"], date(2026, 11, 20), search=search,
+    )
+    assert result == {"MAD": (55.0, "ORY"), "BCN": (40.0, "CDG")}
+    assert len(calls) == 4
+
+
+async def test_probe_leg1_skips_gateways_without_flights():
+    def search(date_dep, from_ap, to_ap, max_results):
+        return []
+
+    result = await probe_leg1_prices_async(
+        ["MAD"], ["CDG"], date(2026, 11, 20), search=search,
+    )
+    assert result == {}
+
+
+async def test_probe_leg1_skips_gateway_equal_to_departure():
+    """CDG comme passerelle depuis CDG n'a pas de sens — pas de requête."""
+    calls = []
+
+    def search(date_dep, from_ap, to_ap, max_results):
+        calls.append((from_ap, to_ap))
+        return [_VolFactice("€50")]
+
+    await probe_leg1_prices_async(
+        ["CDG", "MAD"], ["CDG"], date(2026, 11, 20), search=search,
+    )
+    assert ("CDG", "CDG") not in calls
+
+
+async def test_probe_leg1_survives_search_exception():
+    def search(date_dep, from_ap, to_ap, max_results):
+        if to_ap == "MAD":
+            raise RuntimeError("timeout simulé")
+        return [_VolFactice("€40")]
+
+    result = await probe_leg1_prices_async(
+        ["MAD", "BCN"], ["CDG"], date(2026, 11, 20), search=search,
+    )
+    assert result == {"BCN": (40.0, "CDG")}
+
+
+async def test_probe_leg1_warns_on_exception_but_stays_silent_on_empty_result(
+    capsys,
+):
+    """Une sonde en erreur (on ignore ce qui s'est passé) doit se signaler ;
+    une passerelle simplement sans vol (résultat ordinaire, attendu pour la
+    plupart des 63 candidats) reste silencieuse — ce n'est pas la même
+    situation, cf. `seen_carriers_from_csv` / `count_observed_layovers`."""
+    def search(date_dep, from_ap, to_ap, max_results):
+        if to_ap == "MAD":
+            raise RuntimeError("timeout simulé")
+        return []  # BCN : aucun vol trouvé, cas ordinaire
+
+    result = await probe_leg1_prices_async(
+        ["MAD", "BCN"], ["CDG"], date(2026, 11, 20), search=search,
+    )
+    assert result == {}
+    out = capsys.readouterr().out
+    assert "⚠️" in out
+    assert "MAD" in out
+    assert "BCN" not in out

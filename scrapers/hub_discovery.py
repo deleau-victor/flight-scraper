@@ -13,6 +13,7 @@ self-transfer à fort rendement.
 Ce module décide ; l'acquisition des données vit dans `wiki_network.py`.
 """
 
+import asyncio
 import csv
 import json
 import os
@@ -180,3 +181,80 @@ def rank_candidates(
 
     candidates.sort(key=lambda c: (-c.observed_layovers, c.best_leg1_price, c.gateway))
     return candidates[:max_hubs]
+
+
+_LEG1_PROBE_RESULTS = 3     # 3 suffit pour connaître l'ordre de grandeur du prix
+
+
+def _default_leg1_search(date_dep, from_ap: str, to_ap: str, max_results: int):
+    """Sonde par défaut : réutilise le chemin one-way existant, donc son cache."""
+    from scrapers.self_transfer_builder import search_one_way
+
+    return search_one_way(date_dep, from_ap, to_ap, max_results)
+
+
+async def probe_leg1_prices_async(
+    gateways: list[str],
+    departures: list[str],
+    probe_date,
+    *,
+    search=None,
+) -> dict[str, tuple[float, str]]:
+    """`{gateway: (meilleur prix leg-1, aéroport de départ correspondant)}`.
+
+    Filtre C du design : une passerelle ne vaut que si on l'atteint à bas coût.
+    Une passerelle absente du résultat est une passerelle sans vol trouvé — elle
+    sera éliminée par `rank_candidates`.
+
+    Zéro vol trouvé est un résultat ordinaire (la plupart des ~63 candidats du
+    signal A le seront, c'est attendu) : silencieux, comme pour une passerelle
+    absente du dict. Une sonde qui lève une exception est une situation
+    différente — pas « rien trouvé » mais « on n'a pas pu savoir » — donc
+    visible : avertissement agrégé une fois le balayage terminé, même motif
+    que `count_observed_layovers` (un print groupé plutôt qu'un par échec,
+    pour ne pas noyer la sortie si le scraper traverse une mauvaise passe sur
+    une partie des ~315 sondes).
+    """
+    from config import PARALLEL_WORKERS
+    from utils import parse_price
+
+    search = search or _default_leg1_search
+    semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
+    best_by_gateway: dict[str, tuple[float, str]] = {}
+    errors: list[str] = []
+    lock = asyncio.Lock()
+
+    async def probe(from_ap: str, gateway: str):
+        async with semaphore:
+            try:
+                flights = await asyncio.to_thread(
+                    search, probe_date, from_ap, gateway, _LEG1_PROBE_RESULTS,
+                )
+            except Exception as exc:
+                async with lock:
+                    errors.append(f"{from_ap}→{gateway} ({exc!r})")
+                return
+        prix = min(
+            (parse_price(getattr(v, "price", None)) for v in flights or []),
+            default=float("inf"),
+        )
+        if prix == float("inf"):
+            return
+        async with lock:
+            actuel = best_by_gateway.get(gateway)
+            if actuel is None or prix < actuel[0]:
+                best_by_gateway[gateway] = (prix, from_ap)
+
+    taches = [
+        probe(from_ap, gateway)
+        for gateway in gateways
+        for from_ap in departures
+        if gateway != from_ap
+    ]
+    await asyncio.gather(*taches)
+    if errors:
+        print(
+            f"⚠️  {len(errors)} sonde(s) leg-1 en erreur, ignorée(s) : "
+            f"{', '.join(sorted(errors))}"
+        )
+    return best_by_gateway
