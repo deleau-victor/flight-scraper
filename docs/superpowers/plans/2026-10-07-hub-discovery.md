@@ -2119,26 +2119,24 @@ git commit -m "feat(self-transfer): passe collect - ensemble des legs uniques à
 
 ---
 
-## Task 10: `combine_offers`
+## Task 10: `fetch_legs_async`
 
 **Files:**
 - Modify: `scrapers/self_transfer_builder.py`
 - Test: `tests/test_self_transfer_passes.py` (ajouts)
 
 **Interfaces:**
-- Consumes: `collect_leg_queries` (Task 9), `build_offer_from_legs` et `try_combinations` (existants, inchangés)
-- Produces: `combine_offers(combos: list[tuple], hubs: list[str], legs: dict[tuple[date, str, str], list]) -> list[FlightOffer]`
+- Consumes: `collect_leg_queries` (Task 9), `search_one_way` (existant, inchangé), `config.PARALLEL_WORKERS`, `config.THROTTLE_MIN/MAX`, `config.SELF_TRANSFER_LEGS_PER_SEARCH`
+- Produces: `fetch_legs_async(queries: set[tuple[date, str, str]], *, search=None) -> dict[tuple[date, str, str], list]`
 
-Reproduit la combinatoire de `run_self_transfer_builder:268-303` : les 4 croisements (leg1 jour J / veille) × (leg4 jour R / lendemain), puis la meilleure offre par (combo, hub) au score.
-
-**Cette fonction est la raison principale de la refonte** : la logique de combinaison n'est aujourd'hui pas testable, parce qu'elle est enchâssée entre des appels réseau.
+Deuxième passe. Isolée de la combinatoire : elle ne fait que résoudre un ensemble de clés en parallèle. `search` est injectable pour les tests ; par défaut `search_one_way`, ce qui conserve le cache disque one-way existant.
 
 - [ ] **Step 1: Écrire le test qui échoue**
 
 Ajouter à `tests/test_self_transfer_passes.py` :
 
 ```python
-from scrapers.self_transfer_builder import combine_offers
+from scrapers.self_transfer_builder import fetch_legs_async
 
 
 class _Leg:
@@ -2152,6 +2150,151 @@ class _Leg:
         self.arrival = arrival
         self.duration = duration
         self.stops = 0
+
+
+async def test_fetch_legs_une_requete_par_cle():
+    appels = []
+
+    def search(date_dep, depuis, vers, max_results):
+        appels.append((date_dep, depuis, vers))
+        return [_Leg("Test", "€100", "", "")]
+
+    requetes = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    legs = await fetch_legs_async(requetes, search=search)
+
+    assert len(appels) == len(requetes) == 8
+    assert len(set(appels)) == len(appels), "aucune clé ne doit être demandée deux fois"
+    assert set(legs) == requetes
+
+
+async def test_fetch_legs_isole_les_echecs():
+    """Une recherche qui lève ne doit pas faire tomber les autres."""
+    def search(date_dep, depuis, vers, max_results):
+        if vers == "MAD" and depuis == "CDG":
+            raise RuntimeError("timeout simulé")
+        return [_Leg("Test", "€100", "", "")]
+
+    requetes = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(requetes, search=search)
+
+    assert legs[(date(2026, 11, 20), "CDG", "MAD")] == []
+    assert legs[(date(2026, 11, 20), "MAD", "LIM")] != []
+
+
+async def test_fetch_legs_ensemble_vide():
+    async def _jamais_appele(*a, **k):
+        raise AssertionError("ne doit pas être appelé")
+
+    assert await fetch_legs_async(set(), search=_jamais_appele) == {}
+
+
+async def test_fetch_legs_normalise_none_en_liste_vide():
+    def search(date_dep, depuis, vers, max_results):
+        return None
+
+    requetes = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(requetes, search=search)
+    assert all(v == [] for v in legs.values())
+```
+
+- [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
+
+Run: `uv run pytest tests/test_self_transfer_passes.py -v -k fetch_legs`
+Expected: FAIL — `ImportError: cannot import name 'fetch_legs_async'`
+
+- [ ] **Step 3: Implémenter**
+
+Ajouter `import asyncio` en tête de `scrapers/self_transfer_builder.py`, ajouter `PARALLEL_WORKERS` au bloc d'import depuis `config`, puis ajouter après `collect_leg_queries` :
+
+```python
+async def fetch_legs_async(
+    queries: set[tuple[date, str, str]], *, search=None,
+) -> dict[tuple[date, str, str], list]:
+    """Résout chaque clé exactement une fois, en parallèle.
+
+    Deuxième passe. Le throttle et le cache disque restent ceux de
+    `search_one_way` ; ce qui change, c'est qu'une clé n'est demandée qu'une
+    fois et que les requêtes se recouvrent au lieu de s'enchaîner.
+
+    Un échec isolé donne une liste vide pour cette clé, jamais une exception
+    propagée : une combinaison manquante vaut mieux qu'un run perdu.
+    """
+    search = search or search_one_way
+    semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
+    resultats: dict[tuple[date, str, str], list] = {}
+    verrou = asyncio.Lock()
+
+    async def resoudre(cle: tuple[date, str, str]):
+        date_dep, depuis, vers = cle
+        async with semaphore:
+            try:
+                vols = await asyncio.to_thread(
+                    search, date_dep, depuis, vers, SELF_TRANSFER_LEGS_PER_SEARCH,
+                )
+            except Exception:
+                vols = []
+            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
+        async with verrou:
+            resultats[cle] = vols or []
+
+    await asyncio.gather(*(resoudre(cle) for cle in queries))
+    return resultats
+```
+
+Le bloc d'import depuis `config` devient :
+
+```python
+from config import (
+    DEPARTURE_AIRPORTS,
+    MIN_PRICE, MAX_PRICE, MAX_DURATION_HOURS,
+    THROTTLE_MIN, THROTTLE_MAX,
+    SELF_TRANSFER_HUBS, MIN_LAYOVER_HOURS, MAX_LAYOVER_HOURS,
+    SELF_TRANSFER_MAX_COMBOS, SELF_TRANSFER_LEGS_PER_SEARCH,
+    SELF_TRANSFER_TEST_DAY_BEFORE, USE_CACHE,
+    PARALLEL_WORKERS,
+)
+```
+
+- [ ] **Step 4: Lancer le test pour vérifier qu'il passe**
+
+Run: `uv run pytest tests/test_self_transfer_passes.py -v`
+Expected: PASS — 10 tests
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add scrapers/self_transfer_builder.py tests/test_self_transfer_passes.py
+git commit -m "feat(self-transfer): passe fetch async - une requête par clé unique"
+```
+
+---
+
+## Task 11: `combine_offers`, remplacement de l'orchestration et câblage `main()`
+
+**Files:**
+- Modify: `scrapers/self_transfer_builder.py:179-319` (l'ancienne `run_self_transfer_builder` est **supprimée** dans ce même commit)
+- Modify: `main.py`
+- Test: `tests/test_self_transfer_passes.py` (ajouts)
+
+**Interfaces:**
+- Consumes: `collect_leg_queries` (Task 9), `fetch_legs_async` (Task 10), `build_offer_from_legs` et `try_combinations` (existants, inchangés), `discover_hubs` (Task 8)
+- Produces:
+  - `combine_offers(combos: list[tuple], hubs: list[str], legs: dict[tuple[date, str, str], list]) -> list[FlightOffer]`
+  - `_target_combos(google_flights_results) -> list[tuple]`
+  - `run_self_transfer_builder_async(google_flights_results, hubs: list[str]) -> list[FlightOffer]`
+  - `run_self_transfer_builder(google_flights_results=None, hubs: list[str] | None = None) -> list[FlightOffer]`
+  - `main.resolve_hubs() -> list[str]`
+
+**Pourquoi combine et le remplacement sont dans la même tâche :** `combine_offers` reproduit la combinatoire que porte aujourd'hui l'ancienne `run_self_transfer_builder`. Les introduire séparément ferait coexister deux fois la même logique dans le fichier. Ce commit ajoute la version pure **et** retire celle qu'elle remplace.
+
+`combine_offers` est la raison principale de la refonte : la combinatoire est aujourd'hui enchâssée entre des appels réseau, donc non testable.
+
+- [ ] **Step 1: Écrire les tests qui échouent**
+
+Ajouter à `tests/test_self_transfer_passes.py` :
+
+```python
+from scrapers.self_transfer_builder import combine_offers
 
 
 def _legs_coherents():
@@ -2228,16 +2371,37 @@ def test_combine_offers_garde_la_meilleure_par_combo_et_hub():
 
 def test_combine_offers_saute_le_hub_egal_au_depart():
     assert combine_offers([COMBO_A], ["CDG"], _legs_coherents()) == []
+
+
+async def test_pipeline_complet_sans_reseau():
+    """collect → fetch → combine, bout en bout, transport factice."""
+    legs_connus = _legs_coherents()
+
+    def search(date_dep, depuis, vers, max_results):
+        return legs_connus.get((date_dep, depuis, vers), [])
+
+    requetes = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(requetes, search=search)
+    offres = combine_offers([COMBO_A], ["MAD"], legs)
+
+    assert len(offres) == 1
+    assert offres[0].prix_billet == 45 + 450 + 430 + 50
+
+
+def test_run_self_transfer_builder_sans_hub_ne_leve_pas():
+    from scrapers.self_transfer_builder import run_self_transfer_builder
+
+    assert run_self_transfer_builder([], hubs=[]) == []
 ```
 
-- [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
+- [ ] **Step 2: Lancer les tests pour vérifier qu'ils échouent**
 
-Run: `uv run pytest tests/test_self_transfer_passes.py -v -k combine`
+Run: `uv run pytest tests/test_self_transfer_passes.py -v -k "combine or pipeline_complet or sans_hub"`
 Expected: FAIL — `ImportError: cannot import name 'combine_offers'`
 
-- [ ] **Step 3: Implémenter**
+- [ ] **Step 3: Implémenter `combine_offers`**
 
-Ajouter à `scrapers/self_transfer_builder.py`, après `collect_leg_queries` :
+Ajouter à `scrapers/self_transfer_builder.py`, après `fetch_legs_async` :
 
 ```python
 def combine_offers(
@@ -2306,134 +2470,9 @@ def combine_offers(
     return resultats
 ```
 
-- [ ] **Step 4: Lancer le test pour vérifier qu'il passe**
+- [ ] **Step 4: Remplacer l'orchestration**
 
-Run: `uv run pytest tests/test_self_transfer_passes.py -v`
-Expected: PASS — 12 tests
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add scrapers/self_transfer_builder.py tests/test_self_transfer_passes.py
-git commit -m "feat(self-transfer): passe combine pure, testable sans réseau"
-```
-
----
-
-## Task 11: `fetch_legs_async`, recâblage du builder et de `main()`
-
-**Files:**
-- Modify: `scrapers/self_transfer_builder.py:179-319` (remplacement de `run_self_transfer_builder`)
-- Modify: `main.py`
-- Test: `tests/test_self_transfer_passes.py` (ajouts)
-
-**Interfaces:**
-- Consumes: `collect_leg_queries` (Task 9), `combine_offers` (Task 10), `discover_hubs_async` (Task 8)
-- Produces:
-  - `fetch_legs_async(queries: set[tuple[date, str, str]], *, search=None) -> dict[tuple[date, str, str], list]`
-  - `run_self_transfer_builder_async(google_flights_results, hubs: list[str]) -> list[FlightOffer]`
-  - `run_self_transfer_builder(google_flights_results=None, hubs: list[str] | None = None) -> list[FlightOffer]`
-  - `main.resolve_hubs() -> list[str]`
-
-- [ ] **Step 1: Écrire le test qui échoue**
-
-Ajouter à `tests/test_self_transfer_passes.py` :
-
-```python
-from scrapers.self_transfer_builder import fetch_legs_async
-
-
-async def test_fetch_legs_une_requete_par_cle():
-    appels = []
-
-    def search(date_dep, depuis, vers, max_results):
-        appels.append((date_dep, depuis, vers))
-        return [_Leg("Test", "€100", "", "")]
-
-    requetes = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
-
-    assert len(appels) == len(requetes) == 8
-    assert len(set(appels)) == len(appels), "aucune clé ne doit être demandée deux fois"
-    assert set(legs) == requetes
-
-
-async def test_fetch_legs_isole_les_echecs():
-    """Une recherche qui lève ne doit pas faire tomber les autres."""
-    def search(date_dep, depuis, vers, max_results):
-        if vers == "MAD" and depuis == "CDG":
-            raise RuntimeError("timeout simulé")
-        return [_Leg("Test", "€100", "", "")]
-
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
-
-    assert legs[(date(2026, 11, 20), "CDG", "MAD")] == []
-    assert legs[(date(2026, 11, 20), "MAD", "LIM")] != []
-
-
-async def test_pipeline_complet_sans_reseau():
-    """collect → fetch → combine, bout en bout, transport factice."""
-    legs_connus = _legs_coherents()
-
-    def search(date_dep, depuis, vers, max_results):
-        return legs_connus.get((date_dep, depuis, vers), [])
-
-    requetes = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(requetes, search=search)
-    offres = combine_offers([COMBO_A], ["MAD"], legs)
-
-    assert len(offres) == 1
-    assert offres[0].prix_billet == 45 + 450 + 430 + 50
-```
-
-- [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
-
-Run: `uv run pytest tests/test_self_transfer_passes.py -v -k fetch_legs`
-Expected: FAIL — `ImportError: cannot import name 'fetch_legs_async'`
-
-- [ ] **Step 3: Implémenter `fetch_legs_async`**
-
-Ajouter à `scrapers/self_transfer_builder.py` (ajouter `import asyncio` en tête) :
-
-```python
-async def fetch_legs_async(
-    queries: set[tuple[date, str, str]], *, search=None,
-) -> dict[tuple[date, str, str], list]:
-    """Résout chaque clé exactement une fois, en parallèle.
-
-    Deuxième passe. Le throttle et le cache disque restent ceux de
-    `search_one_way` ; ce qui change, c'est qu'une clé n'est demandée qu'une
-    fois et que les requêtes se recouvrent au lieu de s'enchaîner.
-
-    Un échec isolé donne une liste vide pour cette clé, jamais une exception
-    propagée : une combinaison manquante vaut mieux qu'un run perdu.
-    """
-    search = search or search_one_way
-    semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
-    resultats: dict[tuple[date, str, str], list] = {}
-    verrou = asyncio.Lock()
-
-    async def resoudre(cle: tuple[date, str, str]):
-        date_dep, depuis, vers = cle
-        async with semaphore:
-            try:
-                vols = await asyncio.to_thread(
-                    search, date_dep, depuis, vers, SELF_TRANSFER_LEGS_PER_SEARCH,
-                )
-            except Exception:
-                vols = []
-            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
-        async with verrou:
-            resultats[cle] = vols or []
-
-    await asyncio.gather(*(resoudre(cle) for cle in queries))
-    return resultats
-```
-
-- [ ] **Step 4: Remplacer `run_self_transfer_builder`**
-
-Remplacer intégralement la fonction `run_self_transfer_builder` (de `def run_self_transfer_builder(` jusqu'à la fin du fichier) par :
+Supprimer intégralement l'ancienne fonction `run_self_transfer_builder` (de `def run_self_transfer_builder(` jusqu'à la fin du fichier) et la remplacer par :
 
 ```python
 def _target_combos(google_flights_results: list[FlightOffer] | None) -> list[tuple]:
@@ -2511,21 +2550,7 @@ def run_self_transfer_builder(
     return asyncio.run(run_self_transfer_builder_async(google_flights_results, hubs))
 ```
 
-Mettre à jour le bloc d'import depuis `config` en tête du module : retirer `SELF_TRANSFER_HUBS` de la liste n'est **pas** nécessaire — il reste utilisé par le wrapper — mais ajouter `PARALLEL_WORKERS`. Le bloc devient :
-
-```python
-from config import (
-    DEPARTURE_AIRPORTS,
-    MIN_PRICE, MAX_PRICE, MAX_DURATION_HOURS,
-    THROTTLE_MIN, THROTTLE_MAX,
-    SELF_TRANSFER_HUBS, MIN_LAYOVER_HOURS, MAX_LAYOVER_HOURS,
-    SELF_TRANSFER_MAX_COMBOS, SELF_TRANSFER_LEGS_PER_SEARCH,
-    SELF_TRANSFER_TEST_DAY_BEFORE, USE_CACHE,
-    PARALLEL_WORKERS,
-)
-```
-
-`time` et `defaultdict` ne sont plus utilisés — retirer leurs imports.
+`time` et `defaultdict` ne sont plus utilisés — retirer leurs imports en tête du module. `random` reste utilisé par `fetch_legs_async`.
 
 - [ ] **Step 5: Câbler `main.py`**
 
@@ -2603,7 +2628,7 @@ Expected: les hubs découverts (MAD, BCN parmi eux) et un nombre de requêtes un
 
 ```bash
 git add scrapers/self_transfer_builder.py main.py tests/test_self_transfer_passes.py
-git commit -m "feat(self-transfer): passe fetch async + recâblage sur les hubs découverts"
+git commit -m "feat(self-transfer): passe combine pure + orchestration sur les hubs découverts"
 ```
 
 - [ ] **Step 9: Validation end-to-end**
@@ -2661,8 +2686,8 @@ git commit -m "feat(hubs): Phase 0 opérationnelle - hubs calculés, plus décla
 | Patch escales additif et isolé | 2 |
 | Rétrocompatibilité du cache round-trip | 2 (test dédié) |
 | `extract_layover_codes` dans `utils.py` pour éviter le cycle d'import | 1 |
-| Builder en collect / fetch / combine | 9, 10, 11 |
-| `build_offer_from_legs` / `try_combinations` intacts | 10 (consommés, non modifiés) |
+| Builder en collect / fetch / combine | 9 (collect), 10 (fetch), 11 (combine + remplacement) |
+| `build_offer_from_legs` / `try_combinations` intacts | 11 (consommés, non modifiés) |
 | Modes `--discover-hubs` / `--force-hubs` | 8 |
 | Jamais de dégradation silencieuse | 4 (compte des non-résolues), 8 (messages par signal perdu), 11 (message si 0 offre) |
 | Tests 1 à 7 de la section Tests du spec | 3, 1, 5, 6, 9, 10, 2+8 |
@@ -2672,4 +2697,4 @@ git commit -m "feat(hubs): Phase 0 opérationnelle - hubs calculés, plus décla
 
 **Scan des placeholders :** aucun « TBD », « TODO », « gérer les erreurs », « similaire à la tâche N ». Chaque étape de code porte son code. Les deux seules valeurs non dérivées d'une mesure — `HUB_MAX_LEG1_PRICE = 150` et `MAX_DISCOVERED_HUBS = 6` — sont signalées comme tunables et traversées par des tests paramétrés.
 
-**Cohérence des types :** `DirectRoute(carrier, gateway, seasonal)` est produit en Task 3 et consommé sous ce nom en 4, 5, 6. `HubCandidate(gateway, gap_carriers, observed_layovers, best_leg1_price, best_leg1_from)` défini en 6, consommé en 8 (`render_candidates_table`, `discover_hubs_async`). `leg1_prices: dict[str, tuple[float, str]]` produit en 7, consommé en 6 — signature identique des deux côtés. Les clés de legs sont `tuple[date, str, str]` en 9, 10 et 11. `search(date_dep, from_ap, to_ap, max_results)` est la signature de `search_one_way` existante, respectée par les transports injectés en 7 et 11.
+**Cohérence des types :** `DirectRoute(carrier, gateway, seasonal)` est produit en Task 3 et consommé sous ce nom en 4, 5, 6. `HubCandidate(gateway, gap_carriers, observed_layovers, best_leg1_price, best_leg1_from)` défini en 6, consommé en 8 (`render_candidates_table`, `discover_hubs_async`). `leg1_prices: dict[str, tuple[float, str]]` produit en 7, consommé en 6 — signature identique des deux côtés. Les clés de legs sont `tuple[date, str, str]` en 9, 10 et 11. `search(date_dep, from_ap, to_ap, max_results)` est la signature de `search_one_way` existante, respectée par les transports injectés en 7 et 10.
