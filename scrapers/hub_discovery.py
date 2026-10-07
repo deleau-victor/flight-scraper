@@ -110,13 +110,18 @@ def count_observed_layovers() -> dict[str, int]:
 
     Signal B. Vide tant que le cache n'a pas été réécrit après l'ajout de
     `layover_codes` — c'est assumé : le signal A porte la découverte, B n'est
-    qu'une pondération qui s'enrichit aux runs suivants.
+    qu'une pondération qui s'enrichit aux runs suivants. Répertoire absent =
+    même situation, silencieuse. Un fichier présent mais illisible/corrompu
+    est différent (cf. `seen_carriers_from_csv`) : on l'écarte sans perdre
+    les autres, mais on le signale — un avertissement groupé plutôt qu'un
+    par fichier, pour ne pas noyer la sortie si tout un répertoire est touché.
     """
     from cache import ROUND_TRIP_CACHE
 
     if not os.path.isdir(ROUND_TRIP_CACHE):
         return {}
     counter: dict[str, int] = defaultdict(int)
+    corrupted: list[str] = []
     for name in os.listdir(ROUND_TRIP_CACHE):
         if not name.endswith(".json"):
             continue
@@ -124,10 +129,16 @@ def count_observed_layovers() -> dict[str, int]:
             with open(os.path.join(ROUND_TRIP_CACHE, name), encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, json.JSONDecodeError):
+            corrupted.append(name)
             continue
-        for vol in data.get("flights") or []:
-            for code in vol.get("layover_codes") or []:
+        for flight in data.get("flights") or []:
+            for code in flight.get("layover_codes") or []:
                 counter[code] += 1
+    if corrupted:
+        print(
+            f"⚠️  {len(corrupted)} fichier(s) de cache round-trip illisible(s), "
+            f"ignoré(s) : {', '.join(sorted(corrupted))}"
+        )
     return dict(counter)
 
 

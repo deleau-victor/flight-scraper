@@ -95,14 +95,14 @@ from scrapers.hub_discovery import HubCandidate, rank_candidates
 
 def test_rank_candidates_drops_expensive_leg1():
     gap = [_route("Plus Ultra", "MAD"), _route("Sky Airline", "MIA")]
-    classement = rank_candidates(
+    ranking = rank_candidates(
         gap,
         layover_counts={},
         leg1_prices={"MAD": (60.0, "ORY"), "MIA": (480.0, "CDG")},
         max_leg1_price=150,
         max_hubs=6,
     )
-    assert [c.gateway for c in classement] == ["MAD"]
+    assert [c.gateway for c in ranking] == ["MAD"]
 
 
 def test_rank_candidates_drops_gateways_without_leg1_price():
@@ -115,10 +115,14 @@ def test_rank_candidates_drops_gateways_without_leg1_price():
 
 
 def test_rank_candidates_orders_by_observed_layovers_then_price():
+    # Ordre d'insertion délibérément différent de l'ordre attendu (LIS, BCN,
+    # MAD au lieu de MAD, BCN, LIS) : si l'insertion et le résultat correct
+    # coïncidaient, un bug « pas de tri, ordre d'insertion rendu tel quel »
+    # passerait le test sans être détecté.
     gap = [
-        _route("A", "MAD"), _route("B", "BCN"), _route("C", "LIS"),
+        _route("C", "LIS"), _route("B", "BCN"), _route("A", "MAD"),
     ]
-    classement = rank_candidates(
+    ranking = rank_candidates(
         gap,
         layover_counts={"MAD": 12, "BCN": 0, "LIS": 0},
         leg1_prices={"MAD": (80.0, "ORY"), "BCN": (40.0, "CDG"),
@@ -127,18 +131,21 @@ def test_rank_candidates_orders_by_observed_layovers_then_price():
     )
     # MAD d'abord (12 escales observées), puis BCN et LIS à égalité sur les
     # escales, départagés par le prix du leg-1
-    assert [c.gateway for c in classement] == ["MAD", "BCN", "LIS"]
+    assert [c.gateway for c in ranking] == ["MAD", "BCN", "LIS"]
 
 
 def test_rank_candidates_applies_cap():
+    # Ordre d'insertion H0..H9 mais prix DECROISSANT : H9 est le moins cher.
+    # Si les deux ordres coincidaient, un bug "cap avant tri" rendrait le meme
+    # resultat et le test ne prouverait rien.
     gap = [_route(f"C{i}", f"H{i}") for i in range(10)]
-    prix = {f"H{i}": (float(10 + i), "CDG") for i in range(10)}
-    classement = rank_candidates(
+    prix = {f"H{i}": (float(100 - i * 10), "CDG") for i in range(10)}
+    ranking = rank_candidates(
         gap, layover_counts={}, leg1_prices=prix,
         max_leg1_price=150, max_hubs=3,
     )
-    assert len(classement) == 3
-    assert [c.gateway for c in classement] == ["H0", "H1", "H2"]
+    assert len(ranking) == 3
+    assert [c.gateway for c in ranking] == ["H9", "H8", "H7"]
 
 
 def test_rank_candidates_groups_carriers_by_gateway():
@@ -147,12 +154,12 @@ def test_rank_candidates_groups_carriers_by_gateway():
         _route("Iberojet", "MAD"),
         _route("Level", "BCN"),
     ]
-    classement = rank_candidates(
+    ranking = rank_candidates(
         gap, layover_counts={},
         leg1_prices={"MAD": (60.0, "ORY"), "BCN": (40.0, "CDG")},
         max_leg1_price=150, max_hubs=6,
     )
-    by_gateway = {c.gateway: c for c in classement}
+    by_gateway = {c.gateway: c for c in ranking}
     assert set(by_gateway["MAD"].gap_carriers) == {"Plus Ultra", "Iberojet"}
     assert by_gateway["MAD"].best_leg1_from == "ORY"
 
@@ -189,3 +196,34 @@ def test_count_observed_layovers_missing_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(cache, "ROUND_TRIP_CACHE", str(tmp_path / "vide"))
     monkeypatch.setattr(cache, "_dirs_ensured", False)
     assert hub_discovery.count_observed_layovers() == {}
+
+
+def test_count_observed_layovers_warns_on_corrupt_file_but_keeps_valid_ones(
+    tmp_path, monkeypatch, capsys,
+):
+    """Un fichier de cache corrompu doit se degrader de façon visible, pas
+    silencieuse — et ne doit pas empoisonner l'agregat des fichiers valides."""
+    import json
+    from datetime import datetime
+
+    import cache
+    from scrapers import hub_discovery
+
+    monkeypatch.setattr(cache, "ROUND_TRIP_CACHE", str(tmp_path / "rt"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    cache._ensure_cache_dirs()
+
+    (tmp_path / "rt" / "CDG_LIM_2026-11-20_2026-12-13.json").write_text(
+        json.dumps({
+            "cached_at": datetime.now().isoformat(),
+            "flights": [{"name": "KLM", "layover_codes": ["AMS"]}],
+        }), encoding="utf-8")
+    (tmp_path / "rt" / "ORY_LIM_2026-11-21_2026-12-14.json").write_text(
+        "{ceci n'est pas du json valide", encoding="utf-8")
+
+    result = hub_discovery.count_observed_layovers()
+
+    assert result == {"AMS": 1}
+    out = capsys.readouterr().out
+    assert "⚠️" in out
+    assert "ORY_LIM_2026-11-21_2026-12-14.json" in out
