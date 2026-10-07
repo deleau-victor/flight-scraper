@@ -506,7 +506,7 @@ for t in p.css("table.wikitable"):
     if any("airline" in h for h in entetes) and any("destination" in h for h in entetes):
         with open("tests/fixtures/wikipedia_lim_destinations.html", "w", encoding="utf-8") as f:
             f.write(t.html)
-        print(f"fixture écrite, {len(t.html)} octets, {len(t.css('tr')) - 1} lignes")
+        print(f"fixture écrite, {len(t.html)} octets, {len(t.css('tr')) - 1} rows")
         break
 else:
     raise SystemExit("table introuvable")
@@ -1008,10 +1008,10 @@ Run:
 ```bash
 uv run python -c "
 from scrapers.wiki_network import fetch_destination_network
-routes, non_resolues = fetch_destination_network('LIM')
-passerelles = sorted({r.gateway for r in routes})
-print(f'{len(routes)} routes, {len(passerelles)} passerelles, {non_resolues} non résolues')
-print('passerelles :', passerelles)
+routes, unresolved = fetch_destination_network('LIM')
+gateways = sorted({r.gateway for r in routes})
+print(f'{len(routes)} routes, {len(gateways)} passerelles, {unresolved} non résolues')
+print('passerelles :', gateways)
 for r in routes:
     if r.carrier.startswith(('Plus Ultra', 'Level', 'Air Europa')):
         print(f'  {r.carrier} -> {r.gateway} (saisonnier={r.seasonal})')
@@ -1079,8 +1079,8 @@ def test_compute_gap_retire_les_compagnies_deja_vues():
         _route("Plus Ultra Líneas Aéreas", "MAD"),
         _route("Level", "BCN"),
     ]
-    vues = {"Air France", "KLM"}
-    gap = compute_gap(network, vues)
+    seen = {"Air France", "KLM"}
+    gap = compute_gap(network, seen)
     assert {r.gateway for r in gap} == {"MAD", "BCN"}
 
 
@@ -1186,8 +1186,8 @@ def compute_gap(
     `seen_carriers` vide (premier run, pas de CSV) → tout le réseau est rendu.
     C'est le comportement sûr : on n'élimine aucun candidat par ignorance.
     """
-    vues = {normalize_carrier(c) for c in seen_carriers if c}
-    return [r for r in network if normalize_carrier(r.carrier) not in vues]
+    seen = {normalize_carrier(c) for c in seen_carriers if c}
+    return [r for r in network if normalize_carrier(r.carrier) not in seen]
 
 
 def seen_carriers_from_csv(path: str) -> set[str]:
@@ -1226,14 +1226,14 @@ uv run python -c "
 from scrapers.hub_discovery import compute_gap, seen_carriers_from_csv
 from scrapers.wiki_network import fetch_destination_network
 
-vues = seen_carriers_from_csv('data/google_flights.csv')
-print(f'{len(vues)} compagnies vues : {sorted(vues)}')
-reseau, _ = fetch_destination_network('LIM')
-ecart = compute_gap(reseau, vues)
-passerelles = {}
-for r in ecart:
-    passerelles.setdefault(r.gateway, []).append(r.carrier)
-for g, cs in sorted(passerelles.items()):
+seen = seen_carriers_from_csv('data/google_flights.csv')
+print(f'{len(seen)} compagnies vues : {sorted(seen)}')
+network, _ = fetch_destination_network('LIM')
+gap = compute_gap(network, seen)
+by_gateway = {}
+for r in gap:
+    by_gateway.setdefault(r.gateway, []).append(r.carrier)
+for g, cs in sorted(by_gateway.items()):
     print(f'  {g}: {sorted(set(cs))}')
 "
 ```
@@ -1878,13 +1878,13 @@ async def discover_hubs_async(
         return []
 
     # 2. écart avec ce qu'on voit déjà en billet unique
-    vues = seen_carriers_from_csv(GOOGLE_FLIGHTS_CSV)
-    if not vues:
+    seen = seen_carriers_from_csv(GOOGLE_FLIGHTS_CSV)
+    if not seen:
         print(f"ℹ️  {GOOGLE_FLIGHTS_CSV} absent ou vide → aucune compagnie connue, "
               f"tout le réseau est candidat (comportement du premier run)")
-    gap = compute_gap(network, vues)
+    gap = compute_gap(network, seen)
     print(f"🔍 Écart : {len(gap)} liaisons portées par des compagnies jamais "
-          f"vues en billet unique ({len(vues)} compagnies connues)")
+          f"vues en billet unique ({len(seen)} compagnies connues)")
 
     # 3. signal B
     layovers = count_observed_layovers()
@@ -2648,9 +2648,9 @@ Vérifier :
 ```bash
 uv run python -c "
 import csv
-lignes = list(csv.DictReader(open('data/final_ranking.csv')))
-st = [l for l in lignes if l['source'] == 'self_transfer_built']
-print(f'{len(st)}/{len(lignes)} offres self-transfer')
+rows = list(csv.DictReader(open('data/final_ranking.csv')))
+st = [l for l in rows if l['source'] == 'self_transfer_built']
+print(f'{len(st)}/{len(rows)} offres self-transfer')
 for l in st[:5]:
     print(f\"  {l['from_airport']}->{l['to_airport']} {l['escale']} \"
           f\"{l['compagnies']} {l['prix_total']} €\")
