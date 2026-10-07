@@ -242,6 +242,14 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
     return out
 
 
+# Avertissements de dégradation : affichés une seule fois par process (et non à
+# chaque réponse parsée) pour ne pas noyer la console sur un run de centaines de
+# combos — mais jamais silencieux : "aucune dégradation silencieuse" (contrainte
+# globale du projet).
+_layover_exception_warned = False
+_layover_mismatch_warned = False
+
+
 def patch_fast_flights_layovers():
     """Ajoute `Flight.layover_codes: list[str]`.
 
@@ -256,12 +264,28 @@ def patch_fast_flights_layovers():
     _original_parse_response = fl_core.parse_response
 
     def parse_response_patched(r, **kwargs):
+        global _layover_exception_warned, _layover_mismatch_warned
         result = _original_parse_response(r, **kwargs)
         try:
             layovers = extract_layovers_from_html(r.text)
-        except Exception:
+        except Exception as e:
             layovers = []
+            if not _layover_exception_warned:
+                _layover_exception_warned = True
+                print(
+                    f"⚠️  extract_layovers_from_html a levé une exception "
+                    f"({type(e).__name__}: {e}) : escales non capturées, "
+                    f"layover_codes=[] pour tous les vols (avertissement unique par process)."
+                )
         if len(layovers) != len(result.flights):
+            if not _layover_mismatch_warned:
+                _layover_mismatch_warned = True
+                print(
+                    f"⚠️  Décompte d'escales ({len(layovers)}) ≠ nombre de vols "
+                    f"({len(result.flights)}) : le DOM Google a probablement changé — "
+                    f"layover_codes=[] pour tous les vols de cette réponse "
+                    f"(avertissement unique par process)."
+                )
             layovers = [[] for _ in result.flights]
         for flight, codes in zip(result.flights, layovers):
             object.__setattr__(flight, "layover_codes", codes)

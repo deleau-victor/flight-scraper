@@ -94,6 +94,52 @@ def test_le_patch_attache_layover_codes_aux_flight():
     assert result.flights[0].price == "704"
 
 
+def test_le_patch_degrade_en_listes_vides_si_extract_layovers_leve(monkeypatch, capsys):
+    """Si extract_layovers_from_html lève (DOM Google cassé), le patch ne doit
+    pas planter : tous les vols reçoivent layover_codes=[] et un avertissement
+    est affiché (pas de dégradation silencieuse)."""
+    import fast_flights_patch
+    from fast_flights.core import parse_response
+
+    def _leve(html):
+        raise RuntimeError("DOM cassé (simulation de test)")
+
+    monkeypatch.setattr(fast_flights_patch, "extract_layovers_from_html", _leve)
+    monkeypatch.setattr(fast_flights_patch, "_layover_exception_warned", False)
+
+    class _FakeResponse:
+        text = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+        text_markdown = ""
+
+    result = parse_response(_FakeResponse())
+    assert len(result.flights) == 5
+    assert [f.layover_codes for f in result.flights] == [[], [], [], [], []]
+    assert "⚠️" in capsys.readouterr().out
+
+
+def test_le_patch_degrade_en_listes_vides_si_decompte_incoherent(monkeypatch, capsys):
+    """Si extract_layovers_from_html rend un nombre de listes différent du
+    nombre de vols (DOM Google modifié), le patch dégrade en listes vides par
+    vol plutôt que de désaligner les escales — et avertit (pas de dégradation
+    silencieuse)."""
+    import fast_flights_patch
+    from fast_flights.core import parse_response
+
+    monkeypatch.setattr(
+        fast_flights_patch, "extract_layovers_from_html", lambda html: [["XXX"]]
+    )
+    monkeypatch.setattr(fast_flights_patch, "_layover_mismatch_warned", False)
+
+    class _FakeResponse:
+        text = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+        text_markdown = ""
+
+    result = parse_response(_FakeResponse())
+    assert len(result.flights) == 5
+    assert [f.layover_codes for f in result.flights] == [[], [], [], [], []]
+    assert "⚠️" in capsys.readouterr().out
+
+
 def test_cache_sérialise_et_relit_layover_codes(tmp_path, monkeypatch):
     import cache
 
