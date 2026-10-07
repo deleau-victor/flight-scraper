@@ -54,6 +54,7 @@ def _flight_obj_to_dict(f) -> dict:
         "arrival_time_ahead": getattr(f, "arrival_time_ahead", ""),
         "delay": getattr(f, "delay", ""),
         "is_best": getattr(f, "is_best", False),
+        "layover_codes": list(getattr(f, "layover_codes", []) or []),
     }
 
 
@@ -69,6 +70,8 @@ class CachedFlightObj:
         self.arrival_time_ahead = data.get("arrival_time_ahead", "")
         self.delay = data.get("delay", "")
         self.is_best = data.get("is_best", False)
+        # .get() : rétrocompatible avec les fichiers de cache antérieurs au champ
+        self.layover_codes = data.get("layover_codes", [])
 
 
 class CachedResultObj:

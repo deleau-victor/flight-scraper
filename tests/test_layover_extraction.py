@@ -4,9 +4,13 @@ Les chaînes de ce fichier sont des captures RÉELLES (CDG→LIM, 2026-11-20) lu
 via selectolax, qui concatène sans newline — contrairement à innerText.
 """
 
+from pathlib import Path
+
 import pytest
 
 from utils import extract_layover_codes
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.mark.parametrize("texte, attendu", [
@@ -47,3 +51,92 @@ def test_extrait_les_codes_descale(texte, attendu):
 
 def test_tolere_none():
     assert extract_layover_codes(None) == []
+
+
+def test_extract_layovers_from_html_respecte_lordre_de_parse_response():
+    """Section 1 : 3 vols. Section 2 : 3 li, dernière tronquée → 2 vols.
+    Total attendu : 5 entrées, dans l'ordre du document."""
+    from fast_flights_patch import extract_layovers_from_html
+
+    html = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+    assert extract_layovers_from_html(html) == [
+        ["AMS"],   # KLM
+        ["MAD"],   # Air Europa
+        [],        # Air France, nonstop
+        ["BOG"],   # Avianca
+        ["AMS"],   # Air Canada, long layover
+    ]
+
+
+def test_extract_layovers_from_html_tolere_un_document_vide():
+    from fast_flights_patch import extract_layovers_from_html
+
+    assert extract_layovers_from_html("<div></div>") == []
+
+
+def test_le_patch_attache_layover_codes_aux_flight():
+    """parse_response patché doit rendre des Flight porteurs de layover_codes,
+    alignés sur les vols, sans altérer les champs existants."""
+    import fast_flights_patch  # applique les patches à l'import
+    from fast_flights.core import parse_response
+
+    class _FakeResponse:
+        text = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+        text_markdown = ""
+
+    result = parse_response(_FakeResponse())
+    assert len(result.flights) == 5
+    assert [f.layover_codes for f in result.flights] == [
+        ["AMS"], ["MAD"], [], ["BOG"], ["AMS"],
+    ]
+    # champs existants préservés
+    assert result.flights[0].name == "KLM"
+    assert result.flights[0].price == "704"
+
+
+def test_cache_sérialise_et_relit_layover_codes(tmp_path, monkeypatch):
+    import cache
+
+    monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "one_way"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+
+    class _Flight:
+        name = "Plus Ultra"
+        price = "450"
+        departure = ""
+        arrival = ""
+        duration = "12 hr"
+        stops = 1
+        arrival_time_ahead = ""
+        delay = ""
+        is_best = False
+        layover_codes = ["MAD"]
+
+    from datetime import date
+
+    cache.save_one_way_cache(date(2026, 11, 20), "CDG", "LIM", [_Flight()])
+    relus = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
+    assert relus[0].layover_codes == ["MAD"]
+
+
+def test_cache_ancien_format_relu_sans_layover_codes(tmp_path, monkeypatch):
+    """Les 528 fichiers de cache existants n'ont pas le champ : ils doivent se
+    relire en [] et non lever."""
+    import json
+
+    import cache
+
+    monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "one_way"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    cache._ensure_cache_dirs()
+
+    from datetime import date, datetime
+
+    chemin = tmp_path / "one_way" / "CDG_LIM_2026-11-20.json"
+    chemin.write_text(json.dumps({
+        "cached_at": datetime.now().isoformat(),
+        "flights": [{"name": "KLM", "price": "704", "stops": 1}],
+    }), encoding="utf-8")
+
+    relus = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
+    assert relus[0].layover_codes == []

@@ -214,6 +214,64 @@ def patch_fast_flights_protobuf():
     print("⚙️  fast-flights patché : Airport.type=1 (IATA) injecté → fixe CUZ/AQP/exotiques")
 
 
+# ============ Patch escales : capturer les codes IATA jetés par parse_response ============
+
+def extract_layovers_from_html(html: str) -> list[list[str]]:
+    """Codes d'escale par vol, dans l'ordre exact où `parse_response` les produit.
+
+    Réplique volontairement l'itération de `fast_flights.core.parse_response`
+    (sections `IWWDBc`/`YdtKid`, `ul.Rk10dc li`, troncature de la dernière ligne
+    hors première section). Toute divergence d'ordre désalignerait les données —
+    d'où la duplication explicite plutôt qu'une heuristique.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    from utils import extract_layover_codes
+
+    parser = LexborHTMLParser(html)
+    out: list[list[str]] = []
+    for i, section in enumerate(
+        parser.css('div[jsname="IWWDBc"], div[jsname="YdtKid"]')
+    ):
+        items = section.css("ul.Rk10dc li")
+        if i != 0:
+            items = items[:-1]
+        for item in items:
+            cell = item.css_first(".BbR8Ec")
+            out.append(extract_layover_codes(cell.text() if cell else ""))
+    return out
+
+
+def patch_fast_flights_layovers():
+    """Ajoute `Flight.layover_codes: list[str]`.
+
+    `.BbR8Ec` contient déjà « N stop<durée> <IATA><nom> » ; parse_response n'en
+    retient que le nombre d'arrêts puis jette le HTML. Patch strictement
+    additif : les champs existants sont inchangés. Si le comptage diverge
+    (DOM Google modifié), on attache des listes vides — mieux vaut perdre le
+    signal B que désaligner les escales sur les vols.
+    """
+    import fast_flights.core as fl_core
+
+    _original_parse_response = fl_core.parse_response
+
+    def parse_response_patched(r, **kwargs):
+        result = _original_parse_response(r, **kwargs)
+        try:
+            layovers = extract_layovers_from_html(r.text)
+        except Exception:
+            layovers = []
+        if len(layovers) != len(result.flights):
+            layovers = [[] for _ in result.flights]
+        for flight, codes in zip(result.flights, layovers):
+            object.__setattr__(flight, "layover_codes", codes)
+        return result
+
+    fl_core.parse_response = parse_response_patched
+    print("⚙️  fast-flights patché : Flight.layover_codes (escales réelles capturées)")
+
+
 # Application au moment de l'import
 patch_fast_flights_timeout()
 patch_fast_flights_protobuf()
+patch_fast_flights_layovers()
