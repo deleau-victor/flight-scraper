@@ -68,22 +68,44 @@ async def fetch_legs_async(
     search = search or search_one_way
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
     results: dict[tuple[date, str, str], list] = {}
+    errors: list[str] = []
     lock = asyncio.Lock()
 
     async def resolve(key: tuple[date, str, str]):
         date_dep, from_ap, to_ap = key
-        async with semaphore:
-            try:
+        # Le try englobe TOUT le corps, pas seulement l'appel réseau. Une
+        # exception dans le throttle (random.uniform sur des bornes mal
+        # configurées) ou dans l'écriture sous verrou s'échapperait vers
+        # asyncio.gather — appelé sans return_exceptions=True — et perdrait
+        # toutes les clés déjà résolues, pas seulement celle-ci. La fonction
+        # sœur probe_leg1_prices_async porte la même structure pour la même
+        # raison ; elle n'a pas de throttle, donc ce risque est propre à ici.
+        try:
+            async with semaphore:
                 flights = await asyncio.to_thread(
                     search, date_dep, from_ap, to_ap, SELF_TRANSFER_LEGS_PER_SEARCH,
                 )
-            except Exception:
-                flights = []
-            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
-        async with lock:
-            results[key] = flights or []
+                # Throttle dans le sémaphore : le worker reste occupé pendant
+                # la pause, comme fast_flights_scraper.process_combo.
+                await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
+            async with lock:
+                results[key] = flights or []
+        except Exception as exc:
+            async with lock:
+                results[key] = []
+                errors.append(f"{from_ap}→{to_ap} {date_dep} ({exc!r})")
 
     await asyncio.gather(*(resolve(key) for key in queries))
+
+    # Agrégé, pas un message par clé : un balayage sur un scraper connu pour
+    # ses timeouts en produirait des dizaines (le run live de Phase 0 en a
+    # loggé ~60 depuis les aéroports low-cost).
+    if errors:
+        apercu = ", ".join(sorted(errors)[:10])
+        reste = f" … (+{len(errors) - 10})" if len(errors) > 10 else ""
+        print(f"⚠️  {len(errors)} recherche(s) one-way en erreur, "
+              f"ignorée(s) : {apercu}{reste}")
+
     return results
 
 
