@@ -16,7 +16,7 @@
 - `requires-python = ">=3.14"`. Types natifs (`list[str]`, `str | None`), pas de `typing.List`.
 - Commentaires et messages utilisateur **en français**, comme tout le projet. Noms de symboles en anglais.
 - Les API Wikimedia renvoient **403 sans `User-Agent` descriptif**. Toute requête doit en porter un.
-- L'appel `pageprops` doit inclure **`redirects=1`** : sans lui, les deux variantes de titre de Madrid-Barajas comptent comme deux passerelles distinctes et l'écart est faussé.
+- L'appel `pageprops` doit inclure **`redirects=1`** : sans lui, les two_combos variantes de titre de Madrid-Barajas comptent comme two_combos passerelles distinctes et l'écart est faussé.
 - `fast_flights_patch.py` doit rester importable **avant** `fast_flights` (cf. `main.py:3`). Il ne peut donc dépendre que de `config` / `utils`, jamais de `cache` ni de `scrapers.*`.
 - Aucune dégradation silencieuse : tout signal perdu est nommé dans la sortie console.
 - `pytest` est configuré avec `asyncio_mode = "auto"` — les tests `async def` ne prennent pas de décorateur.
@@ -124,7 +124,7 @@ from utils import extract_layover_codes
         "Montoro International Airport",
         ["GRU"],
     ),
-    # variante « Long layover » : la durée apparaît deux fois, le code une seule
+    # variante « Long layover » : la durée apparaît two_combos fois, le code une seule
     (
         "1 stop13 hr 50 min layoverLong layover13 hr 50 min AMS"
         "Amsterdam Airport Schiphol",
@@ -363,7 +363,7 @@ def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
 - [ ] **Step 3: Lancer les tests pour vérifier qu'ils échouent**
 
 Run: `uv run pytest tests/test_layover_extraction.py -v`
-Expected: FAIL — `ImportError: cannot import name 'extract_layovers_from_html'` sur les trois premiers, `AttributeError: 'CachedFlightObj' object has no attribute 'layover_codes'` sur les deux derniers.
+Expected: FAIL — `ImportError: cannot import name 'extract_layovers_from_html'` sur les trois premiers, `AttributeError: 'CachedFlightObj' object has no attribute 'layover_codes'` sur les two_combos derniers.
 
 - [ ] **Step 4: Implémenter le patch**
 
@@ -427,7 +427,7 @@ def patch_fast_flights_layovers():
     print("⚙️  fast-flights patché : Flight.layover_codes (escales réelles capturées)")
 ```
 
-Puis ajouter l'appel sous les deux existants, en fin de fichier :
+Puis ajouter l'appel sous les two_combos existants, en fin de fichier :
 
 ```python
 patch_fast_flights_layovers()
@@ -732,8 +732,8 @@ def test_resolve_airport_article_returns_none_when_not_found():
 
 
 def test_resolve_titles_to_iata_requests_redirects():
-    """Sans redirects=1, les deux variantes de titre de Madrid comptent pour
-    deux passerelles distinctes et l'écart est faussé. Non négociable."""
+    """Sans redirects=1, les two_combos variantes de titre de Madrid comptent pour
+    two_combos passerelles distinctes et l'écart est faussé. Non négociable."""
     fetch = _fake_fetch([
         {"query": {
             "redirects": [
@@ -889,7 +889,7 @@ def resolve_titles_to_iata(
 
     `redirects=1` est obligatoire : les variantes de titre (trait d'union vs
     tiret demi-cadratin pour Madrid-Barajas) doivent converger, sinon une même
-    passerelle compte deux fois. Les titres sans P238 sont simplement absents
+    passerelle compte two_combos fois. Les titres sans P238 sont simplement absents
     du résultat.
     """
     if not titles:
@@ -1194,7 +1194,7 @@ def seen_carriers_from_csv(path: str) -> set[str]:
     """Compagnies déjà observées en billet unique, lues d'un CSV de résultats.
 
     La colonne `compagnies` contient soit « Air France, KLM » (Google), soit
-    « Delta + LATAM » (self-transfer). On éclate sur les deux séparateurs.
+    « Delta + LATAM » (self-transfer). On éclate sur les two_combos séparateurs.
     """
     if not os.path.exists(path):
         return set()
@@ -1320,7 +1320,7 @@ def test_rank_candidates_orders_by_observed_layovers_then_price():
 
 def test_rank_candidates_applies_cap():
     # Ordre d'insertion H0..H9 mais prix DECROISSANT : H9 est le moins cher.
-    # Si les deux ordres coincidaient, un bug "cap avant tri" rendrait le meme
+    # Si les two_combos ordres coincidaient, un bug "cap avant tri" rendrait le meme
     # resultat et le test ne prouverait rien.
     gap = [_route(f"C{i}", f"H{i}") for i in range(10)]
     prix = {f"H{i}": (float(100 - i * 10), "CDG") for i in range(10)}
@@ -2010,7 +2010,7 @@ Q999047 (Aeroparque)          IATA=AEP  P17=Q414  (Argentine)
 ```
 
 On lit donc cette donnée au lieu de la jeter. Aucune requête supplémentaire —
-ce qui compte, Wikidata nous ayant déjà renvoyé deux HTTP 429 pendant ce plan.
+ce qui compte, Wikidata nous ayant déjà renvoyé two_combos HTTP 429 pendant ce plan.
 
 **Pourquoi pas le réseau des aéroports de départ.** L'alternative envisagée
 (`hubs = réseau(destination) ∩ réseau(départ)`) est plus élégante sémantiquement
@@ -2056,7 +2056,7 @@ def resolve_titles_to_iata(
 
     `redirects=1` est obligatoire : les variantes de titre (trait d'union vs
     tiret demi-cadratin pour Madrid-Barajas) doivent converger, sinon une même
-    passerelle compte deux fois. Les titres sans P238 sont simplement absents
+    passerelle compte two_combos fois. Les titres sans P238 sont simplement absents
     du résultat ; un P17 manquant donne `""`, pas une exception.
     """
 ```
@@ -2334,13 +2334,13 @@ def test_deduplicates_legs_shared_across_combos():
     """COMBO_A et COMBO_B partagent les dates et le départ : les requêtes leg1
     et leg4 sont identiques, elles ne doivent apparaître qu'une fois. C'est tout
     l'intérêt de la passe collect."""
-    seules = collect_leg_queries([COMBO_A], ["MAD"])
-    deux = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    assert len(seules) == 6
+    single_combo = collect_leg_queries([COMBO_A], ["MAD"])
+    two_combos = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    assert len(single_combo) == 6
     # +2 seulement : leg2 MAD->CUZ et leg3 CUZ->MAD. Les 4 autres sont partagées.
-    assert len(deux) == 8
-    assert (date(2026, 11, 20), "MAD", "CUZ") in deux
-    assert (date(2026, 12, 13), "CUZ", "MAD") in deux
+    assert len(two_combos) == 8
+    assert (date(2026, 11, 20), "MAD", "CUZ") in two_combos
+    assert (date(2026, 12, 13), "CUZ", "MAD") in two_combos
 
 
 def test_distinct_dates_are_not_deduplicated():
@@ -2469,7 +2469,7 @@ async def test_fetch_legs_one_request_per_key():
     legs = await fetch_legs_async(queries, search=search)
 
     assert len(calls) == len(queries) == 8
-    assert len(set(calls)) == len(calls), "aucune clé ne doit être demandée deux fois"
+    assert len(set(calls)) == len(calls), "aucune clé ne doit être demandée two_combos fois"
     assert set(legs) == queries
 
 
@@ -2591,7 +2591,7 @@ git commit -m "feat(self-transfer): passe fetch async - une requête par clé un
   - `run_self_transfer_builder(google_flights_results=None, hubs: list[str] | None = None) -> list[FlightOffer]`
   - `main.resolve_hubs() -> list[str]`
 
-**Pourquoi combine et le remplacement sont dans la même tâche :** `combine_offers` reproduit la combinatoire que porte aujourd'hui l'ancienne `run_self_transfer_builder`. Les introduire séparément ferait coexister deux fois la même logique dans le fichier. Ce commit ajoute la version pure **et** retire celle qu'elle remplace.
+**Pourquoi combine et le remplacement sont dans la même tâche :** `combine_offers` reproduit la combinatoire que porte aujourd'hui l'ancienne `run_self_transfer_builder`. Les introduire séparément ferait coexister two_combos fois la même logique dans le fichier. Ce commit ajoute la version pure **et** retire celle qu'elle remplace.
 
 `combine_offers` est la raison principale de la refonte : la combinatoire est aujourd'hui enchâssée entre des appels réseau, donc non testable.
 
@@ -2732,14 +2732,14 @@ def combine_offers(
             day_before = date_aller - timedelta(days=1)
             day_after = date_retour + timedelta(days=1)
 
-            legs1_jour_j = legs.get((date_aller, dep, hub), [])
+            legs1_same_day = legs.get((date_aller, dep, hub), [])
             legs1_day_before = (
                 legs.get((day_before, dep, hub), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
             legs2 = legs.get((date_aller, hub, arrival), [])
             legs3 = legs.get((date_retour, arrival, hub), [])
-            legs4_jour_r = legs.get((date_retour, hub, dep), [])
+            legs4_same_day = legs.get((date_retour, hub, dep), [])
             legs4_day_after = (
                 legs.get((day_after, hub, dep), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
@@ -2747,14 +2747,14 @@ def combine_offers(
 
             if not legs2 or not legs3:
                 continue
-            if not legs1_jour_j and not legs1_day_before:
+            if not legs1_same_day and not legs1_day_before:
                 continue
-            if not legs4_jour_r and not legs4_day_after:
+            if not legs4_same_day and not legs4_day_after:
                 continue
 
             # (legs1, date du leg1) × (legs4, date du leg4)
-            outbound_variants = [(legs1_jour_j, date_aller), (legs1_day_before, day_before)]
-            inbound_variants = [(legs4_jour_r, date_retour),
+            outbound_variants = [(legs1_same_day, date_aller), (legs1_day_before, day_before)]
+            inbound_variants = [(legs4_same_day, date_retour),
                                 (legs4_day_after, day_after)]
 
             candidates: list[FlightOffer] = []
@@ -3014,8 +3014,8 @@ git commit -m "feat(hubs): Phase 0 opérationnelle - hubs calculés, plus décla
 | Tests 1 à 7 de la section Tests du spec | 3, 1, 5, 6, 9, 10, 2+8 |
 | Critère d'acceptation | 11 step 9 |
 
-**Écart assumé avec le spec :** le spec listait un tracker Rich live pour le builder, calqué sur `ScraperTracker`. Le plan ne le prévoit pas : la passe fetch est un `asyncio.gather` sur un ensemble de clés sans structure de progression par route, et les deux trackers existants sont couplés à leur domaine. Un counter simple (`trouvés/total` après fetch) suffit et évite ~80 lignes d'UI non testée. À reprendre si le besoin se confirme à l'usage.
+**Écart assumé avec le spec :** le spec listait un tracker Rich live pour le builder, calqué sur `ScraperTracker`. Le plan ne le prévoit pas : la passe fetch est un `asyncio.gather` sur un ensemble de clés sans structure de progression par route, et les two_combos trackers existants sont couplés à leur domaine. Un counter simple (`trouvés/total` après fetch) suffit et évite ~80 lignes d'UI non testée. À reprendre si le besoin se confirme à l'usage.
 
-**Scan des placeholders :** aucun « TBD », « TODO », « gérer les erreurs », « similaire à la tâche N ». Chaque étape de code porte son code. Les deux seules valeurs non dérivées d'une mesure — `HUB_MAX_LEG1_PRICE = 150` et `MAX_DISCOVERED_HUBS = 6` — sont signalées comme tunables et traversées par des tests paramétrés.
+**Scan des placeholders :** aucun « TBD », « TODO », « gérer les erreurs », « similaire à la tâche N ». Chaque étape de code porte son code. Les two_combos single_combo valeurs non dérivées d'une mesure — `HUB_MAX_LEG1_PRICE = 150` et `MAX_DISCOVERED_HUBS = 6` — sont signalées comme tunables et traversées par des tests paramétrés.
 
-**Cohérence des types :** `DirectRoute(carrier, gateway, seasonal)` est produit en Task 3 et consommé sous ce nom en 4, 5, 6. `HubCandidate(gateway, gap_carriers, observed_layovers, best_leg1_price, best_leg1_from)` défini en 6, consommé en 8 (`render_candidates_table`, `discover_hubs_async`). `leg1_prices: dict[str, tuple[float, str]]` produit en 7, consommé en 6 — signature identique des deux côtés. Les clés de legs sont `tuple[date, str, str]` en 9, 10 et 11. `search(date_dep, from_ap, to_ap, max_results)` est la signature de `search_one_way` existante, respectée par les transports injectés en 7 et 10.
+**Cohérence des types :** `DirectRoute(carrier, gateway, seasonal)` est produit en Task 3 et consommé sous ce nom en 4, 5, 6. `HubCandidate(gateway, gap_carriers, observed_layovers, best_leg1_price, best_leg1_from)` défini en 6, consommé en 8 (`render_candidates_table`, `discover_hubs_async`). `leg1_prices: dict[str, tuple[float, str]]` produit en 7, consommé en 6 — signature identique des two_combos côtés. Les clés de legs sont `tuple[date, str, str]` en 9, 10 et 11. `search(date_dep, from_ap, to_ap, max_results)` est la signature de `search_one_way` existante, respectée par les transports injectés en 7 et 10.
