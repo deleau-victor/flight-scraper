@@ -65,13 +65,13 @@ def test_missing_table_degrades_with_visible_warning(capsys):
     assert "⚠️" in capsys.readouterr().out
 
 
-def _fake_fetch(reponses):
+def _fake_fetch(responses):
     """Transport factice : rend les réponses dans l'ordre et enregistre les appels."""
     calls = []
 
     def fetch(host, params):
         calls.append((host, params))
-        return reponses[len(calls) - 1]
+        return responses[len(calls) - 1]
 
     fetch.calls = calls
     return fetch

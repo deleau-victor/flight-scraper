@@ -180,7 +180,13 @@ def run_self_transfer_builder(google_flights_results: list[FlightOffer] = None) 
     print("\n" + "═" * 80)
     print(f"{'🔀 SELF-TRANSFER BUILDER':^80}")
     print("═" * 80 + "\n")
-    
+
+    hubs = list(SELF_TRANSFER_HUBS or [])
+    if not hubs:
+        print("⚠️  Aucun hub self-transfer configuré ni découvert "
+              "→ self-transfer sauté.")
+        return []
+
     if google_flights_results:
         unique_combos = {}
         for offer in sorted(google_flights_results, key=lambda x: x.score):
@@ -207,7 +213,7 @@ def run_self_transfer_builder(google_flights_results: list[FlightOffer] = None) 
         print(f"📊 {len(target_combos)} combinaisons (échantillon)\n")
     
     searches_per_combo_hub = 5 if SELF_TRANSFER_TEST_DAY_BEFORE else 4
-    total_searches = len(target_combos) * len(SELF_TRANSFER_HUBS) * searches_per_combo_hub
+    total_searches = len(target_combos) * len(hubs) * searches_per_combo_hub
     print(f"🔍 ~{total_searches} recherches one-way (~{total_searches * 8 / 60:.1f} min sans cache)\n")
     
     results: list[FlightOffer] = []
@@ -218,7 +224,7 @@ def run_self_transfer_builder(google_flights_results: list[FlightOffer] = None) 
         print(f"\n📍 Combo {combo_idx}/{len(target_combos)} : "
               f"{dep}→{arrival} {date_aller} → {date_retour} ({duration-1}n)")
         
-        for hub in SELF_TRANSFER_HUBS:
+        for hub in hubs:
             if hub == dep or hub == arrival:
                 continue
             
