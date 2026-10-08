@@ -319,6 +319,94 @@ def test_combine_offers_skips_hub_equal_to_arrival():
     assert combine_offers([COMBO_A], ["LIM"], legs) == []
 
 
+# ============ I4 : branche jour-décalé (veille / lendemain) ============
+#
+# `_coherent_legs()` ne contient que des clés même-jour : le deuxième élément
+# de `outbound_variants`/`inbound_variants` (legs1 veille, legs4 lendemain)
+# n'est donc jamais itéré par les tests ci-dessus, même s'il passe par le
+# même code. C'est la branche que la réécriture en trois passes existait
+# pour rendre testable.
+
+def test_combine_offers_prefers_cheaper_day_before_leg1():
+    """Un leg1 la veille moins cher — en coût AGRÉGÉ malgré la pénalité de
+    durée qu'implique la nuit d'escale — doit être retenu, et le depart_date
+    de l'offre doit être celui de la veille, pas date_aller.
+
+    Le leg1 même-jour est rendu cher (€500) pour que l'écart de prix
+    l'emporte sur la pénalité de durée qu'ajoute la nuit d'escale (calculate_score
+    pénalise (durée - DURATION_REFERENCE_HOURS) × COST_PER_HOUR_OVER_REF, et une
+    escale veille→jour-J ajoute mécaniquement ~10 h à la durée aller).
+
+    Mutation visée : apparier legs1_day_before avec date_aller au lieu du
+    jour précédent écrirait un mauvais depart_date dans self_transfer.csv.
+    """
+    legs = _coherent_legs()
+    legs[(date(2026, 11, 20), "CDG", "MAD")] = [
+        _Leg("Vueling", "€500",
+             "8:00 AM on Friday, Nov 20",
+             "10:00 AM on Friday, Nov 20")]
+    legs[(date(2026, 11, 19), "CDG", "MAD")] = [
+        _Leg("Vueling", "€20",
+             "5:00 PM on Thursday, Nov 19",
+             "11:30 PM on Thursday, Nov 19", "1 hr 0 min")]
+
+    offers = combine_offers([COMBO_A], ["MAD"], legs)
+
+    assert len(offers) == 1
+    offer = offers[0]
+    assert offer.depart_date == "2026-11-19"
+    assert offer.prix_billet == 20 + 450 + 430 + 50
+
+
+def test_combine_offers_prefers_cheaper_day_after_leg4():
+    """Symétrique côté retour : un leg4 le lendemain moins cher que le même
+    jour doit être retenu — repérable dans legs_detail (retour_date vient de
+    leg3, inchangé par construction, pas de leg4)."""
+    legs = _coherent_legs()
+    legs[(date(2026, 12, 14), "MAD", "CDG")] = [
+        _Leg("Vueling", "€15",
+             "10:00 AM on Monday, Dec 14",
+             "12:00 PM on Monday, Dec 14")]
+
+    offers = combine_offers([COMBO_A], ["MAD"], legs)
+
+    assert len(offers) == 1
+    offer = offers[0]
+    assert offer.prix_billet == 45 + 450 + 430 + 15
+    assert "leg4 (2026-12-14)" in offer.legs_detail
+
+
+def test_combine_offers_ignores_day_shift_legs_when_flag_disabled(monkeypatch):
+    """SELF_TRANSFER_TEST_DAY_BEFORE=False : un leg1 veille présent dans
+    `legs` ne doit pas être utilisé, même s'il est moins cher et même s'il
+    est la seule option (pas de leg1 même-jour ici).
+
+    Le leg1 veille réutilise exactement la fixture de
+    `test_combine_offers_prefers_cheaper_day_before_leg1` (escale de ~16h30,
+    durée aller ~29h30, sous MAX_DURATION_HOURS) : avec le flag activé, elle
+    produirait une offre valide — ce qui garantit que seule la garde du flag
+    explique le [] attendu ici, pas une autre contrainte (prix/durée/escale)
+    qui rendrait ce test vrai pour la mauvaise raison.
+
+    Mutation visée : supprimer la garde `if SELF_TRANSFER_TEST_DAY_BEFORE`
+    ferait lire ce leg1 veille inconditionnellement et produirait une offre
+    alors que le test attend [] — bornes importées dans le namespace du
+    module (cf. test_fetch_legs_one_request_per_key), donc patch sur le
+    module, pas sur `config`.
+    """
+    monkeypatch.setattr(
+        self_transfer_builder, "SELF_TRANSFER_TEST_DAY_BEFORE", False
+    )
+    legs = _coherent_legs()
+    del legs[(date(2026, 11, 20), "CDG", "MAD")]  # seul le leg1 veille existe
+    legs[(date(2026, 11, 19), "CDG", "MAD")] = [
+        _Leg("Vueling", "€20",
+             "5:00 PM on Thursday, Nov 19",
+             "11:30 PM on Thursday, Nov 19", "1 hr 0 min")]
+
+    assert combine_offers([COMBO_A], ["MAD"], legs) == []
+
+
 async def test_full_pipeline_without_network(monkeypatch):
     """collect → fetch → combine, bout en bout, transport factice.
 
@@ -399,3 +487,92 @@ def test_resolve_hubs_delegates_to_discovery(monkeypatch):
 
     assert main.resolve_hubs() == ["MAD", "BCN"]
     assert seen_args["arrivals"] == list(config.ARRIVAL_AIRPORTS)
+
+
+# ============ I5 : câblage hubs=resolve_hubs() dans les 3 sites main.py ============
+#
+# `resolve_hubs` est bien testée en isolation ci-dessus, mais rien ne
+# vérifiait que les 3 points d'appel (`main()`, `main_legacy()`,
+# `main_self_transfer_only()`) la branchent effectivement sur
+# `run_self_transfer_builder`. Un amendement de plan existe précisément
+# parce que ce câblage avait été oublié sur l'un des trois sites — raison de
+# plus pour le verrouiller par test plutôt que par relecture.
+#
+# `main.py` importe `run_self_transfer_builder`, `save_flights_to_csv`, etc.
+# au niveau module (`from X import Y`) : ce sont des noms liés dans le
+# namespace de `main`, donc on patche `main.X`, jamais le module d'origine —
+# même règle que `THROTTLE_MIN` dans `self_transfer_builder`.
+
+def test_main_passes_resolved_hubs_to_self_transfer_builder(monkeypatch):
+    """Câblage de main() (ligne ~82). Mutation visée : dropping
+    hubs=resolve_hubs() (remplacé par hubs=None ou l'argument omis)."""
+    import main
+
+    monkeypatch.setattr(main, "USE_CALENDAR_PHASE", False)
+    monkeypatch.setattr(main, "run_google_flights_scraper", lambda *a, **k: [])
+    monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
+    monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)
+    monkeypatch.setattr(main, "resolve_hubs", lambda: ["MAD", "BCN"])
+
+    seen = {}
+
+    def fake_builder(google_results, hubs=None):
+        seen["hubs"] = hubs
+        return []
+
+    monkeypatch.setattr(main, "run_self_transfer_builder", fake_builder)
+
+    main.main()
+
+    assert seen["hubs"] == ["MAD", "BCN"]
+
+
+def test_main_legacy_passes_resolved_hubs_to_self_transfer_builder(monkeypatch):
+    """Câblage de main_legacy() (ligne ~100) — c'est exactement ce site que
+    l'amendement de plan a dû rattraper après qu'il ait été oublié."""
+    import main
+
+    monkeypatch.setattr(main, "run_google_flights_scraper", lambda *a, **k: [])
+    monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
+    monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)
+    monkeypatch.setattr(main, "resolve_hubs", lambda: ["MAD", "BCN"])
+
+    seen = {}
+
+    def fake_builder(google_results, hubs=None):
+        seen["hubs"] = hubs
+        return []
+
+    monkeypatch.setattr(main, "run_self_transfer_builder", fake_builder)
+
+    main.main_legacy()
+
+    assert seen["hubs"] == ["MAD", "BCN"]
+
+
+def test_main_self_transfer_only_passes_resolved_hubs_to_self_transfer_builder(
+    monkeypatch,
+):
+    """Câblage de main_self_transfer_only() (ligne ~180)."""
+    import main
+
+    monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
+    monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
+    monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
+    monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)
+    monkeypatch.setattr(main, "resolve_hubs", lambda: ["MAD", "BCN"])
+
+    seen = {}
+
+    def fake_builder(google_results, hubs=None):
+        seen["hubs"] = hubs
+        return []
+
+    monkeypatch.setattr(main, "run_self_transfer_builder", fake_builder)
+
+    main.main_self_transfer_only()
+
+    assert seen["hubs"] == ["MAD", "BCN"]
