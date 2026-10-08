@@ -22,6 +22,13 @@
 - `BOOKING_PANEL_LOCALE = "en-US"` est figée. Les parseurs ne gèrent **que** les libellés en-US.
 - Concurrence : réutiliser `PARALLEL_WORKERS = 4` et le délai aléatoire `THROTTLE_MIN`/`THROTTLE_MAX`. Ne pas introduire de nouvelle constante de parallélisme.
 - Python 3.14 : utiliser `X | None`, jamais `Optional[X]`.
+- **Test de mutation : committer d'abord, muter ensuite.** Les étapes de
+  vérification emploient `git checkout <fichier>` pour annuler la mutation —
+  ce qui ne marche que sur un fichier déjà suivi par git. Quand la tâche
+  **crée** le fichier à muter, faire le commit avant de muter, puis
+  `git checkout` restaure proprement. Si une commande `sed` ne correspond pas
+  au texte exact, faire l'édition équivalente à la main : c'est l'échec des
+  tests qui est la preuve attendue, pas la commande.
 
 ---
 
