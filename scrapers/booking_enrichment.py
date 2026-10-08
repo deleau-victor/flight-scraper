@@ -279,6 +279,30 @@ async def enrich_offer_async(
                     f"{offer.to_airport} {offer.depart_date}"
                 )
                 continue
+            # Google n'expose que le PREMIER segment d'un tronçon (cf.
+            # `parse_segment_refs`) : sur un retour à escale, la ligne
+            # découverte ne couvre que son premier bond (ex. LIM→BOG pour un
+            # vrai retour LIM→CDG via Bogotá). Assigner ce segment partiel
+            # produirait un `FlightData` dont les points extrêmes déclarés
+            # (`legs[-1].from_iata`/`to_iata`) contredisent le `Segment`
+            # pinné : Google rend alors une page de réservation VIDE, qui ne
+            # timeout que 30 s plus tard sous `panel:exception:TimeoutError`
+            # — une cause réseau, alors que la cause réelle est une requête
+            # contradictoire construite ICI. `is_pinnable` encode déjà
+            # exactement ce prédicat (même garde que `outbound_segments_field`
+            # pour l'aller) : on le réutilise plutôt que de le dupliquer, et
+            # on échoue AVANT le fetch panneau plutôt qu'après.
+            if not is_pinnable(replace(legs[-1], segments=segments)):
+                first, last = segments[0], segments[-1]
+                warnings.append(
+                    f"return-segments:mismatch {legs[-1].from_iata}→"
+                    f"{legs[-1].to_iata} {legs[-1].date} : segment reçu "
+                    f"{first.from_iata}→{last.to_iata} "
+                    f"({first.carrier}{first.number}) — Google n'expose que "
+                    f"le premier segment d'un tronçon, donc un retour avec "
+                    f"escale n'est pas épinglable"
+                )
+                continue
             legs = legs[:-1] + (replace(legs[-1], segments=segments),)
 
         await throttle()

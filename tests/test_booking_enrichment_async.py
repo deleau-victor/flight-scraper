@@ -191,6 +191,88 @@ async def test_a_raising_pinning_fetch_degrades_only_that_offer():
     assert not any("return-segments:empty" in w for w in warnings)
 
 
+# ─── le retour découvert doit couvrir le tronçon demandé, pas un bond ───
+
+#: Un seul candidat, retour LIM→BOG — alors que le tronçon demandé par
+#: `tickets_for_offer` (OUT_LEG est MAD→LIM) est LIM→MAD. Même forme que la
+#: fixture `booking_return_options.html` (1 seule ligne, régime du
+#: raccourci « un seul candidat » de `resolve_return_segments_async`), mais
+#: avec un segment qui ne va pas jusqu'à MAD : c'est le cas réel observé en
+#: run (CDG→LIM, retour via Bogotá par Avianca).
+_MISMATCHED_RETURN_HTML = """
+<div jsname="IWWDBc"><ul class="Rk10dc">
+  <li class="pIav2d"><div class="YMlIz FpEdX">€900</div>
+    <div data-travelimpactmodelwebsiteurl="x?itinerary=LIM-BOG-AV-50-20270521"></div></li>
+</ul></div>
+"""
+
+
+async def test_a_mismatched_return_segment_is_not_sent_to_the_panel_fetch():
+    """Le point entier du correctif : ne pas brûler les 30 s du timeout de
+    panneau sur un `tfs` dont on sait déjà, avant de le construire, qu'il
+    est auto-contradictoire. Un seul fetch doit avoir lieu — l'épinglage —
+    et aucun vers `/booking?`."""
+    fetch = _router({"/search?": _MISMATCHED_RETURN_HTML, "/booking?": PANEL_HTML})
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(fetch.calls) == 1
+    assert "/search?" in fetch.calls[0]
+    assert any("return-segments:mismatch" in w for w in warnings)
+
+
+async def test_a_mismatched_return_segment_names_what_was_asked_and_received():
+    """Le message doit porter de quoi diagnostiquer : les deux bouts du
+    tronçon demandé (LIM→MAD ici) ET le segment partiel reçu (LIM→BOG,
+    AV50) — sans ça, l'avertissement est aussi indiagnosticable que le
+    `panel:exception:TimeoutError` qu'il remplace."""
+    fetch = _router({"/search?": _MISMATCHED_RETURN_HTML, "/booking?": PANEL_HTML})
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    warning = next(w for w in warnings if "return-segments:mismatch" in w)
+    assert "LIM→MAD" in warning        # tronçon demandé
+    assert "LIM→BOG" in warning        # segment reçu
+    assert "AV50" in warning           # vol reçu
+
+
+async def test_a_mismatched_return_segment_is_named_distinctly_from_empty():
+    """`return-segments:mismatch` et `return-segments:empty` sont deux
+    causes distinctes (page sans ligne utilisable vs. ligne reçue mais hors
+    tronçon) : les confondre masquerait laquelle s'est produite, même
+    discipline que `test_a_raising_pinning_fetch_degrades_only_that_offer`
+    pour pin:exception vs. return-segments:empty."""
+    fetch = _router({"/search?": _MISMATCHED_RETURN_HTML, "/booking?": PANEL_HTML})
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert any("return-segments:mismatch" in w for w in warnings)
+    assert not any("return-segments:empty" in w for w in warnings)
+
+
+async def test_a_correctly_spanning_return_segment_still_enriches():
+    """Garde non-régression : le contrôle manuel de ce run a confirmé qu'un
+    `tfs` nonstop correctement épinglé rend bien 4 vendeurs. La nouvelle
+    validation ne doit pas rejeter à tort un retour qui couvre son tronçon
+    de bout en bout (LIM→MAD ici, via `booking_return_options.html`)."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(fetch.calls) == 2
+    assert "/booking?" in fetch.calls[1]
+    assert enriched.prix_reservable == 571.0
+    assert not any("return-segments:mismatch" in w for w in warnings)
+
+
 async def test_enrich_offers_only_touches_the_finalists():
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     offers = [
