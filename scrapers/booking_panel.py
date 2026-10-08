@@ -147,6 +147,59 @@ def _encode_leg(leg: TfsLeg) -> bytes:
     )
 
 
+@dataclass(frozen=True)
+class BookingOption:
+    """Une ligne du panneau : qui vend, à quel prix."""
+    vendor: str
+    price: float
+    is_airline: bool
+
+
+# `div.AovMJd` colle le préfixe de locale, le nom et le tag « Airline » dans un
+# seul nœud texte : « Book with Plus UltraAirline ». Le `.+?` non gourmand
+# laisse le groupe optionnel capter le tag quand il est là.
+_VENDOR_LABEL_RE = re.compile(r"^Book with (.+?)(Airline)?$")
+
+# Les prix en-US portent une virgule de milliers : « €1,036 ».
+_PRICE_RE = re.compile(r"€\s?([\d,]+)")
+
+
+def _collapse(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def parse_booking_options(html: str) -> tuple[BookingOption, ...]:
+    """Les vendeurs du panneau, dans l'ordre où Google les classe.
+
+    L'ordre est conservé parce qu'il porte une information (Google le
+    documente sous « How options are ranked »), mais le prix retenu par le
+    classement est le MINIMUM, pas le premier : la première ligne est la
+    compagnie, et c'est généralement la plus chère.
+    """
+    container = LexborHTMLParser(html).css_first("div.UUyzUc")
+    if container is None:
+        return ()
+
+    options: list[BookingOption] = []
+    for row in container.css("div.gN1nAc"):
+        label_node = row.css_first("div.AovMJd")
+        if label_node is None:
+            continue
+        label = _collapse(label_node.text())
+        match = _VENDOR_LABEL_RE.match(label)
+        if match is None:
+            continue
+        price_match = _PRICE_RE.search(_collapse(row.text()))
+        if price_match is None:
+            continue
+        options.append(BookingOption(
+            vendor=match.group(1).strip(),
+            price=float(price_match.group(1).replace(",", "")),
+            is_airline=match.group(2) is not None,
+        ))
+    return tuple(options)
+
+
 def build_tfs(legs: Sequence[TfsLeg], *, trip: str) -> str:
     """Encode le paramètre `tfs` d'une URL Google Flights (base64 URL-safe)."""
     if trip not in _TRIP_CODES:

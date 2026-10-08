@@ -3,7 +3,12 @@ from pathlib import Path
 
 from selectolax.lexbor import LexborHTMLParser
 
-from scrapers.booking_panel import SegmentRef, parse_segment_refs
+from scrapers.booking_panel import (
+    BookingOption,
+    SegmentRef,
+    parse_booking_options,
+    parse_segment_refs,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -96,3 +101,57 @@ def test_extract_segments_yields_empty_tuples_without_the_attribute():
     per_flight = extract_segments_from_html(html)
     assert len(per_flight) == 5
     assert all(segs == () for segs in per_flight)
+
+
+def _panel_html():
+    return (FIXTURES / "booking_panel_vendors.html").read_text(encoding="utf-8")
+
+
+def test_parse_booking_options_reads_every_vendor_in_order():
+    assert parse_booking_options(_panel_html()) == (
+        BookingOption(vendor="Plus Ultra", price=676.0, is_airline=True),
+        BookingOption(vendor="lastminute.com", price=571.0, is_airline=False),
+        BookingOption(vendor="Logitravel", price=601.0, is_airline=False),
+        BookingOption(vendor="Gotogate", price=621.0, is_airline=False),
+    )
+
+
+def test_parse_booking_options_strips_the_airline_tag_from_the_name():
+    """« Book with Plus UltraAirline » : préfixe et tag collés au nom."""
+    first = parse_booking_options(_panel_html())[0]
+    assert first.vendor == "Plus Ultra"
+    assert "Airline" not in first.vendor
+    assert first.is_airline is True
+
+
+def test_parse_booking_options_flags_only_the_airline_row():
+    options = parse_booking_options(_panel_html())
+    assert [o.is_airline for o in options] == [True, False, False, False]
+
+
+def test_the_cheapest_vendor_is_not_the_first_row():
+    """Le piège de la fixture : prendre la ligne 0 donnerait 676 au lieu de 571.
+
+    Ce test ne vérifie pas le parseur mais la FIXTURE : il garantit qu'elle
+    continue de piéger l'erreur. S'il devient faux, la fixture a perdu sa
+    valeur et il faut en capturer une autre.
+    """
+    options = parse_booking_options(_panel_html())
+    assert min(o.price for o in options) == 571.0
+    assert options[0].price == 676.0
+
+
+def test_parse_booking_options_returns_empty_without_the_container():
+    assert parse_booking_options("<div>aucun panneau ici</div>") == ()
+
+
+def test_parse_booking_options_handles_thousands_separator():
+    """Les prix en-US s'écrivent « €1,036 »."""
+    html = (
+        '<div class="UUyzUc"><div class="gN1nAc">'
+        '<div class="AovMJd">Book with Iberia</div>€1,036Continue'
+        "</div></div>"
+    )
+    assert parse_booking_options(html) == (
+        BookingOption(vendor="Iberia", price=1036.0, is_airline=False),
+    )
