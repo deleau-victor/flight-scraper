@@ -1,0 +1,198 @@
+"""Récupération du panneau, transport injecté — aucun réseau."""
+from pathlib import Path
+
+import pytest
+
+from scrapers.booking_panel import (
+    BaggageAllowance, BookingOption, ItineraryRow, PanelResult, SegmentRef,
+    TfsLeg, booking_url, fetch_panel_async, is_pinnable, parse_itinerary_rows,
+    resolve_return_segments_async, search_url,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+D1, D2 = "2027-04-28", "2027-05-21"
+
+OUT_SEG = SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
+                     number="301", date=D1)
+RET_SEG = SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
+                     number="302", date=D2)
+OUT_LEG = TfsLeg(date=D1, from_iata="MAD", to_iata="LIM", segments=(OUT_SEG,))
+RET_LEG_BARE = TfsLeg(date=D2, from_iata="LIM", to_iata="MAD")
+
+
+def _fixture(name):
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def _fetcher(*pages):
+    """Rend chaque page à tour de rôle, et enregistre les URL demandées."""
+    calls = []
+
+    async def fetch(url, ready):
+        calls.append((url, ready))
+        return pages[len(calls) - 1]
+
+    fetch.calls = calls
+    return fetch
+
+
+# ─── is_pinnable ───
+
+def test_is_pinnable_accepts_a_nonstop_leg():
+    assert is_pinnable(OUT_LEG) is True
+
+
+def test_is_pinnable_rejects_a_leg_without_segments():
+    assert is_pinnable(RET_LEG_BARE) is False
+
+
+def test_is_pinnable_rejects_a_leg_whose_segments_stop_short():
+    """Google n'expose que le 1er segment d'un tronçon à escale : épingler
+    CDG→AMS au lieu de CDG→LIM donnerait le prix d'un AUTRE voyage."""
+    partial = TfsLeg(
+        date=D1, from_iata="CDG", to_iata="LIM",
+        segments=(SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                             number="1340", date=D1),),
+    )
+    assert is_pinnable(partial) is False
+
+
+# ─── URL ───
+
+def test_booking_url_carries_the_tfs_and_the_pinned_locale():
+    url = booking_url("ABC", locale="en-US")
+    assert url.startswith("https://www.google.com/travel/flights/booking?")
+    assert "tfs=ABC" in url
+    assert "hl=en-US" in url
+    assert "curr=EUR" in url
+
+
+def test_search_and_booking_urls_target_different_endpoints():
+    assert "/search?" in search_url("ABC", locale="en-US")
+    assert "/booking?" in booking_url("ABC", locale="en-US")
+
+
+# ─── parse_itinerary_rows ───
+
+def test_parse_itinerary_rows_reads_prices_and_segments():
+    rows = parse_itinerary_rows(_fixture("google_flights_segments.html"))
+    assert [r.price for r in rows] == [704.0, 706.0, 789.0]
+    assert rows[2].segments == (
+        SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                   number="500", date="2026-11-20"),
+    )
+
+
+def test_parse_itinerary_rows_is_empty_without_rows():
+    assert parse_itinerary_rows("<div>rien</div>") == ()
+
+
+# ─── resolve_return_segments_async ───
+
+async def test_resolve_return_segments_reads_the_pinned_return():
+    fetch = _fetcher(_fixture("booking_return_options.html"))
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=fetch
+    )
+    assert segments == (RET_SEG,)
+
+
+async def test_resolve_return_segments_queries_the_search_endpoint():
+    """L'étape d'épinglage interroge /search, pas /booking : un tfs à tronçon
+    nu sur /booking rend une page vide."""
+    fetch = _fetcher(_fixture("booking_return_options.html"))
+    await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=fetch
+    )
+    (url, _ready), = fetch.calls
+    assert "/search?" in url
+
+
+async def test_resolve_return_segments_picks_the_cheapest_row():
+    """Quand plusieurs retours existent, on retient le moins cher.
+
+    Le moins cher est volontairement au MILIEU : prendre la ligne 0
+    renverrait 900 et le test échouerait.
+    """
+    html = """
+    <div jsname="IWWDBc"><ul class="Rk10dc">
+      <li class="pIav2d"><div class="YMlIz FpEdX">€900</div>
+        <div data-travelimpactmodelwebsiteurl="x?itinerary=LIM-MAD-PU-900-20270521"></div></li>
+      <li class="pIav2d"><div class="YMlIz FpEdX">€400</div>
+        <div data-travelimpactmodelwebsiteurl="x?itinerary=LIM-MAD-PU-400-20270521"></div></li>
+      <li class="pIav2d"><div class="YMlIz FpEdX">€700</div>
+        <div data-travelimpactmodelwebsiteurl="x?itinerary=LIM-MAD-PU-700-20270521"></div></li>
+    </ul></div>
+    """
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    )
+    assert segments[0].number == "400"
+
+
+async def test_resolve_return_segments_returns_none_when_no_row():
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher("<div></div>")
+    )
+    assert segments is None
+
+
+# ─── fetch_panel_async ───
+
+async def test_fetch_panel_reads_vendors_and_baggage():
+    result = await fetch_panel_async(
+        [OUT_LEG, TfsLeg(date=D2, from_iata="LIM", to_iata="MAD", segments=(RET_SEG,))],
+        trip="round-trip", locale="en-US",
+        fetch=_fetcher(_fixture("booking_panel_vendors.html")),
+    )
+    assert result.stage == "ok"
+    assert result.panel.options[1] == BookingOption(
+        vendor="lastminute.com", price=571.0, is_airline=False
+    )
+    assert result.panel.baggage == BaggageAllowance(
+        carry_on=1, checked=1, raw=result.panel.baggage.raw
+    )
+
+
+async def test_fetch_panel_names_the_stage_when_no_vendor_is_rendered():
+    """Un None muet rendrait l'échec indiagnosticable."""
+    result = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher("<div></div>")
+    )
+    assert result.panel is None
+    assert result.stage == "panel:no-vendors"
+
+
+async def test_fetch_panel_names_the_exception_type():
+    async def exploding(url, ready):
+        raise TimeoutError("panneau jamais peuplé")
+
+    result = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=exploding
+    )
+    assert result.panel is None
+    assert result.stage == "panel:exception:TimeoutError"
+
+
+async def test_fetch_panel_distinguishes_its_two_failure_modes():
+    """« aucun vendeur » et « exception » sont des causes distinctes : les
+    confondre masquerait un changement de DOM derrière un problème réseau."""
+    empty = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher("<div></div>")
+    )
+
+    async def exploding(url, ready):
+        raise TimeoutError("boom")
+
+    crashed = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=exploding
+    )
+    assert empty.stage != crashed.stage
+
+
+async def test_fetch_panel_queries_the_booking_endpoint():
+    fetch = _fetcher(_fixture("booking_panel_vendors.html"))
+    await fetch_panel_async([OUT_LEG], trip="one-way", locale="en-US", fetch=fetch)
+    (url, ready), = fetch.calls
+    assert "/booking?" in url
+    assert "gN1nAc" in ready

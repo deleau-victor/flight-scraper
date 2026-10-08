@@ -24,9 +24,10 @@ n'épinglant que l'aller.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from selectolax.lexbor import LexborHTMLParser
@@ -350,3 +351,178 @@ def build_tfs(legs: Sequence[TfsLeg], *, trip: str) -> str:
     out += _sfield(16, _vfield(1, _NO_MAX_PRICE))
     out += _vfield(19, _TRIP_CODES[trip])
     return base64.urlsafe_b64encode(out).decode().rstrip("=")
+
+
+_BOOKING_ENDPOINT = "https://www.google.com/travel/flights/booking"
+_SEARCH_ENDPOINT = "https://www.google.com/travel/flights/search"
+
+#: Le panneau est peuplé quand au moins une ligne vendeur existe. Mesuré
+#: jusqu'à 12 s après l'arrivée sur /booking : attendre ce sélecteur plutôt
+#: que dormir est ce qui avait fait passer la fiabilité de 2/9 à 8/9.
+PANEL_READY = "div.UUyzUc div.gN1nAc"
+ROWS_READY = "li.pIav2d"
+
+
+def _url(endpoint: str, tfs: str, *, locale: str) -> str:
+    return f"{endpoint}?tfs={tfs}&hl={locale}&gl=FR&curr=EUR"
+
+
+def booking_url(tfs: str, *, locale: str) -> str:
+    return _url(_BOOKING_ENDPOINT, tfs, locale=locale)
+
+
+def search_url(tfs: str, *, locale: str) -> str:
+    return _url(_SEARCH_ENDPOINT, tfs, locale=locale)
+
+
+def is_pinnable(leg: TfsLeg) -> bool:
+    """Vrai si les segments couvrent le tronçon de bout en bout.
+
+    Google n'expose que le premier segment de chaque tronçon : un tronçon à
+    escale est donc décrit partiellement. L'épingler produirait un itinéraire
+    DIFFÉRENT de celui qu'on a classé, et donc un prix sans rapport. La v1
+    refuse ces offres plutôt que de les enrichir faussement.
+    """
+    if not leg.segments:
+        return False
+    return (
+        leg.segments[0].from_iata == leg.from_iata
+        and leg.segments[-1].to_iata == leg.to_iata
+    )
+
+
+@dataclass(frozen=True)
+class ItineraryRow:
+    """Une ligne de résultats : son prix affiché et ses segments connus."""
+    price: float
+    segments: tuple[SegmentRef, ...]
+
+
+def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
+    """Lignes d'une page de résultats, avec prix et segments.
+
+    Sert à choisir le retour le moins cher après épinglage de l'aller.
+    """
+    rows: list[ItineraryRow] = []
+    for node in LexborHTMLParser(html).css("li.pIav2d"):
+        price_node = node.css_first(".YMlIz.FpEdX")
+        if price_node is None:
+            continue
+        match = _PRICE_RE.search(_collapse(price_node.text()))
+        # Une capture fr-FR écrit « 681 € » (chiffres avant le symbole) : le
+        # motif, calé sur l'en-US de Task 3, ne matche pas. On garde quand
+        # même la ligne — c'est ses SEGMENTS qu'on veut — avec un prix
+        # sentinelle qui ne gagnera jamais une comparaison « moins cher ».
+        price = (
+            float(match.group(1).replace(",", ""))
+            if match is not None else float("inf")
+        )
+        rows.append(ItineraryRow(
+            price=price,
+            segments=parse_segment_refs(node.html or ""),
+        ))
+    return tuple(rows)
+
+
+@dataclass(frozen=True)
+class BookingPanel:
+    options: tuple[BookingOption, ...]
+    baggage: BaggageAllowance
+
+    @property
+    def cheapest(self) -> BookingOption:
+        """La ligne la moins chère — PAS la première, qui est la compagnie."""
+        return min(self.options, key=lambda option: option.price)
+
+
+@dataclass(frozen=True)
+class PanelResult:
+    """`stage` nomme l'étape atteinte : « ok » ou la cause de l'échec.
+
+    Un `None` muet rendrait un échec indiagnosticable — c'est exactement le
+    problème qu'avait le parcours par clics, qui échouait 1 fois sur 9 sans
+    jamais dire où.
+    """
+    panel: BookingPanel | None
+    stage: str
+
+
+Fetcher = Callable[[str, str], Awaitable[str]]
+
+
+async def fetch_html_async(url: str, ready: str) -> str:
+    """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
+
+    Reprend la configuration anti-détection de `fast_flights_patch` : flag
+    AutomationControlled, playwright-stealth, cookies de consentement RGPD.
+    """
+    from playwright.async_api import async_playwright
+    from playwright_stealth import Stealth
+
+    from fast_flights_patch import REALISTIC_UA
+
+    stealth = Stealth()
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        try:
+            context = await browser.new_context(
+                locale="en-US", timezone_id="Europe/Paris",
+                user_agent=REALISTIC_UA,
+            )
+            await stealth.apply_stealth_async(context)
+            await context.add_cookies([
+                {"name": "CONSENT",
+                 "value": "YES+cb.20210720-07-p0.en+FX+410",
+                 "domain": ".google.com", "path": "/"},
+                {"name": "SOCS",
+                 "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
+                 "domain": ".google.com", "path": "/"},
+            ])
+            page = await context.new_page()
+            await page.goto(url, timeout=45000)
+            await page.locator(ready).first.wait_for(timeout=30000)
+            return await page.content()
+        finally:
+            await browser.close()
+
+
+async def resolve_return_segments_async(
+    legs: Sequence[TfsLeg], *, locale: str, fetch: Fetcher = fetch_html_async,
+) -> tuple[SegmentRef, ...] | None:
+    """Découvre les segments du retour en n'épinglant que l'aller.
+
+    Une page de résultats n'expose que les segments de l'aller. Un `tfs` dont
+    seul l'aller porte un `Segment` rend la liste des retours — c'est ainsi
+    qu'on obtient le numéro de vol du retour sans aucun clic.
+
+    Quand plusieurs retours existent, on retient le moins cher : c'est déjà
+    l'hypothèse du prix que Google affiche sur la ligne aller.
+    """
+    tfs = build_tfs(legs, trip="round-trip")
+    html = await fetch(search_url(tfs, locale=locale), ROWS_READY)
+    rows = [row for row in parse_itinerary_rows(html) if row.segments]
+    if not rows:
+        return None
+    return min(rows, key=lambda row: row.price).segments
+
+
+async def fetch_panel_async(
+    legs: Sequence[TfsLeg], *, trip: str, locale: str,
+    fetch: Fetcher = fetch_html_async,
+) -> PanelResult:
+    """Lit le panneau de réservation d'un itinéraire entièrement épinglé."""
+    tfs = build_tfs(legs, trip=trip)
+    try:
+        html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
+    except Exception as e:
+        return PanelResult(panel=None, stage=f"panel:exception:{type(e).__name__}")
+
+    options = parse_booking_options(html)
+    if not options:
+        return PanelResult(panel=None, stage="panel:no-vendors")
+    return PanelResult(
+        panel=BookingPanel(options=options, baggage=parse_baggage(html)),
+        stage="ok",
+    )
