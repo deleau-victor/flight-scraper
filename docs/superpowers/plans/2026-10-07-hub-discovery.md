@@ -2906,6 +2906,21 @@ par :
     self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
 ```
 
+Et **dans `main_legacy()`**, le même remplacement. Trois fonctions appellent
+`run_self_transfer_builder` — `main()`, `main_legacy()` et
+`main_self_transfer_only()` — et les trois doivent passer les hubs. Omettre
+`main_legacy()` laisserait `python main.py --legacy` cassé de façon permanente :
+une revue l'a attrapé sur le diff de Task 8, où `SELF_TRANSFER_HUBS = None`
+suffisait déjà à faire lever `TypeError: object of type 'NoneType' has no len()`.
+
+Vérifier après coup qu'aucun appel ne subsiste sans hubs :
+
+```bash
+grep -n 'run_self_transfer_builder(google_results)' main.py
+```
+
+Expected: aucune ligne. Les trois appels doivent porter `hubs=resolve_hubs()`.
+
 - [ ] **Step 6: Lancer toute la suite**
 
 Run: `uv run pytest -v`
