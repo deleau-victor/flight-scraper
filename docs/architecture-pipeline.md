@@ -736,22 +736,52 @@ Plus Ultra via Madrid, que les comparateurs ne vous montraient pas ».
 
 ### 14.4 Les cinq manques à combler pour cette interface
 
-Par ordre de gravité pour ton objectif.
+Par ordre de gravité pour ton objectif. Le premier a été mal décrit dans une
+version antérieure de ce document — la correction est ci-dessous.
 
-**1. Les prix d'agence n'existent que sur les vols sans escale — et c'est le
-risque produit principal.** Google n'expose que le premier segment de chaque
-tronçon, donc une correspondance n'est pas épinglable et n'obtient aucun prix
-réservable. **Mesuré sur CDG→LIM** : sur 20 offres, une seule était sans escale
-(Air France 500), et son retour passait par Bogotá donc n'était pas épinglable
-non plus. Autrement dit, **sur cette route, ta liste d'OTA serait vide pour
-quasiment toutes les offres**.
+**1. Les prix d'agence manquent sur les correspondances — mais c'est notre
+extraction qui est incomplète, pas une limite de Google.**
 
-Deux voies : implémenter la couture vers le JSON embarqué, qui contient la
-chaîne complète des vols (décrite dans
-`docs/superpowers/2026-10-08-booking-panel-suivi.md`) ; ou assumer que la valeur
-est sur le **self-transfer**, où chaque tronçon est un one-way direct donc
-épinglable. La seconde voie est déjà construite et fonctionne — mais elle
-implique que l'écran de résultat mette les offres self-transfer en avant.
+J'ai d'abord décrit ça comme un mur côté Google. C'était faux, et une URL de
+réservation réelle le prouve : le paramètre `tfs` accepte **plusieurs segments
+par tronçon**. Décodée, elle contient
+
+```
+TRONÇON 1 — 2027-04-26 — 2 segments
+    CDG → AMS   AF1240
+    AMS → LIM   KL743
+TRONÇON 2 — 2027-05-21 — 1 segment
+    LIM → CDG   AF501
+```
+
+soit une correspondance entièrement nommée. Et `build_tfs()` sait déjà produire
+exactement ça — vérifié : les trois numéros se retrouvent dans sa sortie.
+`is_pinnable()` valide déjà un tronçon à deux segments.
+
+Ce qui manque est donc contenu, et tient en quatre points :
+
+| # | Où | Ce qui bloque |
+| --- | --- | --- |
+| 1 | `parse_segment_refs` | lit l'attribut `data-travelimpactmodelwebsiteurl`, qui ne porte **qu'un** segment |
+| 2 | `outbound_segments_field` | tronque explicitement à `leg.segments[0]` |
+| 3 | `format_segment_refs` / `parse_segment_refs_field` | **deux** niveaux de séparateur (billet, tronçon) là où il en faut **trois** (billet, tronçon, segment) |
+| 4 | `tickets_for_offer` | ne lit que `per_ticket[0][0]` pour un aller-retour |
+
+La chaîne complète est bien dans la page, dans le JSON embarqué. Vérifié sur une
+capture réelle de CDG→LIM :
+
+```
+itinéraire  CDG → AMS (KL1402)  puis  AMS → LIM (KL743)
+itinéraire  CDG → YUL (AC871)   puis  YUL → LIM (AC88)
+itinéraire  CDG → MAD (IB570)   puis  MAD → LIM (IB125)
+```
+
+**Le seul inconnu réel** est le code-share. Chaque vol physique y apparaît sous
+deux numéros — commercial et opérant : `CDG→AMS` est à la fois `AF8374` et
+`KL1402`. L'URL réelle citée plus haut emploie `AF1240` pour le premier tronçon
+et `KL743` pour le second, donc un mélange des deux conventions. Lequel mettre
+dans le `tfs` ne se devine pas : il faudra le mesurer, comme l'ont été le schéma
+`tfs` et le piège du champ 16.
 
 **2. Il n'y a pas de lien par vendeur.** Vérifié sur la fixture : les lignes du
 panneau portent des `<button jsname="LgbsSe">`, aucun `href`. Google fait la
@@ -834,10 +864,12 @@ Ce qui ne se tranche pas en lisant le code.
    protection en cas de retard. Comment présenter ce risque sans l'enterrer ni
    effrayer ?
 
-2. **Implémenter la couture vers les escales, ou l'assumer ?** Sans elle, les
-   prix d'agence manquent sur presque toutes les offres avec correspondance.
-   C'est la décision qui détermine si ta fonctionnalité phare est visible une
-   fois sur vingt ou systématiquement.
+2. **Quand implémenter l'extraction complète des segments ?** Le format et
+   l'encodeur sont prêts ; il manque la lecture du JSON embarqué, un troisième
+   niveau de séparateur dans la sérialisation, et la levée de deux troncatures.
+   Plus une mesure : lequel des deux numéros de code-share le `tfs` attend. Fait,
+   les prix d'agence apparaissent sur **toutes** les offres au lieu des seules
+   sans escale.
 
 3. **Que fait l'interface d'une offre sans prix d'agence ?** La masquer trahit
    le classement. L'afficher sans liste d'OTA demande d'expliquer pourquoi — et
