@@ -1,0 +1,126 @@
+"""Panneau de réservation Google Flights : prix réservable et franchise bagage.
+
+Acquisition et analyse uniquement — aucune décision de classement. Le module
+de décision est `scrapers/booking_enrichment.py`, comme `hub_discovery.py`
+décide sur ce que `wiki_network.py` acquiert.
+
+Le schéma protobuf du paramètre `tfs` n'est pas documenté par Google. Il a été
+reconstitué en décodant une URL de réservation réelle, puis validé en la
+réencodant octet pour octet :
+
+    Info {  1: varint = 28          2: varint = 2
+            3: repeated FlightData  8: repeated Passenger (1 = adulte)
+            9: Seat (1 = economy)  14: varint = 1
+           16: { 1: varint = -1 }  19: Trip (1 = A/R, 2 = one-way) }
+
+    FlightData {  2: date  4: repeated Segment  13: Airport from  14: Airport to }
+    Segment    {  1: from  2: date  3: to  5: carrier  6: flight_number }
+    Airport    {  1: type (1 = IATA)  2: code }
+
+Un `FlightData` sans `Segment` décrit une recherche ; avec, il épingle un vol
+précis. C'est ce qui permet de découvrir le numéro de vol du retour en
+n'épinglant que l'aller.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SegmentRef:
+    """Un vol nommé. `number` est une chaîne : un zéro de tête est signifiant."""
+    from_iata: str
+    to_iata: str
+    carrier: str
+    number: str
+    date: str                      # ISO, « 2027-04-28 »
+
+
+@dataclass(frozen=True)
+class TfsLeg:
+    """Un tronçon. `segments` vide = tronçon non épinglé (recherche)."""
+    date: str
+    from_iata: str
+    to_iata: str
+    segments: tuple[SegmentRef, ...] = ()
+
+
+_TRIP_CODES = {"round-trip": 1, "one-way": 2}
+
+# « Pas de prix maximum » : -1 signé sur 64 bits. Encodé sur 9 octets (int64
+# max) au lieu de 10, la page de réservation se charge, reste VIDE, et ne dit
+# rien. Cf. test_no_max_price_varint_is_ten_bytes.
+_NO_MAX_PRICE = (1 << 64) - 1
+
+
+def _varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = n & 0x7F
+        n >>= 7
+        out.append(byte | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _tag(field: int, wire: int) -> bytes:
+    return _varint((field << 3) | wire)
+
+
+def _vfield(field: int, value: int) -> bytes:
+    return _tag(field, 0) + _varint(value)
+
+
+def _sfield(field: int, payload: bytes | str) -> bytes:
+    raw = payload.encode() if isinstance(payload, str) else payload
+    return _tag(field, 2) + _varint(len(raw)) + raw
+
+
+def _encode_segment(seg: SegmentRef) -> bytes:
+    return (
+        _sfield(1, seg.from_iata)
+        + _sfield(2, seg.date)
+        + _sfield(3, seg.to_iata)
+        + _sfield(5, seg.carrier)
+        + _sfield(6, seg.number)
+    )
+
+
+def _encode_airport(iata: str) -> bytes:
+    # type=1 : code IATA. type=2 attendrait un identifiant Knowledge-Graph
+    # (« /m/056_y »), qui désigne la VILLE et non l'aéroport — inutilisable ici.
+    return _vfield(1, 1) + _sfield(2, iata)
+
+
+def _encode_leg(leg: TfsLeg) -> bytes:
+    out = _sfield(2, leg.date)
+    for seg in leg.segments:
+        out += _sfield(4, _encode_segment(seg))
+    return (
+        out
+        + _sfield(13, _encode_airport(leg.from_iata))
+        + _sfield(14, _encode_airport(leg.to_iata))
+    )
+
+
+def build_tfs(legs: Sequence[TfsLeg], *, trip: str) -> str:
+    """Encode le paramètre `tfs` d'une URL Google Flights (base64 URL-safe)."""
+    if trip not in _TRIP_CODES:
+        raise ValueError(
+            f"trip inconnu : {trip!r} (attendu l'un de {sorted(_TRIP_CODES)})"
+        )
+    if not legs:
+        raise ValueError("au moins un tronçon est requis")
+
+    out = _vfield(1, 28) + _vfield(2, 2)
+    for leg in legs:
+        out += _sfield(3, _encode_leg(leg))
+    out += _vfield(8, 1)                                # 1 adulte
+    out += _vfield(9, 1)                                # economy
+    out += _vfield(14, 1)
+    out += _sfield(16, _vfield(1, _NO_MAX_PRICE))
+    out += _vfield(19, _TRIP_CODES[trip])
+    return base64.urlsafe_b64encode(out).decode().rstrip("=")
