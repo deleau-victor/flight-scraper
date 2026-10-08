@@ -16,10 +16,16 @@ def test_baggage_penalty_defaults_to_neutral():
     )
 
 
-def test_baggage_penalty_does_not_disturb_an_infinite_price():
-    """Un prix infini court-circuite avant tout calcul de coût."""
+def test_an_infinite_price_short_circuits_before_any_computation():
+    """Le court-circuit doit précéder tout calcul.
+
+    `inf + fini == inf` : asserter le seul résultat ne distinguerait pas un
+    court-circuit présent d'un court-circuit absent. On passe donc une durée
+    non numérique — sans le court-circuit, `duree_min / 60` lèverait
+    TypeError avant d'arriver à la somme.
+    """
     assert calculate_score(
-        float("inf"), 730, 0, "MAD", "LIM", baggage_penalty=70.0
+        float("inf"), None, 0, "MAD", "LIM", baggage_penalty=70.0
     ) == float("inf")
 
 
