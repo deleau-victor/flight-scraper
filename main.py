@@ -9,6 +9,7 @@ from config import (
     GOOGLE_FLIGHTS_CSV, SELF_TRANSFER_CSV, FINAL_RANKING_CSV, DATA_DIR,
     USE_CALENDAR_PHASE, TOP_COMBOS_PHASE2,
 )
+from config import BOOKING_PANEL_LOCALE, BOOKING_PANEL_TOP_N, USE_BOOKING_PANEL
 from models import save_flights_to_csv, load_flights_from_csv
 from scrapers.fast_flights_scraper import run_google_flights_scraper
 from scrapers.self_transfer_builder import run_self_transfer_builder
@@ -33,6 +34,42 @@ def resolve_hubs() -> list[str]:
         return []
     from scrapers.hub_discovery import discover_hubs
     return discover_hubs(list(ARRIVAL_AIRPORTS))
+
+
+def enrich_with_booking_panels(final: list) -> list:
+    """Reclasse les finalistes sur le prix réservable.
+
+    Rend `final` inchangé si la passe est désactivée ou n'a rien enrichi :
+    mieux vaut un classement sur les prix affichés qu'un tableau vide.
+    """
+    if not USE_BOOKING_PANEL:
+        return final
+
+    import asyncio
+
+    import config
+    from scrapers.booking_enrichment import enrich_offers_async
+
+    enriched, warnings = asyncio.run(enrich_offers_async(
+        final,
+        top_n=BOOKING_PANEL_TOP_N,
+        locale=BOOKING_PANEL_LOCALE,
+        requirement=config.BAGGAGE_REQUIREMENT,
+    ))
+    for warning in warnings:
+        # Un `*:exception:` peut venir d'un hoquet réseau OU d'un vrai bug de
+        # code, que les deux couches de garde de l'enrichissement attrapent
+        # désormais au lieu de le laisser planter. Le marquer différemment
+        # évite qu'il se perde parmi les avertissements de routine.
+        marker = "❌" if ":exception:" in warning else "⚠️ "
+        print(f"{marker} {warning}")
+    if not enriched:
+        print("⚠️  Aucun panneau de réservation lisible → classement sur les "
+              "prix affichés par Google (remise OTA non appliquée).")
+        return final
+    print(f"💳 {len(enriched)}/{min(len(final), BOOKING_PANEL_TOP_N)} offres "
+          f"enrichies du prix réservable")
+    return enriched
 
 
 def _run_phase1_then_phase2() -> list:
@@ -84,6 +121,7 @@ def main():
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
@@ -101,6 +139,7 @@ def main_legacy():
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 
@@ -159,6 +198,7 @@ def main_google_only():
         print("ℹ️  Pas de self-transfer.csv, ranking basé uniquement sur Google Flights")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
     print_final_report(final)
@@ -181,6 +221,7 @@ def main_self_transfer_only():
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 
@@ -201,6 +242,7 @@ def main_from_csv():
         print(f"🔪 {dropped} offres filtrées hors config (date range / durée / weekday / prix)")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 

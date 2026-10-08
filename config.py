@@ -95,6 +95,12 @@ BAGGAGE_REQUIREMENT = "checked"      # "cabin" | "checked"
 BAGGAGE_CABIN_COST_ONE_WAY = 20
 BAGGAGE_CHECKED_COST_ONE_WAY = 35
 
+# ─── Panneau de réservation (Phase 4) ───
+USE_BOOKING_PANEL = True
+BOOKING_PANEL_TOP_N = 25          # aligné sur TOP_COMBOS_PHASE2
+BOOKING_PANEL_LOCALE = "en-US"    # figée : les parseurs ne gèrent que l'en-US,
+                                  # et le patch force déjà cette locale pour
+                                  # éviter les variations régionales de format
 # Au-delà de ce seuil, on doute de l'identité de l'itinéraire rendu plutôt
 # que de croire à l'aubaine : les remises mesurées plafonnent à 15,5 %.
 BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT = 0.40

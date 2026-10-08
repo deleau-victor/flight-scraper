@@ -140,6 +140,9 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
     table.add_column("Score", justify="right")
     table.add_column("Total", justify="right")
     table.add_column("Billet", justify="right", style="dim")
+    table.add_column("Réserv.", justify="right", style="bold green")
+    table.add_column("Vendeur", justify="left", style="cyan")
+    table.add_column("Bag.", justify="center")
     table.add_column("Trans", justify="right", style="dim")
     table.add_column("Aller", justify="left")
     table.add_column("Retour", justify="left")
@@ -170,11 +173,25 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
 
         row_style = "bold" if f.is_best else None
 
+        # Une franchise inconnue s'affiche « ? » et non « 0 » (ni « — », qui
+        # se lirait comme une exclusion) : l'inconnu ne doit pas se lire comme
+        # une exclusion. « soute=-1 » est la marque littérale de
+        # BAGGAGE_UNKNOWN dans `baggage_detail` (cf. apply_panels).
+        if not f.baggage_detail or "soute=-1" in f.baggage_detail:
+            bag = "?"
+        elif "soute=1" in f.baggage_detail:
+            bag = "🧳"
+        else:
+            bag = "—"
+
         table.add_row(
             idx,
             color_score(f.score, score_min, score_max),
             color_price(f.prix_total, total_min, total_max),
             f.prix_str,
+            f"{f.prix_reservable:.0f}" if f.prix_reservable else "—",
+            f.vendeur or "—",
+            bag,
             f"+{f.transport_cost}€",
             aller,
             retour,

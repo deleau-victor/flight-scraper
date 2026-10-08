@@ -221,7 +221,18 @@ def flight_to_offer(
     nb_escales = int(getattr(f, 'stops', 0)) if str(getattr(f, 'stops', 0)).isdigit() else 0
     transport_cost = get_transport_cost(dep)
     arrival_cost = get_arrival_transport_cost(arrival)
-    
+
+    # `getattr` : un objet servi par un cache antérieur à Phase 4 n'a pas
+    # l'attribut. Le champ vide signifie « non enrichissable », ce qui est la
+    # bonne réponse dans ce cas.
+    from scrapers.booking_enrichment import outbound_segments_field
+    from scrapers.booking_panel import TfsLeg
+
+    segments_field = outbound_segments_field(TfsLeg(
+        date=date_aller.isoformat(), from_iata=dep, to_iata=arrival,
+        segments=tuple(getattr(f, "segments", ()) or ()),
+    ))
+
     return FlightOffer(
         source="google_flights",
         depart_date=date_aller.isoformat(),
@@ -247,6 +258,7 @@ def flight_to_offer(
         is_best=getattr(f, 'is_best', False),
         self_transfer=False,
         tendance=current_price or "",
+        segments=segments_field,
         score=calculate_score(prix, duree_min, nb_escales, dep, arrival, self_transfer=False),
     )
 
