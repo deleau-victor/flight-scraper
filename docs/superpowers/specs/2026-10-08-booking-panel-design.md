@@ -448,7 +448,7 @@ minimaux annotés, selon la convention de `google_flights_layovers.html` :
 | `booking_return_options.html` | liste de retours à aller épinglé, segment `LIM-MAD-PU-302-20270521` |
 
 Une quatrième reste **à capturer** : une page de réservation **sans** soute
-incluse (voir §9). Elle conditionne le parsing de `bagage_soute == 0`.
+incluse (voir §10). Elle conditionne le parsing de `checked == 0`.
 
 Tests d'encodage : `build_tfs` doit reproduire une URL réelle octet pour octet.
 C'est le test le plus précieux du lot, parce qu'une erreur d'un seul octet dans
