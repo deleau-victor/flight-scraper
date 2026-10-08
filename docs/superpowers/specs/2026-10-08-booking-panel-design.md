@@ -218,6 +218,26 @@ le meilleur retour compatible. Pour une compagnie sans accord interligne
 exploitant une rotation unique — Plus Ultra MAD↔LIM, vols 301 et 302 — il n'y a
 de toute façon qu'un retour par jour.
 
+### 4.2.1 Le cas one-way : un seul fetch
+
+Un tronçon one-way n'a qu'une direction, donc son segment est **déjà complet**
+dans la page de résultats : l'étape d'épinglage n'a pas lieu d'être.
+
+| Type d'offre | Billets à lire | Fetchs |
+|---|---|---|
+| Aller-retour classique | 1 | 2 (épinglage + panneau) |
+| Self-transfer | 4 one-way (`leg1`…`leg4`) | 4 (un panneau par tronçon) |
+
+`build_tfs(legs, *, trip)` couvre les deux formes : `trip="round-trip"` sérialise
+`Trip = 1` et deux `FlightData`, `trip="one-way"` sérialise `Trip = 2` et un
+seul.
+
+Conséquence favorable, et non anticipée au départ : en self-transfer **chaque
+tronçon décroche sa propre remise OTA**. Là où un aller-retour classique
+bénéficie d'une remise, un self-transfer en cumule jusqu'à quatre. L'écart
+mesuré de 14-15 % joue donc sur l'intégralité du prix composé, pas sur une
+fraction.
+
 ### 4.3 Un quatrième patch de `fast-flights`
 
 `fast_flights_patch.py` porte déjà trois patches indépendants (délais +
@@ -229,8 +249,9 @@ diagnostic d'un autre.
 
 ### 4.4 Point d'intégration : enrichissement après classement
 
-Le panneau coûte deux fetchs par itinéraire. L'appliquer à toutes les
-combinaisons est hors de question. On enrichit les finalistes.
+Le panneau coûte 2 fetchs pour un aller-retour, 4 pour un self-transfer
+(§4.2.1). L'appliquer à toutes les combinaisons est hors de question. On
+enrichit les finalistes.
 
 | Étape | Base de prix | Rôle |
 |---|---|---|
@@ -261,39 +282,139 @@ de l'utilisateur, pas un effet de bord silencieux.
 `D_max` est mesuré, pas supposé. Les trois mesures connues donnent 14,4 % à
 15,5 %, mais la formule n'y est pas câblée.
 
-## 5. Modèle de données
+## 5. Ce que l'utilisateur emmène
+
+Un bagage n'a de valeur que si le voyageur en a besoin. Pénaliser un vol sans
+soute quand l'utilisateur part en cabine seule est aussi faux que de ne pas la
+compter quand il en a besoin : dans les deux cas on compare des choses
+différentes.
+
+```python
+BAGGAGE_REQUIREMENT = "checked"   # "cabin" | "checked"
+```
+
+| Valeur | Ce que l'utilisateur emporte | Effet |
+|---|---|---|
+| `"cabin"` | un bagage cabine | une soute incluse est un **excédent ignoré** ; son absence ne coûte rien |
+| `"checked"` | un bagage cabine **et** une soute | l'absence de l'un ou de l'autre coûte |
+
+`"checked"` implique le cabine : personne ne voyage avec une soute et rien en
+cabine. C'est une hypothèse, elle est ici explicite.
+
+### 5.1 L'unité de compte est le trajet simple
+
+Les compagnies facturent le bagage **par direction**, et une offre peut
+regrouper plusieurs billets :
+
+| Type d'offre | Billets | Directions couvertes |
+|---|---|---|
+| Aller-retour classique | 1 | 2 — le bloc bagage dit « valables pour tout le voyage » |
+| Self-transfer | 4 one-way (`leg1`…`leg4`) | 1 chacun |
+
+Les coûts sont donc exprimés par trajet simple :
+
+```python
+BAGGAGE_CABIN_COST_ONE_WAY = 20     # € si le cabine n'est pas inclus
+BAGGAGE_CHECKED_COST_ONE_WAY = 35   # € si la soute n'est pas incluse
+```
+
+La pénalité est la somme, sur toutes les directions de l'offre, du coût de ce
+qui manque parmi ce que l'utilisateur emporte. Un aller-retour classique sans
+soute, avec `BAGGAGE_REQUIREMENT = "checked"`, coûte donc `2 × 35 = 70 €` ; un
+self-transfer dont trois tronçons sur quatre n'incluent pas la soute coûte
+`3 × 35 = 105 €`.
+
+C'est le point que le modèle initial manquait : en self-transfer, la soute se
+paie sur **chaque billet**.
+
+### 5.2 Fonction de pénalité
+
+Pure, dans `utils.py`, testable sans réseau :
+
+```python
+def baggage_penalty(
+    allowances: Sequence[tuple[BaggageAllowance, int]],
+    requirement: str,
+) -> float:
+    """Coût du bagage manquant, sommé sur les directions.
+
+    `allowances` associe à chaque billet le nombre de directions qu'il couvre
+    (2 pour un aller-retour, 1 pour un one-way). Une franchise inconnue (-1)
+    ne coûte rien : une donnée manquante ne doit pas se déguiser en donnée
+    défavorable.
+    """
+```
+
+## 6. Modèle de données
 
 Ajouts à `FlightOffer` (`models.py`). Tous sérialisables en CSV, et pensés pour
 l'interface web à venir, qui affichera le choix de l'OTA à l'utilisateur.
 
 | Champ | Type | Contenu |
 |---|---|---|
-| `prix_reservable` | `float` | minimum sur les vendeurs ; égal à `prix_billet` si le panneau est inaccessible |
-| `vendeur` | `str` | qui propose ce minimum ; `""` si inconnu |
-| `booking_options` | `str` | `"lastminute.com:647\|Logitravel:681\|Gotogate:701"` — la liste complète pour l'interface |
-| `bagage_cabine` | `int` | nombre de bagages cabine inclus ; `-1` = inconnu |
-| `bagage_soute` | `int` | nombre de bagages en soute inclus ; `-1` = inconnu |
+| `prix_reservable` | `float` | somme, sur les billets, du minimum réservable ; égale `prix_billet` si aucun panneau n'a pu être lu |
+| `vendeur` | `str` | vendeur retenu ; plusieurs billets → joints par `" + "`, comme `compagnies` |
+| `booking_options` | `str` | la liste complète pour l'interface (format en §6.1) |
+| `baggage_penalty` | `float` | coût du bagage manquant, **déjà sommé** sur les directions |
+| `baggage_detail` | `str` | une entrée par billet : `"MAD→LIM:cabine=1,soute=1"`, billets joints par `" \| "` |
 
 `prix_billet` **conserve** le prix affiché par Google. L'écart entre les deux
-reste ainsi auditable à tout moment, et c'est lui qui alimente `D_max`.
+reste ainsi auditable à tout moment, et c'est lui qui alimente `D_max` (§4.5).
+
+`baggage_penalty` est stockée comme coût déjà calculé, exactement comme
+`transport_cost` et `arrival_transport_cost` le sont aujourd'hui. Le score ne
+reparse donc aucune chaîne.
 
 `load_flights_from_csv` lit ces champs avec un repli (`row.get(...)`), comme
 `arrival_transport_cost` aujourd'hui : les CSV antérieurs restent lisibles.
 
-## 6. Classement
+### 6.1 Sérialisation de `booking_options`
 
-`utils.calculate_score` reçoit le prix réservable à la place du prix affiché,
-et un terme de bagage :
+Deux niveaux de séparateur, et une paire de fonctions pures qui font l'aller et
+le retour, avec un test de round-trip :
 
-```python
-baggage_penalty = BAGGAGE_CHECKED_COST if bagage_soute == 0 else 0
+```
+vendeur:prix               séparés par ";"   à l'intérieur d'un billet
+billets                    séparés par " | "
 ```
 
-`bagage_soute == -1` (inconnu) ne pénalise **rien** : une donnée manquante ne
-doit pas se déguiser en donnée défavorable. L'inconnu est signalé à
-l'affichage, pas absorbé dans le score.
+Exemple pour un self-transfer à deux billets lus :
+`"lastminute.com:647;Logitravel:681 | Kiwi.com:120;Mytrip:131"`
 
-## 7. Gestion des échecs
+```python
+def format_booking_options(tickets: Sequence[Sequence[BookingOption]]) -> str
+def parse_booking_options_field(raw: str) -> tuple[tuple[BookingOption, ...], ...]
+```
+
+Le round-trip est testé parce qu'un séparateur mal choisi ne casse rien
+visiblement : il corrompt silencieusement la liste que l'interface affichera.
+
+## 7. Classement
+
+`utils.calculate_score` change sur deux points, et sur deux seulement :
+
+```python
+def calculate_score(
+    prix: float, duree_min: int, escales: int,
+    dep_airport: str, arrival_airport: str = None,
+    self_transfer: bool = False,
+    baggage_penalty: float = 0.0,      # nouveau, par défaut neutre
+) -> float:
+```
+
+1. `prix` reçoit `prix_reservable` au lieu de `prix_billet`.
+2. `baggage_penalty` s'ajoute aux termes existants, au même titre que
+   `transport_cost` ou `self_transfer_pen`.
+
+La valeur par défaut `0.0` est ce qui rend le changement non destructeur : les
+trois sites d'appel existants (`fast_flights_scraper.py:250`, `:320`,
+`self_transfer_builder.py:299`) restent valides sans modification, et la
+pénalité n'apparaît que là où un panneau a effectivement été lu.
+
+Une franchise inconnue (`-1`) ne pénalise **rien** — elle est signalée à
+l'affichage, pas absorbée dans le score.
+
+## 8. Gestion des échecs
 
 Principe directeur du projet : aucune dégradation silencieuse, et des causes
 distinctes doivent rester distinguables.
@@ -302,15 +423,16 @@ distinctes doivent rester distinguables.
 |---|---|
 | Fetch de l'étape 1 ou 2 en échec | `prix_reservable = prix_billet`, `vendeur = ""`, avertissement nommant l'itinéraire et l'étape |
 | Panneau rendu mais vide de vendeurs | avertissement distinct de l'échec réseau |
-| Bloc `div.DGndNd` absent | `bagage_cabine = bagage_soute = -1`, avertissement |
+| Bloc `div.DGndNd` absent | `carry_on = checked = -1`, avertissement ; aucune pénalité |
 | Texte de bagage non reconnu | `-1` et avertissement **citant le texte brut**, pour pouvoir en faire une fixture |
 | Prix du panneau très éloigné du prix de l'offre | avertissement : Google a peut-être rendu un autre itinéraire |
 | Itinéraire avec escale (hors périmètre v1) | non enrichi, compté et annoncé dans le récapitulatif |
+| Self-transfer dont un tronçon sur quatre échoue | l'offre reste enrichie partiellement ; les billets non lus gardent leur prix affiché et ne contribuent aucune pénalité, et le récapitulatif dit **combien** de billets ont été lus |
 
 Les avertissements s'agrègent en un récapitulatif de fin de passe, comme le
 fait déjà `fast_flights_scraper` avec son `tracker`.
 
-## 8. Tests
+## 9. Tests
 
 Le projet possède déjà `tests/fixtures/` avec des fixtures HTML réelles
 (`google_flights_layovers.html`, `wikipedia_lim_destinations.html`). Phase 4
@@ -335,7 +457,7 @@ le champ 16 produit une page vide sans message d'erreur.
 Conventions du projet : prose française, identifiants et noms de tests en
 anglais.
 
-## 9. Périmètre et limites assumées
+## 10. Périmètre et limites assumées
 
 **Vols directs uniquement en v1.** Les attributs DOM n'exposent que le premier
 segment de chaque tronçon. Les itinéraires avec escale ne sont donc pas
@@ -368,15 +490,24 @@ sous-options. Un clic par vendeur, multiplié par le nombre de vendeurs et de
 finalistes, est prohibitif. S'il existe derrière ce dépliant un tarif sans
 bagage moins cher, nous le laissons sur la table — sciemment.
 
-## 10. Configuration
+## 11. Configuration
 
 ```python
 USE_BOOKING_PANEL = True
-BOOKING_PANEL_TOP_N = 25        # aligné sur TOP_COMBOS_PHASE2
-BOOKING_PANEL_LOCALE = "en-US"  # figée : le patch force déjà en-US pour
-                                # éviter les variations régionales de format
-BAGGAGE_CHECKED_COST = 70       # coût d'une soute A/R long-courrier, en euros
+BOOKING_PANEL_TOP_N = 25          # aligné sur TOP_COMBOS_PHASE2
+BOOKING_PANEL_LOCALE = "en-US"    # figée : le patch force déjà en-US pour
+                                  # éviter les variations régionales de format
+
+# Ce que l'utilisateur emporte (§5)
+BAGGAGE_REQUIREMENT = "checked"   # "cabin" | "checked"
+BAGGAGE_CABIN_COST_ONE_WAY = 20   # € par trajet simple si le cabine manque
+BAGGAGE_CHECKED_COST_ONE_WAY = 35 # € par trajet simple si la soute manque
 ```
+
+`BAGGAGE_REQUIREMENT` est le bouton qui garantit la comparaison à équivalence.
+Le mettre à `"cabin"` ne désactive pas le bagage : il cesse de compter la soute,
+dans les deux sens — ni crédit quand elle est incluse, ni pénalité quand elle
+manque.
 
 La concurrence réutilise `PARALLEL_WORKERS = 4` et le délai aléatoire
 `THROTTLE_MIN`/`THROTTLE_MAX`, dont le commentaire existant — « plus = risque
