@@ -3,8 +3,8 @@
 from datetime import date
 
 # ============ DATES & DURÉES ============
-START_DATE = date(2026, 8, 17)
-END_DATE = date(2026, 9, 20)
+START_DATE = date(2027, 4, 28)
+END_DATE = date(2027, 5, 21)
 TRIP_DURATIONS = [21, 22, 23, 24, 25, 26, 27]
 
 # 0=lundi
