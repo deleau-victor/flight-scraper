@@ -214,9 +214,20 @@ async def enrich_offer_async(
         legs = ticket.legs
         # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
         if ticket.trip == "round-trip" and not legs[-1].segments:
-            segments = await resolve_return_segments_async(
-                legs, locale=locale, fetch=fetch
-            )
+            try:
+                segments = await resolve_return_segments_async(
+                    legs, locale=locale, fetch=fetch
+                )
+            except Exception as e:
+                # Même traitement que `fetch_panel_async`, qui attrape déjà ses
+                # exceptions en `panel:exception:<Type>`. Sans cette garde, un
+                # échec réseau transitoire sur l'épinglage remontait jusqu'à
+                # `asyncio.gather` et emportait TOUT le lot de finalistes.
+                warnings.append(
+                    f"pin:exception:{type(e).__name__} {offer.from_airport}→"
+                    f"{offer.to_airport} {offer.depart_date}"
+                )
+                continue
             if segments is None:
                 warnings.append(
                     f"return-segments:empty {offer.from_airport}→"
@@ -334,12 +345,27 @@ async def enrich_offers_async(
                 offer, locale=locale, requirement=requirement, fetch=fetch
             )
 
-    results = await asyncio.gather(*(one(offer) for offer in finalists))
+    # `asyncio.gather` préserve l'ordre des coroutines passées en entrée :
+    # c'est ce qui rend ce `zip` valide, `results[i]` correspond bien à
+    # `finalists[i]`.
+    results = await asyncio.gather(
+        *(one(offer) for offer in finalists), return_exceptions=True
+    )
     enriched = []
-    for offer, offer_warnings in results:
+    for offer, result in zip(finalists, results):
+        if isinstance(result, BaseException):
+            # Un finaliste qui lève ne doit pas emporter les autres. Cause
+            # distincte de pin:/panel: — ici c'est l'enrichissement lui-même
+            # qui a échoué, pas une étape réseau nommée.
+            warnings.append(
+                f"offer:exception:{type(result).__name__} "
+                f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
+            )
+            continue
+        enriched_offer, offer_warnings = result
         warnings.extend(offer_warnings)
-        if offer.vendeur:
-            enriched.append(offer)
+        if enriched_offer.vendeur:
+            enriched.append(enriched_offer)
 
     discount = max_observed_discount(enriched)
     excluded = cut_may_have_excluded(enriched, rest, discount)

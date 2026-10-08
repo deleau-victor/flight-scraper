@@ -139,6 +139,28 @@ async def test_a_failed_pinning_step_is_named_distinctly():
     assert any("return-segments" in w for w in warnings)
 
 
+async def test_a_raising_pinning_fetch_degrades_only_that_offer():
+    """Une exception à l'épinglage ne doit pas emporter le lot.
+
+    Cause distincte de `return-segments:empty` : là la page répondait mais
+    sans retour exploitable ; ici le fetch a levé.
+    """
+    calls = {"n": 0}
+
+    async def fetch(url, ready):
+        calls["n"] += 1
+        if "/search?" in url:
+            raise TimeoutError("épinglage injoignable")
+        return PANEL_HTML
+
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+    )
+    assert any("pin:exception:TimeoutError" in w for w in warnings)
+    assert not any("return-segments:empty" in w for w in warnings)
+
+
 async def test_enrich_offers_only_touches_the_finalists():
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     offers = [
@@ -166,37 +188,59 @@ async def test_enrich_offers_returns_only_enriched_offers():
     assert all(o.vendeur for o in enriched)
 
 
-async def test_enrich_offers_warns_when_the_cut_may_have_excluded_a_winner():
-    """DÉVIATION DU BRIEF, documentée : avec un seul finaliste, `discount` est
-    DÉFINI par construction comme (son prix affiché - son réservable) / son
-    prix affiché, donc son prix affiché remisé égale EXACTEMENT son propre
-    score enrichi (571 €, plancher du panneau fixture). Tout candidat exclu a
-    par construction un score affiché supérieur à ce finaliste, et aucun
-    choix de prix/score ne peut alors faire chuter son équivalent remisé
-    sous ce plancher — l'avertissement est mathématiquement inatteignable
-    avec seulement deux offres et un seul finaliste.
+async def test_one_failing_finalist_does_not_discard_the_others():
+    """Le cœur du correctif : un finaliste qui lève laisse les autres enrichis.
 
-    Ici, deux finalistes (top_n=2) partagent la MÊME pénalité d'escale
-    (+100 €), ce qui relève leur score enrichi commun à 671 € — le plancher
-    du panneau (571 €) n'est alors plus celui du classement. Le second
-    finaliste affiche 900 € pour la même remise plancher (→ 36,6 %), ce qui
-    fournit une remise mesurée nettement supérieure à celle du premier
-    (15,5 %). Le candidat exclu (LEVEL, 910 € de score affiché, 900 €
-    affichés) tombe alors sous 671 € une fois cette remise appliquée à son
-    propre prix affiché : 900 × (1 − 0,366) ≈ 571 € < 671 €.
+    Sans `return_exceptions=True`, `asyncio.gather` propageait et les 24 autres
+    finalistes perdaient leur enrichissement déjà réussi.
+    """
+    async def fetch(url, ready):
+        if "BROKEN" in url:
+            raise RuntimeError("boom")
+        return RETURN_HTML if "/search?" in url else PANEL_HTML
+
+    good = offer(segments=outbound_segments_field(OUT_LEG), score=600.0,
+                 prix_billet=600.0)
+    # Un `segments` malformé fait lever `parse_segment_refs_field` dans
+    # `tickets_for_offer`, donc AVANT tout fetch : c'est le chemin que la
+    # couche 2 protège, et que la couche 1 ne voit pas.
+    broken = offer(segments="PAS-UN-SEGMENT", score=610.0, prix_billet=610.0)
+
+    enriched, warnings = await enrich_offers_async(
+        [good, broken], top_n=2, locale="en-US", requirement="checked",
+        fetch=fetch,
+    )
+    assert len(enriched) == 1
+    assert enriched[0].prix_reservable == 571.0
+    assert any("offer:exception:" in w for w in warnings)
+
+
+async def test_enrich_offers_warns_when_the_cut_may_have_excluded_a_winner():
+    """Le garde-fou de la coupe, à la remise plafond réellement mesurée
+    (15,5 %) — pas une remise contrivée pour les besoins du test.
+
+    Le finaliste porte 2 escales (+100 € de pénalité de score) : son prix
+    affiché (676 €) l'inclut, mais son prix RÉSERVABLE (571 €) non — la
+    remise observée (15,5 %) porte sur le prix, la pénalité de score ne
+    bouge pas avec l'enrichissement. Le score enrichi du finaliste est donc
+    571 + 100 = 671.
+
+    Le candidat exclu (LEVEL) est un NONSTOP, affiché plus cher en score brut
+    (785 €) que le finaliste (776 €) — d'où son exclusion au top-1 — mais
+    sans la pénalité d'escale. Remisé au même taux mesuré sur le finaliste :
+    785 − 785 × 0,1553 ≈ 663 €, sous les 671 € du finaliste enrichi. C'est une
+    vraie inversion de classement — un nonstop qui aurait pu battre un vol à
+    escale une fois la remise connue — pas un artefact arithmétique.
     """
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     offers = [
-        offer(segments=outbound_segments_field(OUT_LEG), score=676.0,
-              prix_billet=676.0, nb_escales=2, escale="1 stop",
-              compagnies="Plus Ultra"),
-        offer(segments=outbound_segments_field(OUT_LEG), score=900.0,
-              prix_billet=900.0, nb_escales=2, escale="1 stop",
-              compagnies="Iberia Express"),
-        offer(segments="", score=910.0, prix_billet=900.0, compagnies="LEVEL"),
+        offer(segments=outbound_segments_field(OUT_LEG), score=776.0,
+              prix_billet=676.0, nb_escales=2, escale="1 stop"),
+        offer(segments="", score=785.0, prix_billet=785.0, nb_escales=0,
+              escale="Nonstop", compagnies="LEVEL"),
     ]
     _, warnings = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+        offers, top_n=1, locale="en-US", requirement="checked", fetch=fetch
     )
     assert any("LEVEL" in w for w in warnings)
 
