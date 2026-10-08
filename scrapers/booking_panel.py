@@ -227,6 +227,11 @@ _CHECKED_RE = re.compile(r"(\d+)(?:st|nd|rd|th) checked bag free", re.IGNORECASE
 # jamais) : « 0 » se paie, « -1 » s'ignore, et les confondre reviendrait soit
 # à inventer un coût, soit à taire une donnée.
 _NO_CHECKED_RE = re.compile(r"checked bag available for a fee", re.IGNORECASE)
+# Motif d'EXCLUSION du cabine, capturé sur la même page que celui de la soute
+# (cf. booking_panel_no_checked_bag.html) : « 1 carry-on bag available for a
+# fee ». Distinct du motif d'inclusion `(\d+) free carry-on` — aucun
+# chevauchement lexical, donc aucune ambiguïté entre 0 et -1.
+_NO_CARRY_ON_RE = re.compile(r"carry-on bag available for a fee", re.IGNORECASE)
 
 
 def parse_baggage(html: str) -> BaggageAllowance:
@@ -245,6 +250,15 @@ def parse_baggage(html: str) -> BaggageAllowance:
     raw = _collapse(node.text())
     carry_on = _CARRY_ON_RE.search(raw)
     checked = _CHECKED_RE.search(raw)
+    # L'inclusion prime sur l'exclusion : un bloc qui mentionne un bagage
+    # gratuit ET un bagage payant (p. ex. 1er gratuit, 2e payant) décrit une
+    # franchise réelle, pas une exclusion totale.
+    if carry_on:
+        carry_on_count = int(carry_on.group(1))
+    elif _NO_CARRY_ON_RE.search(raw):
+        carry_on_count = 0
+    else:
+        carry_on_count = BAGGAGE_UNKNOWN
     if checked:
         checked_count = int(checked.group(1))
     elif _NO_CHECKED_RE.search(raw):
@@ -252,7 +266,7 @@ def parse_baggage(html: str) -> BaggageAllowance:
     else:
         checked_count = BAGGAGE_UNKNOWN
     return BaggageAllowance(
-        carry_on=int(carry_on.group(1)) if carry_on else BAGGAGE_UNKNOWN,
+        carry_on=carry_on_count,
         checked=checked_count,
         raw=raw,
     )

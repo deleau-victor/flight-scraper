@@ -502,11 +502,18 @@ contient `strip_xssi_prefix`. C'est une extension, pas une refonte.
 France, tarif de base (2026-12-08) : `« 1st checked bag available for a fee »`
 — capturée dans `booking_panel_no_checked_bag.html`. Elle est reconnue par un
 motif distinct de celui d'inclusion (`_NO_CHECKED_RE`), qui rend `checked == 0`
-plutôt que `-1` : c'est ce qui active la pénalité de soute en pratique. Le même
-bloc porte aussi `« 1 carry-on bag available for a fee »` pour le cabine, hors
-périmètre de cette capture — il reste donc lu comme `-1`, conservateur. Un
-texte encore non reconnu produit toujours `-1` avec un avertissement citant le
-texte brut.
+plutôt que `-1` : c'est ce qui active la pénalité de soute en pratique.
+
+**La formulation d'exclusion du cabine a été capturée sur la même page** :
+`« 1 carry-on bag available for a fee »`. Elle est désormais reconnue elle
+aussi (`_NO_CARRY_ON_RE`), avec la même priorité de l'inclusion sur
+l'exclusion qu'en soute — un bloc qui mentionne un bagage gratuit ET un
+bagage payant (p. ex. 1er gratuit, 2e payant) vaut le compte gratuit, pas
+`0`. Les trois états sont désormais couverts et mesurés sur fixtures
+réelles : inclus → `carry_on=1, checked=1` (`booking_panel_vendors.html`),
+exclu → `carry_on=0, checked=0` (`booking_panel_no_checked_bag.html`),
+formulation non reconnue → `carry_on=-1, checked=-1`. Un texte encore non
+reconnu produit toujours `-1` avec un avertissement citant le texte brut.
 
 **La liste de vendeurs dépend de la session.** Une session anonyme en rend 4,
 une session connectée 13. Le minimum a coïncidé deux fois sur deux (571/571 et

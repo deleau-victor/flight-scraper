@@ -234,6 +234,29 @@ def test_an_excluded_bag_is_not_the_same_as_an_unknown_one():
     assert unknown.checked == -1
 
 
+def test_parse_baggage_recognises_an_excluded_carry_on():
+    """Le cabine payant, capturé sur la même page que la soute payante.
+
+    Avant ce motif, « 1 carry-on bag available for a fee » se lisait comme
+    indéterminé, donc n'était jamais pénalisé — alors que le texte le dit
+    explicitement.
+    """
+    html = (FIXTURES / "booking_panel_no_checked_bag.html").read_text(encoding="utf-8")
+    allowance = parse_baggage(html)
+    assert allowance.carry_on == 0
+    assert "1 carry-on bag available for a fee" in allowance.raw
+
+
+def test_an_included_carry_on_wins_over_the_fee_wording():
+    """L'inclusion prime sur l'exclusion, comme pour la soute : un bloc qui
+    mentionne un cabine gratuit ET un cabine payant vaut le compte gratuit."""
+    html = (
+        '<div class="DGndNd">1 free carry-on'
+        "2nd carry-on bag available for a fee</div>"
+    )
+    assert parse_baggage(html).carry_on == 1
+
+
 def test_format_booking_options_separates_tickets_and_vendors():
     tickets = [
         (BookingOption(vendor="Plus Ultra", price=676.0, is_airline=True),
