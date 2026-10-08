@@ -180,7 +180,17 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
         # (« soute=1 » matchait n'importe où dans la chaîne). « ? » reste
         # piloté sur `-1` (BAGGAGE_UNKNOWN, cf. apply_panels) : une franchise
         # non déterminée ne doit jamais se lire comme une exclusion.
-        if not f.baggage_detail or "-1" in f.baggage_detail:
+        # I3 — testé sur « cabine=-1 »/« soute=-1 », PAS sur une sous-chaîne
+        # « -1 » n'importe où dans le champ : `baggage_detail` est préfixé par
+        # la route (§6 d'I1), et la route est aujourd'hui un code IATA à 3
+        # lettres, donc sans risque. Mais si une date rejoignait un jour ce
+        # préfixe, « 2027-10-28 » contient déjà « -1 » (dans « -10 ») et TOUS
+        # les badges basculeraient en silence sur « ? ».
+        if (
+            not f.baggage_detail
+            or "cabine=-1" in f.baggage_detail
+            or "soute=-1" in f.baggage_detail
+        ):
             bag = "?"
         elif f.baggage_penalty == 0:
             bag = "🧳"
@@ -234,6 +244,8 @@ def _render_top_price(flights: list[FlightOffer], n: int = 15) -> Table:
     table.add_column("#", justify="right")
     table.add_column("Total", justify="right")
     table.add_column("Billet", justify="right", style="dim")
+    table.add_column("Réserv.", justify="right", style="bold green")
+    table.add_column("Vendeur", justify="left", style="cyan")
     table.add_column("Aller", justify="left")
     table.add_column("Retour", justify="left")
     table.add_column("N", justify="right", style="dim")
@@ -261,6 +273,12 @@ def _render_top_price(flights: list[FlightOffer], n: int = 15) -> Table:
             str(i),
             color_price(f.prix_total, total_min, total_max),
             f.prix_str,
+            # I1 — sans cette colonne, « Total » (basé réservable depuis C1)
+            # et « Billet » (affiché) sont côte à côte sans rien pour combler
+            # l'écart : même défaut que le panneau self-transfer, cf.
+            # _render_self_transfer_blocks. Même format que _render_top_score.
+            f"{f.prix_reservable:.0f}" if f.prix_reservable else "—",
+            f.vendeur or "—",
             aller,
             retour,
             str(f.nuits),
@@ -365,7 +383,18 @@ def _render_arrival_stats(flights: list[FlightOffer]) -> Table:
     table.add_column("AP↓", style="bold cyan")
     table.add_column("Trans.dest", justify="right", style="dim")
     table.add_column("Billet min", justify="right")
-    table.add_column("TOTAL min", justify="right")
+    # I1 — « TOTAL min » et « Billet min » viennent de MINIMA indépendants
+    # (cf. commentaire plus haut) : même sur une seule ligne, les deux
+    # colonnes ne s'additionnent pas forcément déjà avant cette branche (deux
+    # offres distinctes peuvent porter chacun des deux minimums). Depuis C1,
+    # « TOTAL min » est en plus sur l'assiette réservable alors que « Billet
+    # min » reste affiché — nommer la base évite de laisser croire à une
+    # somme là où il n'y en a jamais eu une. Une colonne « Réserv. min »
+    # supplémentaire n'aurait pas réglé ce problème : elle resterait, elle
+    # aussi, un minimum indépendant, donc pas davantage réconciliable ligne à
+    # ligne — un simple renommage est donc plus honnête qu'une colonne de plus
+    # dans un tableau déjà dense.
+    table.add_column("TOTAL min (réserv.)", justify="right")
     table.add_column("Δ vs min", justify="right")
     table.add_column("Durée min", justify="right")
     table.add_column("Nb vols", justify="right", style="dim")
@@ -391,6 +420,8 @@ def _render_arrival_stats(flights: list[FlightOffer]) -> Table:
 
     return table
 
+
+# ─── _render_departure_stats ───
 
 def _render_departure_stats(flights: list[FlightOffer]) -> Table:
     by_dep: dict[str, list[FlightOffer]] = defaultdict(list)
@@ -423,7 +454,10 @@ def _render_departure_stats(flights: list[FlightOffer]) -> Table:
     table.add_column("AP↑", style="bold cyan")
     table.add_column("Trans.", justify="right", style="dim")
     table.add_column("Billet min", justify="right")
-    table.add_column("TOTAL min", justify="right")
+    # I1 — même raisonnement que _render_arrival_stats ci-dessus : renommer
+    # plutôt qu'ajouter une colonne « Réserv. min » qui resterait, elle aussi,
+    # un minimum indépendant du « Billet min » de la même ligne.
+    table.add_column("TOTAL min (réserv.)", justify="right")
     table.add_column("Δ vs min", justify="right")
     table.add_column("Durée min", justify="right")
     table.add_column("Nb vols", justify="right", style="dim")
@@ -479,7 +513,8 @@ def _render_route_stats(flights: list[FlightOffer]) -> Table:
     )
     table.add_column("Route", style="bold cyan")
     table.add_column("Billet min", justify="right")
-    table.add_column("TOTAL min", justify="right")
+    # I1 — même raisonnement que _render_arrival_stats ci-dessus.
+    table.add_column("TOTAL min (réserv.)", justify="right")
     table.add_column("Δ vs min", justify="right")
     table.add_column("Durée min", justify="right")
     table.add_column("Nb vols", justify="right", style="dim")
@@ -566,9 +601,23 @@ def _render_self_transfer_blocks(flights: list[FlightOffer]) -> list[Panel]:
 
         body.append("💶 ", style="bold")
         body.append(f"{f.prix_billet:.0f}€ billet", style="cyan")
+        # I1 — le titre du panel annonce `prix_total`, calculé depuis
+        # `prix_reservable` (C1) et plus depuis `prix_billet` : sans cette
+        # branche, l'addition affichée ici (billet + transports) ne pouvait
+        # plus retomber sur le total du titre (676+30+20=726≠621 dans le cas
+        # relevé par la revue). Montrer le réservable et son vendeur rend la
+        # chaîne vérifiable à l'œil : billet → réservable (vendeur) + dep +
+        # dest = total. Sans vendeur, on n'a pas de panneau exploitable pour
+        # cette offre (cf. `apply_panels`) : l'addition retombe alors sur le
+        # prix affiché, comme avant cette branche.
+        if f.prix_reservable and f.vendeur:
+            body.append("  →  ", style="dim")
+            body.append(f"{f.prix_reservable:.0f}€ réservable", style="bold green")
+            body.append(f" ({f.vendeur})", style="cyan")
         body.append(
-            f"  +  {f.transport_cost}€ acheminement dep"
-            f"  +  {f.arrival_transport_cost}€ acheminement dest\n",
+            f"  +  {f.transport_cost}€ dep"
+            f"  +  {f.arrival_transport_cost}€ dest"
+            f"  =  {f.prix_total:.0f}€\n",
             style="dim",
         )
 
