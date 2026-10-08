@@ -596,6 +596,38 @@ def test_parse_baggage_recognises_an_excluded_checked_bag():
     assert "1st checked bag available for a fee" in allowance.raw
 
 
+def test_parse_baggage_recognises_the_plain_no_checked_bags_wording():
+    """Deuxième formulation d'exclusion, capturée sur un run réel
+    (CDG→BOG→LIM, Avianca) : « No checked bags », qui ne partage aucun mot
+    avec « 1st checked bag available for a fee ».
+
+    Ce qu'elle coûtait avant ce motif : le tarif rendait `checked = -1`, donc
+    AUCUNE pénalité de soute — en mode « checked », une offre annonçant
+    explicitement l'absence de soute se classait comme si elle en incluait
+    une. Le cabine, lui, était déjà lu (« 1 free carry-on »), ce qui rendait
+    l'anomalie d'autant moins visible : la ligne affichait une franchise
+    partiellement renseignée, pas une inconnue totale.
+    """
+    html = (
+        FIXTURES / "booking_panel_no_checked_bags_plain.html"
+    ).read_text(encoding="utf-8")
+    allowance = parse_baggage(html)
+    assert allowance.checked == 0
+    assert allowance.carry_on == 1
+    assert "No checked bags" in allowance.raw
+
+
+def test_the_plain_wording_is_matched_even_glued_to_the_next_mention():
+    """Le DOM rend les mentions collées : « …carry-onNo checked bagsFare… ».
+    Un motif ancré sur `\b` après « bags » ne matcherait jamais la vraie
+    page — « bagsF » n'a pas de frontière de mot. Ce test fige ce détail,
+    sans quoi une « amélioration » du motif le casserait en silence."""
+    allowance = parse_baggage(
+        '<div class="DGndNd">1 free carry-onNo checked bagsFare non-refundable</div>'
+    )
+    assert allowance.checked == 0
+
+
 def test_an_excluded_bag_is_not_the_same_as_an_unknown_one():
     """0 et -1 doivent rester distincts : l'un se paie, l'autre s'ignore."""
     excluded = parse_baggage(

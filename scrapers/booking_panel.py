@@ -554,6 +554,21 @@ _NO_CHECKED_RE = re.compile(r"checked bag available for a fee", re.IGNORECASE)
 # fee ». Distinct du motif d'inclusion `(\d+) free carry-on` — aucun
 # chevauchement lexical, donc aucune ambiguïté entre 0 et -1.
 _NO_CARRY_ON_RE = re.compile(r"carry-on bag available for a fee", re.IGNORECASE)
+# Deuxième formulation d'EXCLUSION de la soute, capturée en direct sur
+# CDG→BOG→LIM (Avianca, aller du 2027-04-28 — cf.
+# booking_panel_no_checked_bags_plain.html) : « No checked bags ». Elle ne
+# partage aucun mot avec `_NO_CHECKED_RE`, d'où un motif séparé plutôt qu'une
+# alternance : chacun garde sa provenance et son cas de test.
+#
+# PAS de `\b` après « bags » : le DOM rend les mentions collées
+# (« 1 free carry-onNo checked bagsFare non-refundable… »), donc « bagsF » n'a
+# aucune frontière de mot et le motif ne matcherait jamais sur la vraie page.
+#
+# Sans ce motif, ce tarif rendait `checked = -1` (inconnu), donc AUCUNE
+# pénalité de soute — mesuré sur un run réel en mode « checked » : une offre
+# annonçant explicitement l'absence de soute se classait comme si elle en
+# incluait une.
+_NO_CHECKED_PLAIN_RE = re.compile(r"no checked bags?", re.IGNORECASE)
 
 
 def parse_baggage(html: str) -> BaggageAllowance:
@@ -583,7 +598,7 @@ def parse_baggage(html: str) -> BaggageAllowance:
         carry_on_count = BAGGAGE_UNKNOWN
     if checked:
         checked_count = int(checked.group(1))
-    elif _NO_CHECKED_RE.search(raw):
+    elif _NO_CHECKED_RE.search(raw) or _NO_CHECKED_PLAIN_RE.search(raw):
         checked_count = 0
     else:
         checked_count = BAGGAGE_UNKNOWN
