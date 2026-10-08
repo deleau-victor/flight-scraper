@@ -3,8 +3,8 @@ from pathlib import Path
 
 from scrapers.booking_panel import (
     BaggageAllowance, BookingOption, ItineraryRow, PanelResult, SegmentRef,
-    TfsLeg, booking_url, fetch_panel_async, is_pinnable, parse_itinerary_rows,
-    resolve_return_segments_async, search_url,
+    TfsLeg, booking_url, diagnose_timeout, fetch_panel_async, is_pinnable,
+    parse_itinerary_rows, resolve_return_segments_async, search_url,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -273,3 +273,34 @@ async def test_fetch_panel_names_a_row_dropped_for_a_missing_price():
     assert result.panel is not None
     assert len(result.panel.options) == 3
     assert result.stage == "panel:rows-dropped:3/4"
+
+
+# ─── I5b : distinguer trois causes derrière panel:exception:TimeoutError ───
+
+def test_diagnose_timeout_reports_the_page_title():
+    html = "<html><head><title>Avant de continuer vers Google Recherche</title></head></html>"
+    assert "Avant de continuer vers Google Recherche" in diagnose_timeout(html)
+
+
+def test_diagnose_timeout_detects_a_fallback_to_the_results_page():
+    """`li.pIav2d` sur une page censée être /booking signe un `tfs` mal
+    compris retombé sur /search, pas un throttling ni un rendu lent."""
+    html = '<title>Google Flights</title><ul><li class="pIav2d"></li></ul>'
+    assert "résultats=True" in diagnose_timeout(html)
+
+
+def test_diagnose_timeout_is_silent_about_results_when_absent():
+    html = "<title>Google Flights</title><div>panneau vide</div>"
+    assert "résultats=False" in diagnose_timeout(html)
+
+
+def test_diagnose_timeout_detects_the_consent_wall():
+    html = (
+        '<title>Before you continue</title>'
+        '<form action="https://consent.google.com/ml"></form>'
+    )
+    assert "consentement=True" in diagnose_timeout(html)
+
+
+def test_diagnose_timeout_is_silent_about_consent_when_absent():
+    assert "consentement=False" in diagnose_timeout("<title>Google Flights</title>")
