@@ -1,5 +1,9 @@
 """Logique de décision de Phase 0 : écart, classement, cache."""
 
+from datetime import date
+
+import pytest
+
 from scrapers.hub_discovery import compute_gap, normalize_carrier
 from scrapers.wiki_network import DirectRoute
 
@@ -21,6 +25,13 @@ def test_normalize_carrier_does_not_conflate_distinct_carriers():
     perdrait silencieusement un hub. Pas de fuzzy matching."""
     assert normalize_carrier("Air Europa") != normalize_carrier("Air France")
     assert normalize_carrier("LATAM") != normalize_carrier("Level")
+
+
+def test_normalize_carrier_folds_diacritics_instead_of_deleting_them():
+    """Se contenter de retirer les caractères hors a-z0-9 perdrait aussi le
+    'u' de 'Perú' (ne resterait que 'latamper') : l'accent doit être replié
+    sur sa lettre de base, pas supprimé avec elle."""
+    assert normalize_carrier("LATAM Perú") == "latamperu"
 
 
 def test_compute_gap_drops_already_seen_carriers():
@@ -141,6 +152,47 @@ def test_seen_carriers_from_csv_bad_encoding_warns_and_returns_empty_set(
     assert "⚠️" in capsys.readouterr().out
 
 
+def test_seen_carriers_from_csv_os_error_warns_and_returns_empty_set(
+    tmp_path, capsys,
+):
+    """Un fichier illisible pour une raison système (ici : c'est un
+    répertoire, donc `open()` lève `IsADirectoryError`, une `OSError`) n'est
+    pas un fichier absent non plus (I1) : avant le correctif, cette branche
+    rendait `set()` sans un mot, indiscernable du premier run — alors que
+    `discover_hubs_async` lirait ce silence comme « tout le réseau est
+    candidat » et sonderait ~63 passerelles au lieu de ~11."""
+    from scrapers.hub_discovery import seen_carriers_from_csv
+
+    assert seen_carriers_from_csv(str(tmp_path)) == set()
+    out = capsys.readouterr().out
+    assert "⚠️" in out
+    assert "OSError" in out or "IsADirectoryError" in out
+
+
+def test_seen_carriers_from_csv_malformed_warns_and_returns_empty_set(
+    tmp_path, monkeypatch, capsys,
+):
+    """Un CSV malformé (`csv.Error`) est la même situation que ci-dessus :
+    une cause distincte du premier run, qui doit rester visible (I1)."""
+    import csv as csv_module
+
+    from scrapers.hub_discovery import seen_carriers_from_csv
+
+    csv_path = tmp_path / "google_flights.csv"
+    csv_path.write_text("source,compagnies\ngoogle_flights,Air France\n",
+                         encoding="utf-8")
+
+    def _raise_csv_error(*a, **k):
+        raise csv_module.Error("CSV malformé (simulation de test)")
+
+    monkeypatch.setattr(csv_module, "DictReader", _raise_csv_error)
+
+    assert seen_carriers_from_csv(str(csv_path)) == set()
+    out = capsys.readouterr().out
+    assert "⚠️" in out
+    assert "Error" in out
+
+
 from scrapers.hub_discovery import HubCandidate, rank_candidates
 
 
@@ -215,6 +267,44 @@ def test_rank_candidates_groups_carriers_by_gateway():
     assert by_gateway["MAD"].best_leg1_from == "ORY"
 
 
+def test_rank_candidates_bucketed_signal_b_does_not_let_high_count_beat_cheap_price():
+    """I9 : un signal B brut (valeur non bornée) dominerait le tri même pour
+    un petit écart de comptage, exactement l'inverse de ce que cherche la
+    fonction — la spec note que B vaut structurellement 0 pour les hubs que
+    la découverte cible (BCN/Level, MAD/Plus Ultra n'apparaissent jamais en
+    escale puisqu'ils ne sont pas vendables en interline) et grand pour les
+    hubs d'interline de Google.
+
+    Avec le bucket `min(count, 1)`, 1 et 50 escales observées sont la même
+    affirmation (« une connexion existe ») : c'est alors le prix qui décide,
+    et la passerelle bon marché (1 escale observée) doit l'emporter sur la
+    chère (50 escales observées) — pas l'inverse, que rendrait un tri sur la
+    valeur brute de B.
+    """
+    gap = [_route("Cheap Air", "CHP"), _route("Pricey Air", "EXP")]
+    ranking = rank_candidates(
+        gap,
+        layover_counts={"CHP": 1, "EXP": 50},
+        leg1_prices={"CHP": (40.0, "CDG"), "EXP": (140.0, "CDG")},
+        max_leg1_price=150, max_hubs=6,
+    )
+    assert [c.gateway for c in ranking] == ["CHP", "EXP"]
+
+
+def test_rank_candidates_bucket_still_separates_zero_from_nonzero():
+    """Le bucket reste à deux niveaux (0 / ≥1), il ne devient pas un simple
+    alias du prix : une passerelle jamais vue en escale reste départagée
+    après celles qui l'ont été au moins une fois, à prix égal."""
+    gap = [_route("A", "ZER"), _route("B", "ONE")]
+    ranking = rank_candidates(
+        gap,
+        layover_counts={"ZER": 0, "ONE": 1},
+        leg1_prices={"ZER": (40.0, "CDG"), "ONE": (40.0, "CDG")},
+        max_leg1_price=150, max_hubs=6,
+    )
+    assert [c.gateway for c in ranking] == ["ONE", "ZER"]
+
+
 def test_count_observed_layovers_aggregates_cache(tmp_path, monkeypatch):
     import json
     from datetime import datetime
@@ -279,8 +369,6 @@ def test_count_observed_layovers_warns_on_corrupt_file_but_keeps_valid_ones(
     assert "⚠️" in out
     assert "ORY_LIM_2026-11-21_2026-12-14.json" in out
 
-
-from datetime import date
 
 from scrapers.hub_discovery import probe_leg1_prices_async
 
@@ -398,14 +486,43 @@ async def test_probe_leg1_warns_on_exception_but_stays_silent_on_empty_result(
     assert "BCN" not in out
 
 
+async def test_probe_leg1_truncates_long_error_list_like_fetch_legs(capsys):
+    """Même format que `self_transfer_builder.fetch_legs_async` : avec ~315
+    sondes possibles, joindre toutes les erreurs produirait une ligne de
+    plusieurs kilo-octets — tronqué à 10 avec un compte du reste."""
+    def search(date_dep, from_ap, to_ap, max_results):
+        raise RuntimeError("timeout simulé")
+
+    gateways = [f"H{i}" for i in range(12)]
+    result = await probe_leg1_prices_async(
+        gateways, ["CDG"], date(2026, 11, 20), search=search,
+    )
+    assert result == {}
+    out = capsys.readouterr().out
+    assert "12 sonde(s) leg-1 en erreur" in out
+    assert "(+2)" in out
+
+
+# ============ Cache de découverte : _load_discovery / _save_discovery ============
+#
+# Clé complète (I7) : la liste mise en cache dépend des arrivées, des départs
+# (source des sondes), du plafond de prix, du cap et de la date témoin —
+# changer n'importe lequel doit invalider le cache même avant son TTL.
+
+_CACHE_KEY = dict(
+    departure_airports=["CDG"], max_leg1_price=150, max_hubs=6,
+    probe_date=date(2026, 9, 3),
+)
+
+
 def test_discovery_cache_roundtrip(tmp_path, monkeypatch):
     from scrapers import hub_discovery
 
     path = tmp_path / "hub_discovery.json"
     monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
 
-    hub_discovery._save_discovery(["MAD", "BCN"], ["LIM"])
-    assert hub_discovery._load_discovery(["LIM"]) == ["MAD", "BCN"]
+    hub_discovery._save_discovery(["MAD", "BCN"], ["LIM"], **_CACHE_KEY)
+    assert hub_discovery._load_discovery(["LIM"], **_CACHE_KEY) == ["MAD", "BCN"]
 
 
 def test_discovery_cache_expires(tmp_path, monkeypatch):
@@ -418,10 +535,36 @@ def test_discovery_cache_expires(tmp_path, monkeypatch):
     monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
     stale = (datetime.now() - timedelta(days=60)).isoformat()
     path.write_text(json.dumps({
-        "checked_at": stale, "arrivals": ["LIM"], "hubs": ["MAD"],
+        "checked_at": stale, "arrivals": ["LIM"],
+        "departures": ["CDG"], "max_leg1_price": 150, "max_hubs": 6,
+        "probe_date": "2026-09-03", "hubs": ["MAD"],
     }), encoding="utf-8")
 
-    assert hub_discovery._load_discovery(["LIM"]) is None
+    assert hub_discovery._load_discovery(["LIM"], **_CACHE_KEY) is None
+
+
+def test_discovery_cache_expires_but_ignore_ttl_reads_it_anyway(tmp_path, monkeypatch):
+    """I6 : le même cache périmé que ci-dessus doit se lire avec
+    `ignore_ttl=True` — c'est le repli utilisé quand Wikipédia est
+    indisponible, pas un bug du TTL."""
+    import json
+    from datetime import datetime, timedelta
+
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    stale = (datetime.now() - timedelta(days=60)).isoformat()
+    path.write_text(json.dumps({
+        "checked_at": stale, "arrivals": ["LIM"],
+        "departures": ["CDG"], "max_leg1_price": 150, "max_hubs": 6,
+        "probe_date": "2026-09-03", "hubs": ["MAD"],
+    }), encoding="utf-8")
+
+    assert hub_discovery._load_discovery(["LIM"], **_CACHE_KEY) is None
+    assert hub_discovery._load_discovery(
+        ["LIM"], ignore_ttl=True, **_CACHE_KEY
+    ) == ["MAD"]
 
 
 def test_discovery_cache_invalid_when_arrivals_change(tmp_path, monkeypatch):
@@ -430,9 +573,54 @@ def test_discovery_cache_invalid_when_arrivals_change(tmp_path, monkeypatch):
 
     path = tmp_path / "hub_discovery.json"
     monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
-    hub_discovery._save_discovery(["MAD"], ["LIM"])
+    hub_discovery._save_discovery(["MAD"], ["LIM"], **_CACHE_KEY)
 
-    assert hub_discovery._load_discovery(["LIM", "CUZ"]) is None
+    assert hub_discovery._load_discovery(["LIM", "CUZ"], **_CACHE_KEY) is None
+
+
+@pytest.mark.parametrize("field, changed_value", [
+    ("departure_airports", ["CDG", "ORY"]),
+    ("max_leg1_price", 200),
+    ("max_hubs", 10),
+    ("probe_date", date(2026, 9, 10)),
+])
+def test_discovery_cache_invalid_when_a_key_field_changes(
+    tmp_path, monkeypatch, field, changed_value,
+):
+    """I7 : le cache n'est pas keyé que sur les arrivées. `departures`
+    (source des sondes), `max_leg1_price` (filtre dur), `max_hubs` (cap) et
+    `probe_date` (date sondée) en sont tout autant des entrées — c'est
+    exactement ce que l'utilisateur édite (cf. commit "update dates,
+    airports and transport costs"). Changer n'importe lequel doit invalider
+    le cache, même avant son TTL."""
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    hub_discovery._save_discovery(["MAD"], ["LIM"], **_CACHE_KEY)
+
+    altered = {**_CACHE_KEY, field: changed_value}
+    assert hub_discovery._load_discovery(["LIM"], **altered) is None
+
+
+def test_discovery_cache_legacy_schema_without_new_keys_is_a_miss(tmp_path, monkeypatch):
+    """I7 : un cache écrit avant l'ajout de departures/max_leg1_price/
+    max_hubs/probe_date ne doit pas lever — juste se lire comme un miss,
+    même schéma-garde que `prefilter._is_entry_usable`."""
+    import json
+    from datetime import datetime
+
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    path.write_text(json.dumps({
+        "checked_at": datetime.now().isoformat(),
+        "arrivals": ["LIM"],
+        "hubs": ["MAD"],
+    }), encoding="utf-8")
+
+    assert hub_discovery._load_discovery(["LIM"], **_CACHE_KEY) is None
 
 
 def test_discovery_cache_corrupt_treated_as_miss(tmp_path, monkeypatch):
@@ -442,4 +630,129 @@ def test_discovery_cache_corrupt_treated_as_miss(tmp_path, monkeypatch):
     monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
     path.write_text("{ ceci n'est pas du json", encoding="utf-8")
 
-    assert hub_discovery._load_discovery(["LIM"]) is None
+    assert hub_discovery._load_discovery(["LIM"], **_CACHE_KEY) is None
+
+
+# ============ Orchestrateur : discover_hubs_async (I5, I6, I8) ============
+#
+# `discover_hubs_async` fait ses imports de config DANS son corps (comme
+# `main.resolve_hubs`), donc patcher `config.X` directement est suffisant et
+# pris en compte à l'appel — pas besoin de patcher le namespace du module.
+
+def _patch_discovery_config(monkeypatch, tmp_path):
+    import config
+    from scrapers import hub_discovery
+
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE",
+                         str(tmp_path / "hub_discovery.json"))
+    monkeypatch.setattr(config, "START_DATE", date(2026, 8, 17))
+    monkeypatch.setattr(config, "END_DATE", date(2026, 9, 20))
+    monkeypatch.setattr(config, "DEPARTURE_AIRPORTS", ["CDG"])
+    monkeypatch.setattr(config, "HUB_MAX_LEG1_PRICE", 150)
+    monkeypatch.setattr(config, "MAX_DISCOVERED_HUBS", 6)
+    monkeypatch.setattr(config, "GOOGLE_FLIGHTS_CSV", str(tmp_path / "absent.csv"))
+
+
+async def test_discover_hubs_async_prunes_probes_midwindow_and_saves_cache(
+    tmp_path, monkeypatch,
+):
+    """Test de bout en bout de l'orchestrateur, sans aucun réseau réel :
+    `fetch_network` et `probe` sont injectés (I5). Vérifie en une passe les
+    trois mutations citées par la review qui passaient 118/118 :
+    - le résultat de `prune_domestic_gateways` est bien utilisé (CUZ, même
+      pays que LIM, doit disparaître) ;
+    - la date de sonde est le milieu START_DATE..END_DATE (I8), pas
+      START_DATE ni un décalage fixe ;
+    - `_save_discovery` est bien appelée (le fichier de cache existe après).
+    """
+    import json
+
+    from scrapers import hub_discovery
+    from scrapers.wiki_network import DirectRoute
+
+    _patch_discovery_config(monkeypatch, tmp_path)
+    cache_path = tmp_path / "hub_discovery.json"
+
+    def fake_fetch_network(iata, *, lang="en"):
+        return (
+            [
+                DirectRoute(carrier="Plus Ultra", gateway="MAD",
+                            seasonal=False, country="Q29"),
+                DirectRoute(carrier="LocalAir", gateway="CUZ",
+                            seasonal=False, country="Q419"),
+            ],
+            0,
+            "Q419",
+        )
+
+    probe_dates_seen = []
+
+    def fake_probe(date_dep, from_ap, to_ap, max_results):
+        probe_dates_seen.append(date_dep)
+        return [_FakeFlight("€50")]
+
+    hubs = await hub_discovery.discover_hubs_async(
+        ["LIM"], fetch_network=fake_fetch_network, probe=fake_probe,
+    )
+
+    # Pruning appliqué : CUZ (même pays que LIM) a disparu, seul MAD reste.
+    assert hubs == ["MAD"]
+    # Date de sonde = milieu de START_DATE(2026-08-17)..END_DATE(2026-09-20).
+    assert probe_dates_seen == [date(2026, 9, 3)]
+    # Cache écrit.
+    assert cache_path.exists()
+    saved = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert saved["hubs"] == ["MAD"]
+    assert saved["probe_date"] == "2026-09-03"
+
+
+async def test_discover_hubs_async_falls_back_to_stale_cache_on_network_outage(
+    tmp_path, monkeypatch, capsys,
+):
+    """I6 : réseau Wikipédia indisponible pour toutes les destinations (le
+    mode de panne déjà vu deux fois, HTTP 429) → repli sur le cache même
+    expiré plutôt que de sauter Phase 3 en silence."""
+    import json
+    from datetime import datetime, timedelta
+
+    from scrapers import hub_discovery
+
+    _patch_discovery_config(monkeypatch, tmp_path)
+    cache_path = tmp_path / "hub_discovery.json"
+    stale = (datetime.now() - timedelta(days=60)).isoformat()
+    cache_path.write_text(json.dumps({
+        "checked_at": stale,
+        "arrivals": ["LIM"], "departures": ["CDG"],
+        "max_leg1_price": 150, "max_hubs": 6, "probe_date": "2026-09-03",
+        "hubs": ["MAD"],
+    }), encoding="utf-8")
+
+    def failing_fetch_network(iata, *, lang="en"):
+        raise RuntimeError("HTTP 429 simulé")
+
+    hubs = await hub_discovery.discover_hubs_async(
+        ["LIM"], fetch_network=failing_fetch_network,
+    )
+
+    assert hubs == ["MAD"]
+    assert "cache" in capsys.readouterr().out.lower()
+
+
+async def test_discover_hubs_async_returns_empty_when_outage_and_no_cache(
+    tmp_path, monkeypatch, capsys,
+):
+    """Symétrique : sans cache de repli du tout, l'échec reste visible et la
+    fonction rend [] (comportement d'avant I6, préservé)."""
+    from scrapers import hub_discovery
+
+    _patch_discovery_config(monkeypatch, tmp_path)
+
+    def failing_fetch_network(iata, *, lang="en"):
+        raise RuntimeError("HTTP 429 simulé")
+
+    hubs = await hub_discovery.discover_hubs_async(
+        ["LIM"], fetch_network=failing_fetch_network,
+    )
+
+    assert hubs == []
+    assert "❌" in capsys.readouterr().out

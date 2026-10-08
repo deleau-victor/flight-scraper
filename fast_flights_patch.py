@@ -223,6 +223,13 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
     (sections `IWWDBc`/`YdtKid`, `ul.Rk10dc li`, troncature de la dernière ligne
     hors première section). Toute divergence d'ordre désalignerait les données —
     d'où la duplication explicite plutôt qu'une heuristique.
+
+    Suppose `dangerously_allow_looping_last_item=False` (la valeur par défaut
+    de `parse_response`, et celle que ce patch utilise toujours) : cette
+    fonction ne reçoit pas ce paramètre et tronque donc inconditionnellement.
+    Si `parse_response_patched` était un jour appelé avec cette option à
+    True, le décompte d'escales et celui des vols divergeraient — détecté
+    comme un mismatch ordinaire, pas une faute, mais à savoir.
     """
     from selectolax.lexbor import LexborHTMLParser
 
@@ -269,7 +276,14 @@ def patch_fast_flights_layovers():
         try:
             layovers = extract_layovers_from_html(r.text)
         except Exception as e:
-            layovers = []
+            # Cause distincte du mismatch ci-dessous : ici on sait que
+            # extract_layovers_from_html a planté, pas que son compte diverge
+            # de celui de parse_response. Le `else` qui suit exclut les deux
+            # branches l'une de l'autre — sans lui, une exception déclenchait
+            # AUSSI l'avertissement de mismatch (len(layovers)=0 ≠ len(flights))
+            # et armait son flag "déjà averti", rendant muet un vrai
+            # changement de DOM survenant plus tard dans le même process.
+            layovers = [[] for _ in result.flights]
             if not _layover_exception_warned:
                 _layover_exception_warned = True
                 print(
@@ -277,16 +291,17 @@ def patch_fast_flights_layovers():
                     f"({type(e).__name__}: {e}) : escales non capturées, "
                     f"layover_codes=[] pour tous les vols (avertissement unique par process)."
                 )
-        if len(layovers) != len(result.flights):
-            if not _layover_mismatch_warned:
-                _layover_mismatch_warned = True
-                print(
-                    f"⚠️  Décompte d'escales ({len(layovers)}) ≠ nombre de vols "
-                    f"({len(result.flights)}) : le DOM Google a probablement changé — "
-                    f"layover_codes=[] pour tous les vols de cette réponse "
-                    f"(avertissement unique par process)."
-                )
-            layovers = [[] for _ in result.flights]
+        else:
+            if len(layovers) != len(result.flights):
+                if not _layover_mismatch_warned:
+                    _layover_mismatch_warned = True
+                    print(
+                        f"⚠️  Décompte d'escales ({len(layovers)}) ≠ nombre de vols "
+                        f"({len(result.flights)}) : le DOM Google a probablement changé — "
+                        f"layover_codes=[] pour tous les vols de cette réponse "
+                        f"(avertissement unique par process)."
+                    )
+                layovers = [[] for _ in result.flights]
         for flight, codes in zip(result.flights, layovers):
             object.__setattr__(flight, "layover_codes", codes)
         return result

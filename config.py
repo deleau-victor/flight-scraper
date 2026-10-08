@@ -73,9 +73,11 @@ SELF_TRANSFER_TEST_DAY_BEFORE = True
 USE_HUB_DISCOVERY = True
 HUB_DISCOVERY_TTL_DAYS = 30   # un réseau aérien bouge en semaines, pas en heures
 MAX_DISCOVERED_HUBS = 6       # au-delà, Phase 3 devient trop longue
-HUB_MAX_LEG1_PRICE = 150      # € A/R ; au-delà, la passerelle ne se rentabilise pas
-HUB_PROBE_DATE_OFFSET_DAYS = 30   # date témoin leg-1 = START_DATE + cet offset,
-                                  # pour sonder en milieu de fenêtre, pas au bord
+HUB_MAX_LEG1_PRICE = 150      # € ; sonde one-way, au-delà la passerelle ne se rentabilise pas
+# Date témoin leg-1 = milieu de la fenêtre START_DATE..END_DATE, jamais à son
+# bord (calculée dans hub_discovery.discover_hubs_async — pas de décalage fixe
+# ici : un décalage constant peut tomber après END_DATE si la fenêtre est
+# courte).
 WIKIPEDIA_LANG = "en"         # les tables EN sont les mieux tenues
 
 # ============ SCORING ============

@@ -18,10 +18,12 @@ import csv
 import json
 import os
 import re
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from config import SELF_TRANSFER_LEGS_PER_SEARCH
 from scrapers.wiki_network import DirectRoute
 
 # Suffixes purement commerciaux : « Delta » et « Delta Air Lines » sont la même
@@ -37,8 +39,13 @@ _NON_ALPHANUM_RE = re.compile(r"[^a-z0-9]+")
 def normalize_carrier(name: str) -> str:
     """Clé de comparaison d'un nom de compagnie.
 
-    Casefold, retrait des suffixes commerciaux usuels, compactage. Aucun fuzzy
-    matching : en cas de doute, ne pas rapprocher.
+    Casefold, retrait des suffixes commerciaux usuels, repli des diacritiques
+    puis compactage. Aucun fuzzy matching : en cas de doute, ne pas rapprocher.
+
+    Le repli (NFKD puis suppression des seules marques combinantes) garde la
+    lettre de base et jette l'accent : sans ça, « Perú » perdrait aussi son
+    « u » puisque `_NON_ALPHANUM_RE` efface « ú » en entier, donnant
+    "latamper" au lieu de "latamperu".
     """
     if not name:
         return ""
@@ -47,7 +54,9 @@ def normalize_carrier(name: str) -> str:
         if key.endswith(" " + suffix):
             key = key[: -len(suffix) - 1].strip()
             break
-    return _NON_ALPHANUM_RE.sub("", key)
+    folded = unicodedata.normalize("NFKD", key)
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    return _NON_ALPHANUM_RE.sub("", folded)
 
 
 def compute_gap(
@@ -69,10 +78,11 @@ def seen_carriers_from_csv(path: str) -> set[str]:
     « Delta + LATAM » (self-transfer). On éclate sur les deux séparateurs.
 
     Fichier absent (premier run) → set() silencieux, c'est le cas attendu.
-    Fichier présent mais illisible (encodage non UTF-8, ex. ré-enregistré
-    depuis Excel) → set() aussi, mais avec un avertissement visible : ce
-    n'est pas la même situation, et un set() muet serait indiscernable du
-    premier run alors que la cause est un fichier corrompu.
+    Fichier présent mais illisible — encodage non UTF-8 (ex. ré-enregistré
+    depuis Excel), permission refusée, ou CSV malformé — → set() aussi, mais
+    avec un avertissement visible nommant la cause réelle : ce n'est pas la
+    même situation, et un set() muet serait indiscernable du premier run alors
+    que la cause est un fichier inaccessible ou corrompu.
     """
     if not os.path.exists(path):
         return set()
@@ -92,7 +102,14 @@ def seen_carriers_from_csv(path: str) -> set[str]:
         # sans mutiler silencieusement les noms accentués (Líneas Aéreas).
         print(f"⚠️  CSV illisible (encodage non UTF-8) : {path} ({exc})")
         return set()
-    except (OSError, csv.Error):
+    except (OSError, csv.Error) as exc:
+        # Même logique que ci-dessus pour les deux autres causes distinctes
+        # d'illisibilité : permission refusée (OSError) ou CSV malformé
+        # (csv.Error). Un set() muet ici serait indiscernable du "premier
+        # run" ci-dessus alors que `discover_hubs_async` en tirerait une
+        # conclusion fausse (tout le réseau redevient candidat, ~63 sondes
+        # au lieu de ~11) en l'annonçant comme un run normal.
+        print(f"⚠️  CSV illisible ({type(exc).__name__}) : {path} ({exc})")
         return set()
     return out
 
@@ -174,6 +191,19 @@ def count_observed_layovers() -> dict[str, int]:
     return dict(counter)
 
 
+def _layover_bucket(observed_layovers: int) -> int:
+    """Bucket du signal B : 0 (aucune escale observée) ou 1 (au moins une).
+
+    `min(count, 1)` plutôt que la valeur brute : B ne fait que valider qu'une
+    connexion existe opérationnellement (Google l'a déjà montrée en escale
+    au moins une fois) — il n'y a pas plus de sens à préférer une passerelle
+    vue 40 fois à une vue 1 fois qu'à en préférer une vue 2 fois à une vue 1
+    fois, les deux affirment la même chose. Pas de paliers intermédiaires :
+    au-delà de ce seuil booléen, c'est au prix de décider (cf. `rank_candidates`).
+    """
+    return min(observed_layovers, 1)
+
+
 def rank_candidates(
     gap: list[DirectRoute],
     layover_counts: dict[str, int],
@@ -185,8 +215,17 @@ def rank_candidates(
     """Filtre dur puis tri lexicographique, pas de somme pondérée.
 
     Filtre : la passerelle doit avoir un leg-1 sondé avec succès et sous
-    `max_leg1_price`. Tri : escales observées décroissantes (signal B), puis
-    prix du leg-1 croissant. Cap à `max_hubs`.
+    `max_leg1_price`. Tri : bucket du signal B décroissant (0 ou 1 — B valide
+    qu'une connexion existe opérationnellement, il ne quantifie rien de plus),
+    puis prix du leg-1 croissant — au-delà du seuil booléen de B, c'est le prix
+    qui décide entre deux passerelles également validées. Cap à `max_hubs`.
+
+    Signal B non borné en premier critère ferait exactement l'inverse de ce
+    que cherche la fonction : la spec elle-même note que B vaut
+    systématiquement 0 pour les hubs que la découverte vise (BCN/Level,
+    MAD/Plus Ultra n'apparaissent jamais en escale Google puisqu'ils ne sont
+    justement pas vendables en interline) et vaut grand pour les hubs
+    d'interline de Google — un signal brut les aurait fait dominer.
 
     Pas de poids arbitraires : chaque critère est vérifiable séparément.
     """
@@ -210,11 +249,20 @@ def rank_candidates(
             best_leg1_from=from_ap,
         ))
 
-    candidates.sort(key=lambda c: (-c.observed_layovers, c.best_leg1_price, c.gateway))
+    candidates.sort(
+        key=lambda c: (
+            -_layover_bucket(c.observed_layovers), c.best_leg1_price, c.gateway,
+        )
+    )
     return candidates[:max_hubs]
 
 
-_LEG1_PROBE_RESULTS = 3     # 3 suffit pour connaître l'ordre de grandeur du prix
+# SELF_TRANSFER_LEGS_PER_SEARCH : ce même nombre de résultats est demandé par
+# Phase 3 pour une passerelle retenue comme hub, sur la même clé de cache
+# disque (`search_one_way`, qui ne stocke que `valid[:max_results*2]`). Sonder
+# avec moins ici plafonnerait silencieusement ce que Phase 3 peut lire du
+# cache pendant 24 h.
+_LEG1_PROBE_RESULTS = SELF_TRANSFER_LEGS_PER_SEARCH
 
 
 def _default_leg1_search(date_dep, from_ap: str, to_ap: str, max_results: int):
@@ -289,9 +337,14 @@ async def probe_leg1_prices_async(
     ]
     await asyncio.gather(*tasks)
     if errors:
+        # Tronqué comme `self_transfer_builder.fetch_legs_async` : avec ~315
+        # sondes possibles, joindre toutes les erreurs produirait une ligne de
+        # plusieurs kilo-octets.
+        apercu = ", ".join(sorted(errors)[:10])
+        reste = f" … (+{len(errors) - 10})" if len(errors) > 10 else ""
         print(
             f"⚠️  {len(errors)} sonde(s) leg-1 en erreur, ignorée(s) : "
-            f"{', '.join(sorted(errors))}"
+            f"{apercu}{reste}"
         )
     return best_by_gateway
 
@@ -299,11 +352,32 @@ async def probe_leg1_prices_async(
 HUB_DISCOVERY_FILE = "data/hub_discovery.json"
 
 
-def _load_discovery(arrival_airports: list[str]) -> list[str] | None:
-    """Hubs en cache, ou None si absent / expiré / périmètre d'arrivées changé.
+def _load_discovery(
+    arrival_airports: list[str],
+    *,
+    departure_airports: list[str],
+    max_leg1_price: float,
+    max_hubs: int,
+    probe_date,
+    ignore_ttl: bool = False,
+) -> list[str] | None:
+    """Hubs en cache, ou None si absent / expiré / périmètre changé.
 
-    Même pattern que `prefilter._load_validity` : un fichier JSON dédié avec son
-    propre TTL, pas `cache.py` qui est câblé sur CACHE_TTL_HOURS (24 h).
+    La liste mise en cache ne dépend pas que des arrivées : les aéroports de
+    départ (source des sondes leg-1), le plafond de prix, le cap du nombre de
+    hubs et la date témoin en sont tout autant des entrées — les changer
+    invalide le cache même avant son TTL (l'utilisateur édite précisément ces
+    paramètres ; un run avec un nouveau START_DATE ne doit pas hériter des
+    hubs calculés pour l'ancien). Même pattern que `prefilter._load_validity` /
+    `_is_entry_usable` : un fichier JSON dédié avec son propre TTL, pas
+    `cache.py` câblé sur CACHE_TTL_HOURS. Un fichier d'un format antérieur à
+    ces clés (sans `departures`/`max_leg1_price`/`max_hubs`/`probe_date`) ne
+    peut égaler aucune valeur courante — `.get()` y rend `None` — donc se lit
+    comme un simple miss, pas une exception.
+
+    `ignore_ttl=True` : utilisé en repli quand le réseau Wikipédia est
+    indisponible (HTTP 429 déjà vu deux fois) — un cache expiré vaut mieux
+    qu'aucun signal.
     """
     from config import HUB_DISCOVERY_TTL_DAYS
 
@@ -314,23 +388,47 @@ def _load_discovery(arrival_airports: list[str]) -> list[str] | None:
             data = json.load(f)
     except (OSError, json.JSONDecodeError):
         return None
-    if sorted(data.get("arrivals") or []) != sorted(arrival_airports):
-        return None
-    try:
-        age = datetime.now() - datetime.fromisoformat(data.get("checked_at", ""))
-    except (TypeError, ValueError):
-        return None
-    if age >= timedelta(days=HUB_DISCOVERY_TTL_DAYS):
-        return None
+
+    expected = {
+        "arrivals": sorted(arrival_airports),
+        "departures": sorted(departure_airports),
+        "max_leg1_price": max_leg1_price,
+        "max_hubs": max_hubs,
+        "probe_date": probe_date.isoformat(),
+    }
+    for field, value in expected.items():
+        if data.get(field) != value:
+            return None
+
+    if not ignore_ttl:
+        try:
+            age = datetime.now() - datetime.fromisoformat(data.get("checked_at", ""))
+        except (TypeError, ValueError):
+            return None
+        if age >= timedelta(days=HUB_DISCOVERY_TTL_DAYS):
+            return None
+
     hubs = data.get("hubs")
     return hubs if isinstance(hubs, list) else None
 
 
-def _save_discovery(hubs: list[str], arrival_airports: list[str]) -> None:
+def _save_discovery(
+    hubs: list[str],
+    arrival_airports: list[str],
+    *,
+    departure_airports: list[str],
+    max_leg1_price: float,
+    max_hubs: int,
+    probe_date,
+) -> None:
     os.makedirs(os.path.dirname(HUB_DISCOVERY_FILE), exist_ok=True)
     payload = {
         "checked_at": datetime.now().isoformat(),
         "arrivals": sorted(arrival_airports),
+        "departures": sorted(departure_airports),
+        "max_leg1_price": max_leg1_price,
+        "max_hubs": max_hubs,
+        "probe_date": probe_date.isoformat(),
         "hubs": hubs,
     }
     try:
@@ -363,31 +461,53 @@ def render_candidates_table(candidates: list[HubCandidate]):
 
 
 async def discover_hubs_async(
-    arrival_airports: list[str], *, force_refresh: bool = False,
+    arrival_airports: list[str],
+    *,
+    force_refresh: bool = False,
+    fetch_network=None,
+    probe=None,
 ) -> list[str]:
     """Hubs self-transfer calculés pour ces aéroports d'arrivée.
 
     Ordre : cache → réseau Wikipédia → écart → signal B → sonde leg-1 →
     ranking → cache. Tout signal perdu est annoncé.
-    """
-    from datetime import timedelta as _timedelta
 
+    `fetch_network` et `probe` sont des seams d'injection pour les tests
+    (transport réel par défaut sinon) : `fetch_network` remplace
+    `wiki_network.fetch_destination_network` (même signature,
+    `(iata, *, lang)`), `probe` est transmis tel quel au paramètre `search`
+    de `probe_leg1_prices_async`.
+    """
     from rich.console import Console
 
     from config import (
-        DEPARTURE_AIRPORTS, GOOGLE_FLIGHTS_CSV, HUB_MAX_LEG1_PRICE,
-        HUB_PROBE_DATE_OFFSET_DAYS, MAX_DISCOVERED_HUBS, START_DATE,
-        WIKIPEDIA_LANG,
+        DEPARTURE_AIRPORTS, END_DATE, GOOGLE_FLIGHTS_CSV, HUB_MAX_LEG1_PRICE,
+        MAX_DISCOVERED_HUBS, START_DATE, WIKIPEDIA_LANG,
     )
     from scrapers.wiki_network import fetch_destination_network
+
+    fetch_network = fetch_network or fetch_destination_network
 
     console = Console()
     print("\n" + "═" * 80)
     print(f"{'🛰️  PHASE 0 — DÉCOUVERTE DES HUBS':^80}")
     print("═" * 80 + "\n")
 
+    # Date témoin au milieu de la fenêtre de voyage, jamais à son bord (cf.
+    # commentaire de config.py) — calculée avant tout accès au cache puisque,
+    # avec les aéroports de départ, le prix plafond et le cap, elle fait
+    # maintenant partie de sa clé.
+    probe_date = START_DATE + (END_DATE - START_DATE) // 2
+    departures = list(DEPARTURE_AIRPORTS)
+    cache_key = dict(
+        departure_airports=departures,
+        max_leg1_price=HUB_MAX_LEG1_PRICE,
+        max_hubs=MAX_DISCOVERED_HUBS,
+        probe_date=probe_date,
+    )
+
     if not force_refresh:
-        cached = _load_discovery(arrival_airports)
+        cached = _load_discovery(arrival_airports, **cache_key)
         if cached is not None:
             print(f"📦 Hubs en cache ({HUB_DISCOVERY_FILE}) : {cached}")
             return cached
@@ -399,7 +519,7 @@ async def discover_hubs_async(
     for arrival in arrival_airports:
         try:
             routes, unresolved, country = await asyncio.to_thread(
-                fetch_destination_network, arrival, lang=WIKIPEDIA_LANG,
+                fetch_network, arrival, lang=WIKIPEDIA_LANG,
             )
         except Exception as e:
             print(f"⚠️  Réseau Wikipédia indisponible pour {arrival} : "
@@ -422,7 +542,19 @@ async def discover_hubs_async(
           f"{len({r.gateway for r in network})} passerelles")
 
     if not network:
-        print("❌ Aucun réseau obtenu → aucun hub calculable. Phase 3 sera sautée.")
+        print("❌ Aucun réseau obtenu par cette voie (toutes les destinations "
+              "ont échoué).")
+        # Spec : « Réseau Wikipédia indisponible → repli sur le cache même
+        # expiré s'il existe ». C'est le mode de panne déjà vu deux fois
+        # (HTTP 429) — sauter Phase 3 alors qu'un cache valide (hors TTL)
+        # existe serait une dégradation évitable.
+        fallback = _load_discovery(arrival_airports, ignore_ttl=True, **cache_key)
+        if fallback is not None:
+            print(f"♻️  Repli sur le cache de découverte même expiré "
+                  f"({HUB_DISCOVERY_FILE}) : {fallback}")
+            return fallback
+        print("   Aucun cache de repli disponible pour ce périmètre. "
+              "Phase 3 sera sautée.")
         return []
 
     # 2. écart avec ce qu'on voit déjà en billet unique
@@ -446,12 +578,11 @@ async def discover_hubs_async(
               "sur le prix du leg-1 (normal au premier run après la mise à jour)")
 
     # 4. filtre C
-    probe_date = START_DATE + _timedelta(days=HUB_PROBE_DATE_OFFSET_DAYS)
     gateways = sorted({r.gateway for r in gap})
     print(f"💰 Sonde leg-1 vers {len(gateways)} passerelles "
-          f"depuis {len(DEPARTURE_AIRPORTS)} départs (date témoin {probe_date})")
+          f"depuis {len(departures)} départs (date témoin {probe_date})")
     leg1_prices = await probe_leg1_prices_async(
-        gateways, list(DEPARTURE_AIRPORTS), probe_date,
+        gateways, departures, probe_date, search=probe,
     )
 
     # 5. ranking
@@ -466,7 +597,7 @@ async def discover_hubs_async(
 
     console.print(render_candidates_table(candidates))
     hubs = [c.gateway for c in candidates]
-    _save_discovery(hubs, arrival_airports)
+    _save_discovery(hubs, arrival_airports, **cache_key)
     print(f"\n💾 {len(hubs)} hubs sauvés dans {HUB_DISCOVERY_FILE} : {hubs}")
     return hubs
 

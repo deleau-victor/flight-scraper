@@ -13,7 +13,7 @@ from utils import extract_layover_codes
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-@pytest.mark.parametrize("texte, attendu", [
+@pytest.mark.parametrize("text, expected", [
     # --- formats observés en production ---
     ("1 stop2 hr 15 min AMSAmsterdam Airport Schiphol", ["AMS"]),
     ("1 stop1 hr 5 min MADAdolfo Suárez Madrid-Barajas Airport", ["MAD"]),
@@ -45,8 +45,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
     ),
     ("1 stop2 hrAMSAmsterdam Airport Schiphol", ["AMS"]),
 ])
-def test_extracts_layover_codes(texte, attendu):
-    assert extract_layover_codes(texte) == attendu
+def test_extracts_layover_codes(text, expected):
+    assert extract_layover_codes(text) == expected
 
 
 def test_tolerates_none():
@@ -101,10 +101,10 @@ def test_patch_degrades_to_empty_lists_when_extraction_raises(monkeypatch, capsy
     import fast_flights_patch
     from fast_flights.core import parse_response
 
-    def _leve(html):
+    def _raise(html):
         raise RuntimeError("DOM cassé (simulation de test)")
 
-    monkeypatch.setattr(fast_flights_patch, "extract_layovers_from_html", _leve)
+    monkeypatch.setattr(fast_flights_patch, "extract_layovers_from_html", _raise)
     monkeypatch.setattr(fast_flights_patch, "_layover_exception_warned", False)
 
     class _FakeResponse:
@@ -114,7 +114,12 @@ def test_patch_degrades_to_empty_lists_when_extraction_raises(monkeypatch, capsy
     result = parse_response(_FakeResponse())
     assert len(result.flights) == 5
     assert [f.layover_codes for f in result.flights] == [[], [], [], [], []]
-    assert "⚠️" in capsys.readouterr().out
+    # Substring propre à CETTE cause (pas seulement "⚠️", que le mismatch de
+    # test_patch_degrades_to_empty_lists_on_count_mismatch émet aussi sur le
+    # même chemin) : un mutant qui supprimerait tout le bloc print spécifique
+    # à l'exception laisserait passer ce test si l'assertion ne vérifiait que
+    # l'émoji — vérifié par mutation, cf. rapport.
+    assert "a levé une exception" in capsys.readouterr().out
 
 
 def test_patch_degrades_to_empty_lists_on_count_mismatch(monkeypatch, capsys):
@@ -137,7 +142,11 @@ def test_patch_degrades_to_empty_lists_on_count_mismatch(monkeypatch, capsys):
     result = parse_response(_FakeResponse())
     assert len(result.flights) == 5
     assert [f.layover_codes for f in result.flights] == [[], [], [], [], []]
-    assert "⚠️" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "⚠️" in out
+    # Exclut explicitement la cause de l'autre test : si les deux branches se
+    # redéclenchaient l'une l'autre (I2), ce message apparaîtrait aussi ici.
+    assert "a levé une exception" not in out
 
 
 def test_cache_roundtrips_layover_codes(tmp_path, monkeypatch):
@@ -161,8 +170,8 @@ def test_cache_roundtrips_layover_codes(tmp_path, monkeypatch):
     from datetime import date
 
     cache.save_one_way_cache(date(2026, 11, 20), "CDG", "LIM", [_Flight()])
-    relus = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
-    assert relus[0].layover_codes == ["MAD"]
+    reloaded = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
+    assert reloaded[0].layover_codes == ["MAD"]
 
 
 def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
@@ -178,11 +187,11 @@ def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
 
     from datetime import date, datetime
 
-    chemin = tmp_path / "one_way" / "CDG_LIM_2026-11-20.json"
-    chemin.write_text(json.dumps({
+    path = tmp_path / "one_way" / "CDG_LIM_2026-11-20.json"
+    path.write_text(json.dumps({
         "cached_at": datetime.now().isoformat(),
         "flights": [{"name": "KLM", "price": "704", "stops": 1}],
     }), encoding="utf-8")
 
-    relus = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
-    assert relus[0].layover_codes == []
+    reloaded = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
+    assert reloaded[0].layover_codes == []
