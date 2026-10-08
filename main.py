@@ -16,6 +16,25 @@ from aggregator import aggregate_and_rank, filter_flights_by_config
 from reporting import print_final_report
 
 
+def resolve_hubs() -> list[str]:
+    """Hubs self-transfer : override explicite de config, sinon Phase 0.
+
+    `SELF_TRANSFER_HUBS` non vide court-circuite la découverte — utile en debug
+    ou pour reproduire un run passé.
+    """
+    from config import ARRIVAL_AIRPORTS, SELF_TRANSFER_HUBS, USE_HUB_DISCOVERY
+
+    if SELF_TRANSFER_HUBS:
+        print(f"🛰️  Hubs forcés par config : {list(SELF_TRANSFER_HUBS)}")
+        return list(SELF_TRANSFER_HUBS)
+    if not USE_HUB_DISCOVERY:
+        print("ℹ️  USE_HUB_DISCOVERY=False et SELF_TRANSFER_HUBS vide "
+              "→ self-transfer sauté")
+        return []
+    from scrapers.hub_discovery import discover_hubs
+    return discover_hubs(list(ARRIVAL_AIRPORTS))
+
+
 def _run_phase1_then_phase2() -> list:
     """Phase 1 (calendar matrix) → filter → top-N → Phase 2 (fast-flights ciblé)."""
     from prefilter import prefilter_routes_async
@@ -60,7 +79,7 @@ def main():
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
     print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
 
-    self_transfer_results = run_self_transfer_builder(google_results)
+    self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
@@ -78,7 +97,7 @@ def main_legacy():
     google_results = run_google_flights_scraper()
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
 
-    self_transfer_results = run_self_transfer_builder(google_results)
+    self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
@@ -158,7 +177,7 @@ def main_self_transfer_only():
         msg += f" ({dropped} filtrés hors config)"
     print(msg)
 
-    self_transfer_results = run_self_transfer_builder(google_results)
+    self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)

@@ -3,7 +3,7 @@
 from datetime import date
 
 from scrapers import self_transfer_builder
-from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async
+from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async, combine_offers
 
 COMBO_A = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
 COMBO_B = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "CUZ")
@@ -177,3 +177,114 @@ async def test_fetch_legs_survives_post_call_exception(monkeypatch):
 
     # Le balayage rend bien un dict complet au lieu de lever.
     assert set(legs) == queries
+
+
+def _coherent_legs():
+    """Un enchaînement CDG→MAD→LIM / LIM→MAD→CDG avec des escales de ~6 h,
+    dans la fenêtre MIN_LAYOVER_HOURS..MAX_LAYOVER_HOURS (4 h..28 h)."""
+    return {
+        (date(2026, 11, 20), "CDG", "MAD"): [
+            _Leg("Vueling", "€45",
+                 "8:00 AM on Friday, Nov 20",
+                 "10:00 AM on Friday, Nov 20")],
+        (date(2026, 11, 20), "MAD", "LIM"): [
+            _Leg("Plus Ultra", "€450",
+                 "4:00 PM on Friday, Nov 20",
+                 "11:00 PM on Friday, Nov 20", "12 hr 0 min")],
+        (date(2026, 12, 13), "LIM", "MAD"): [
+            _Leg("Plus Ultra", "€430",
+                 "1:00 AM on Sunday, Dec 13",
+                 "8:00 AM on Sunday, Dec 13", "12 hr 0 min")],
+        (date(2026, 12, 13), "MAD", "CDG"): [
+            _Leg("Vueling", "€50",
+                 "2:00 PM on Sunday, Dec 13",
+                 "4:00 PM on Sunday, Dec 13")],
+    }
+
+
+def test_combine_offers_builds_offer_without_network():
+    offers = combine_offers([COMBO_A], ["MAD"], _coherent_legs())
+    assert len(offers) == 1
+    offer = offers[0]
+    assert offer.source == "self_transfer_built"
+    assert offer.self_transfer is True
+    assert offer.from_airport == "CDG"
+    assert offer.to_airport == "LIM"
+    assert offer.prix_billet == 45 + 450 + 430 + 50
+    assert "MAD" in offer.escale
+
+
+def test_combine_offers_without_legs_produces_nothing():
+    assert combine_offers([COMBO_A], ["MAD"], {}) == []
+
+
+def test_combine_offers_missing_middle_leg():
+    """Si leg2 manque, aucune offre — pas d'exception."""
+    legs = _coherent_legs()
+    del legs[(date(2026, 11, 20), "MAD", "LIM")]
+    assert combine_offers([COMBO_A], ["MAD"], legs) == []
+
+
+def test_combine_offers_rejects_too_short_layovers():
+    """MIN_LAYOVER_HOURS = 4 : une escale de 1 h doit être écartée."""
+    legs = _coherent_legs()
+    legs[(date(2026, 11, 20), "MAD", "LIM")] = [
+        _Leg("Plus Ultra", "€450",
+             "11:00 AM on Friday, Nov 20",
+             "11:00 PM on Friday, Nov 20", "12 hr 0 min")]
+    assert combine_offers([COMBO_A], ["MAD"], legs) == []
+
+
+def test_combine_offers_keeps_best_per_combo_and_hub():
+    """Deux leg2 possibles → une seule offre, celle du meilleur score.
+
+    Air Europa (le plus cher) est listé EN PREMIER : si `combine_offers`
+    se contentait de prendre le premier candidat construit au lieu du
+    minimum par score, ce test échouerait (1425 € au lieu de 975 €). Le
+    brief d'origine listait l'option bon marché en premier, ce qui aurait
+    laissé passer silencieusement un "prend le premier" — corrigé ici.
+    """
+    legs = _coherent_legs()
+    legs[(date(2026, 11, 20), "MAD", "LIM")] = [
+        _Leg("Air Europa", "€900",
+             "5:00 PM on Friday, Nov 20",
+             "11:30 PM on Friday, Nov 20", "12 hr 0 min"),
+        _Leg("Plus Ultra", "€450",
+             "4:00 PM on Friday, Nov 20",
+             "11:00 PM on Friday, Nov 20", "12 hr 0 min"),
+    ]
+    offers = combine_offers([COMBO_A], ["MAD"], legs)
+    assert len(offers) == 1
+    assert offers[0].prix_billet == 45 + 450 + 430 + 50
+
+
+def test_combine_offers_skips_hub_equal_to_departure():
+    assert combine_offers([COMBO_A], ["CDG"], _coherent_legs()) == []
+
+
+async def test_full_pipeline_without_network(monkeypatch):
+    """collect → fetch → combine, bout en bout, transport factice.
+
+    Throttle neutralisé comme dans les tests fetch_legs_* : sans ce patch,
+    `fetch_legs_async` dort pour de vrai entre 1 et 3 s (THROTTLE_MIN/MAX de
+    config.py) à chaque requête du sémaphore — c'est exactement la lenteur
+    que la suite ne doit pas avoir (0,16 s de référence)."""
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
+    known_legs = _coherent_legs()
+
+    def search(date_dep, from_ap, to_ap, max_results):
+        return known_legs.get((date_dep, from_ap, to_ap), [])
+
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+    offers = combine_offers([COMBO_A], ["MAD"], legs)
+
+    assert len(offers) == 1
+    assert offers[0].prix_billet == 45 + 450 + 430 + 50
+
+
+def test_run_self_transfer_builder_without_hub_does_not_raise():
+    from scrapers.self_transfer_builder import run_self_transfer_builder
+
+    assert run_self_transfer_builder([], hubs=[]) == []
