@@ -562,12 +562,25 @@ async def fetch_panel_async(
     try:
         html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
     except Exception as e:
-        return PanelResult(panel=None, stage=f"panel:exception:{type(e).__name__}")
+        return PanelResult(panel=None, stage=f"panel:exception:{type(e).__name__}: {e}")
 
     options = parse_booking_options(html)
     if not options:
         return PanelResult(panel=None, stage="panel:no-vendors")
+
+    # `parse_booking_options` saute une ligne EN SILENCE (libellé absent, regex
+    # non concordante, prix introuvable) : `panel:no-vendors` ne se déclenche
+    # que si TOUTES les lignes tombent. Une seule ligne perdue — surtout si
+    # c'était la moins chère — fait remonter `prix_reservable` à tort, sans
+    # qu'aucun avertissement ne le dise. On recompte ici les lignes brutes,
+    # dans l'appelant qui tient encore le HTML, et on nomme la perte au lieu
+    # de la taire ; le panneau reste exploitable avec les lignes lues.
+    total_rows = len(LexborHTMLParser(html).css(PANEL_READY))
+    stage = (
+        "ok" if total_rows == len(options)
+        else f"panel:rows-dropped:{len(options)}/{total_rows}"
+    )
     return PanelResult(
         panel=BookingPanel(options=options, baggage=parse_baggage(html)),
-        stage="ok",
+        stage=stage,
     )

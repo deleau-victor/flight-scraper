@@ -201,7 +201,7 @@ async def test_fetch_panel_names_the_exception_type():
         [OUT_LEG], trip="one-way", locale="en-US", fetch=exploding
     )
     assert result.panel is None
-    assert result.stage == "panel:exception:TimeoutError"
+    assert result.stage == "panel:exception:TimeoutError: panneau jamais peuplé"
 
 
 async def test_fetch_panel_distinguishes_its_two_failure_modes():
@@ -226,3 +226,50 @@ async def test_fetch_panel_queries_the_booking_endpoint():
     (url, ready), = fetch.calls
     assert "/booking?" in url
     assert "gN1nAc" in ready
+
+
+# ─── C2 : une ligne vendeur perdue en silence doit être nommée ───
+
+def _panel_rows(*rows: str) -> str:
+    return f'<div class="UUyzUc">{"".join(rows)}</div>'
+
+
+_GOOD_ROW = '<div class="gN1nAc"><div class="AovMJd">Book with {vendor}</div><div>€{price}</div></div>'
+
+
+async def test_fetch_panel_names_a_row_dropped_for_a_missing_label():
+    """4 lignes, une sans `div.AovMJd` : `parse_booking_options` n'en lit que
+    3 en silence — `panel:no-vendors` ne peut pas se déclencher puisque 3
+    options existent encore. La perte doit être nommée quand même."""
+    html = _panel_rows(
+        _GOOD_ROW.format(vendor="Plus UltraAirline", price="676"),
+        _GOOD_ROW.format(vendor="lastminute.com", price="571"),
+        _GOOD_ROW.format(vendor="Logitravel", price="601"),
+        '<div class="gN1nAc"><div class="PasUnLibelle">Book on Gotogate</div>'
+        '<div>€621</div></div>',
+    )
+    result = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher(html)
+    )
+    assert result.panel is not None              # exploitable avec ce qui a été lu
+    assert len(result.panel.options) == 3
+    assert result.stage == "panel:rows-dropped:3/4"
+
+
+async def test_fetch_panel_names_a_row_dropped_for_a_missing_price():
+    """Même chose, mais le prix est introuvable sur la 4e ligne plutôt que
+    le libellé — l'autre cause silencieuse de `continue` dans
+    `parse_booking_options`."""
+    html = _panel_rows(
+        _GOOD_ROW.format(vendor="Plus UltraAirline", price="676"),
+        _GOOD_ROW.format(vendor="lastminute.com", price="571"),
+        _GOOD_ROW.format(vendor="Logitravel", price="601"),
+        '<div class="gN1nAc"><div class="AovMJd">Book with Gotogate</div>'
+        '<div>prix masqué</div></div>',
+    )
+    result = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher(html)
+    )
+    assert result.panel is not None
+    assert len(result.panel.options) == 3
+    assert result.stage == "panel:rows-dropped:3/4"

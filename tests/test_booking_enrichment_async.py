@@ -100,6 +100,22 @@ async def test_a_self_transfer_fetches_one_panel_per_ticket():
     assert enriched.vendeur == "lastminute.com + lastminute.com"
 
 
+async def test_a_dropped_vendor_row_warns_but_still_enriches():
+    """C2 : une ligne perdue en silence par `parse_booking_options` ne doit
+    pas disparaître aussi en silence ici. `panel:no-vendors` ne se déclenche
+    pas (3 options restent) ; le panneau reste exploitable, mais la perte
+    doit être nommée dans les avertissements."""
+    html = PANEL_HTML.replace('class="AovMJd"', 'class="PasUnLibelle"', 1)
+    fetch = _router({"/booking?": html})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=self_transfer_segments_field([VY_LEG]), self_transfer=True),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert enriched.vendeur != ""                      # exploitable malgré la perte
+    assert any("rows-dropped" in w for w in warnings)
+
+
 async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
     """LA règle qui compte. Sommer 3 panneaux sur 4 rendrait l'offre
     artificiellement moins chère et la ferait remonter à tort."""

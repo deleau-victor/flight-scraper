@@ -255,6 +255,15 @@ async def enrich_offer_async(
                 f"{offer.depart_date}"
             )
             continue
+        if result.stage != "ok":
+            # Le panneau reste exploitable (`result.panel` n'est pas None),
+            # mais une ligne vendeur a été perdue en silence par
+            # `parse_booking_options` (C2) — si c'était la moins chère,
+            # `prix_reservable` revient trop haut sans que rien ne le dise.
+            warnings.append(
+                f"{result.stage} {offer.from_airport}→{offer.to_airport} "
+                f"{offer.depart_date}"
+            )
         panels.append(result.panel)
 
     if len(panels) != len(tickets):
