@@ -82,6 +82,38 @@ def test_cached_flight_round_trips_its_segments(tmp_path, monkeypatch):
     assert restored.segments[0].number == "301"
 
 
+def test_cached_flight_round_trips_a_connecting_chain():
+    """La vraie raison du changement de `cache.py` (fix round 1) : un
+    tronçon à PLUSIEURS segments (ex. CDG-YUL-AC-871 + YUL-MIA-AC-98 +
+    MIA-LIM-AV-49, mesuré en capture réelle) doit relire comme UN SEUL
+    tronçon à 3 segments, dans l'ORDRE du voyage — pas comme 3 tronçons d'un
+    segment chacun. `",".join(...)[0]` (l'ancien code) lirait ceci comme 3
+    tronçons ; seul `"+".join(...)[0][0]` les recompose en un seul."""
+    import cache
+    from scrapers.booking_panel import SegmentRef
+
+    flight = FakeFlight(segments=(
+        SegmentRef(from_iata="CDG", to_iata="YUL", carrier="AC",
+                   number="871", date="2026-11-20"),
+        SegmentRef(from_iata="YUL", to_iata="MIA", carrier="AC",
+                   number="98", date="2026-11-20"),
+        SegmentRef(from_iata="MIA", to_iata="LIM", carrier="AV",
+                   number="49", date="2026-11-20"),
+    ))
+    serialised = cache._flight_obj_to_dict(flight)
+    assert serialised["segments"] == [
+        "CDG-YUL-AC-871-20261120",
+        "YUL-MIA-AC-98-20261120",
+        "MIA-LIM-AV-49-20261120",
+    ]
+
+    restored = cache.CachedFlightObj(serialised)
+    assert len(restored.segments) == 3
+    assert [s.number for s in restored.segments] == ["871", "98", "49"]
+    assert restored.segments[0].from_iata == "CDG"
+    assert restored.segments[-1].to_iata == "LIM"
+
+
 def test_cached_flight_without_segments_loads_as_empty():
     """Rétrocompatibilité : les caches antérieurs restent lisibles."""
     import cache
@@ -276,12 +308,16 @@ def test_self_transfer_builds_segments_in_travel_order():
     offers = combine_offers([combo], ["MAD"], legs)
     assert len(offers) == 1
 
+    # `parse_segment_refs_field` rend des billets de TRONÇONS de segments
+    # (3 niveaux) : `t[0]` est le premier tronçon du billet `t`, `t[0][0]`
+    # son premier segment. Chaque billet self-transfer ici n'a qu'un tronçon
+    # à un seul segment.
     tickets = parse_segment_refs_field(offers[0].segments)
-    assert [t[0].number for t in tickets] == ["1", "2", "3", "4"]
-    assert [(t[0].from_iata, t[0].to_iata) for t in tickets] == [
+    assert [t[0][0].number for t in tickets] == ["1", "2", "3", "4"]
+    assert [(t[0][0].from_iata, t[0][0].to_iata) for t in tickets] == [
         ("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"),
     ]
-    assert [t[0].date for t in tickets] == [
+    assert [t[0][0].date for t in tickets] == [
         "2026-11-20", "2026-11-20", "2026-12-13", "2026-12-13",
     ]
 

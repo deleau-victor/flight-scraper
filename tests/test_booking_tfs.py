@@ -90,3 +90,26 @@ def test_build_tfs_rejects_unknown_trip():
 def test_build_tfs_rejects_empty_legs():
     with pytest.raises(ValueError, match="tronçon"):
         build_tfs([], trip="one-way")
+
+
+def test_build_tfs_encodes_every_segment_of_a_connecting_leg():
+    """Bout en bout, sans réseau : un tronçon CDG-AMS-AF-1340 puis
+    AMS-LIM-KL-743 doit faire apparaître LES DEUX numéros de vol (et les
+    deux compagnies) dans le `tfs` décodé — c'est tout l'enjeu des
+    correspondances épinglables. `build_tfs` n'a pas changé (cf. brief) :
+    ce test vérifie seulement qu'il reçoit bien un tronçon à 2 segments."""
+    leg = TfsLeg(
+        date="2026-11-20", from_iata="CDG", to_iata="LIM",
+        segments=(
+            SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                       number="1340", date="2026-11-20"),
+            SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                       number="743", date="2026-11-20"),
+        ),
+    )
+    tfs = build_tfs([leg], trip="one-way")
+    raw = base64.urlsafe_b64decode(tfs + "=" * (-len(tfs) % 4))
+    assert b"1340" in raw
+    assert b"743" in raw
+    assert b"AF" in raw
+    assert b"KL" in raw

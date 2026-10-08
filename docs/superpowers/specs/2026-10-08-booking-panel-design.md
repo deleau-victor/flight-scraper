@@ -107,8 +107,11 @@ Le champ 16 valant `-1` est le piège : encodé sur 9 octets (int64 max) au lieu
 de 10, la page de réservation se charge mais ne résout aucun itinéraire et reste
 vide — sans message d'erreur.
 
-Le caractère répété du champ 4 pour un tronçon à escales est **déduit du
-schéma, non vérifié** : tous les cas observés sont des vols directs. Voir §9.
+Le caractère répété du champ 4 pour un tronçon à escales était **déduit du
+schéma, non vérifié** à la rédaction de cette spec. Il l'est depuis :
+un `tfs` portant 2 segments à l'aller et 2 au retour rend un panneau peuplé
+(KLM 1269 €, Air France 1362 €), et une chaîne à 3 segments
+(`AC871 + AC98 + AV49`) traverse tout le pipeline. Voir §10.
 
 ### 3.2 Ancres DOM
 
@@ -426,7 +429,9 @@ distinctes doivent rester distinguables.
 | Bloc `div.DGndNd` absent | `carry_on = checked = -1`, avertissement ; aucune pénalité |
 | Texte de bagage non reconnu | `-1` et avertissement **citant le texte brut**, pour pouvoir en faire une fixture |
 | Prix du panneau très éloigné du prix de l'offre | avertissement : Google a peut-être rendu un autre itinéraire |
-| Itinéraire avec escale (hors périmètre v1) | non enrichi, compté et annoncé dans le récapitulatif |
+| Itinéraire avec escale dont la chaîne est illisible | non enrichi, compté et annoncé dans le récapitulatif (`is_pinnable` rend faux sur un tronçon incomplet) |
+| Blob `ds:1` présent mais illisible | aucune chaîne épinglée pour CETTE page, repli sur le premier segment déjà lu par `parse_segment_refs` ; avertissement nommant le type d'exception |
+| Une chaîne du blob mal formée ou non contiguë | cette chaîne seule est écartée, `chains-dropped:k/n`, les autres chaînes de la page restent exploitables |
 | Self-transfer dont un billet sur quatre échoue | **tout ou rien** : l'offre garde son prix affiché, et l'avertissement dit combien de billets sur combien ont été lus |
 
 ### 8.1 Pourquoi le tout-ou-rien, et non l'enrichissement partiel
@@ -486,17 +491,31 @@ anglais.
 
 ## 10. Périmètre et limites assumées
 
-**Vols directs uniquement en v1.** Les attributs DOM n'exposent que le premier
-segment de chaque tronçon. Les itinéraires avec escale ne sont donc pas
-synthétisables par cette voie. Ce n'est pas une amputation arbitraire : les
-compagnies qui ont motivé le projet — Plus Ultra, LEVEL, Condor — sont
-précisément des long-courriers directs depuis MAD/BCN.
+**Les correspondances sont épinglables — limite levée après la v1.** Cette
+spec assumait « vols directs uniquement », au motif que les attributs DOM
+n'exposent que le premier segment de chaque tronçon. Le motif était juste,
+la conclusion fausse : la limite était dans notre EXTRACTION, pas dans le
+`tfs`. `build_tfs` acceptait déjà un tronçon multi-segments (champ 4
+répété), `is_pinnable` savait déjà le valider ; seule la lecture tronquait.
 
-La couture vers les escales est identifiée : le JSON embarqué dans la page de
-résultats contient la chaîne complète des vols (les tronçons BOG→LIM `AV 49`,
-`AV 51`, `AV 103` y figurent, alors qu'ils sont absents des attributs). Le
-projet sait déjà parser le JSON RPC de Google — `calendar_picker_scraper.py`
-contient `strip_xssi_prefix`. C'est une extension, pas une refonte.
+La couture annoncée ici comme « une extension, pas une refonte » a été
+faite, et c'en était une : `parse_segment_chains` lit la chaîne complète
+dans le blob `AF_initDataCallback` `key:'ds:1'` de la page de résultats,
+avec pour règle d'extraction `sg[3]`→IATA de départ, `sg[6]`→IATA
+d'arrivée, `sg[20]`→`[a,m,j]`, `sg[22]`→`[compagnie, numéro]` — et
+`sg[15]`, liste des numéros marketing/code-share, **ignoré**. Mesuré :
+82 vols sur 83 reçoivent leur chaîne complète en passant par le scraper
+réel, dont des chaînes à 3 segments.
+
+`sg[22]` n'est pas « le transporteur opérant » : Google y mêle les deux
+conventions d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`
+sur le même itinéraire). C'est le vol **tel que Google le nomme pour
+le `tfs`** — donc exactement ce qu'il faut lui renvoyer.
+
+Ce qui reste hors de portée : un tronçon dont la chaîne n'apparaît pas dans
+le blob garde `segments` vide, `is_pinnable` rend faux, et l'offre n'est
+pas enrichie — comptée et annoncée, jamais enrichie au prix affiché en
+silence.
 
 **La formulation « pas de soute incluse » a été observée** sur CDG→BCN, Air
 France, tarif de base (2026-12-08) : `« 1st checked bag available for a fee »`
