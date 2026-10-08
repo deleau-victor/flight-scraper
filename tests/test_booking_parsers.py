@@ -4,8 +4,10 @@ from pathlib import Path
 from selectolax.lexbor import LexborHTMLParser
 
 from scrapers.booking_panel import (
+    BaggageAllowance,
     BookingOption,
     SegmentRef,
+    parse_baggage,
     parse_booking_options,
     parse_segment_refs,
 )
@@ -155,3 +157,51 @@ def test_parse_booking_options_handles_thousands_separator():
     assert parse_booking_options(html) == (
         BookingOption(vendor="Iberia", price=1036.0, is_airline=False),
     )
+
+
+def test_parse_baggage_reads_an_included_carry_on_and_checked_bag():
+    allowance = parse_baggage(_panel_html())
+    assert allowance.carry_on == 1
+    assert allowance.checked == 1
+
+
+def test_parse_baggage_keeps_the_raw_text_for_display_and_audit():
+    """`raw` sert à l'affichage ET à l'avertissement quand le texte change :
+    sans lui, un changement de formulation côté Google serait indiagnosticable.
+    """
+    allowance = parse_baggage(_panel_html())
+    assert "free carry-on" in allowance.raw
+    assert "entire trip" in allowance.raw
+
+
+def test_parse_baggage_returns_unknown_without_the_block():
+    assert parse_baggage("<div>pas de bloc bagage</div>") == BaggageAllowance(
+        carry_on=-1, checked=-1, raw=""
+    )
+
+
+def test_parse_baggage_returns_unknown_on_unrecognised_wording():
+    """Une formulation inconnue vaut -1, jamais 0.
+
+    0 signifierait « exclu », donc pénalisable : l'inventer serait inventer un
+    coût. Le texte brut est conservé pour pouvoir en faire une fixture.
+    """
+    html = '<div class="DGndNd">Baggage policy varies by fare</div>'
+    allowance = parse_baggage(html)
+    assert allowance.carry_on == -1
+    assert allowance.checked == -1
+    assert allowance.raw == "Baggage policy varies by fare"
+
+
+def test_parse_baggage_reads_a_carry_on_without_a_checked_bag():
+    """Franchise partielle : le cabine est reconnu, la soute reste inconnue."""
+    html = '<div class="DGndNd">1 free carry-on</div>'
+    allowance = parse_baggage(html)
+    assert allowance.carry_on == 1
+    assert allowance.checked == -1
+
+
+def test_parse_baggage_reads_a_higher_ordinal_as_more_free_bags():
+    """« 2nd checked bag free » implique deux soutes gratuites."""
+    html = '<div class="DGndNd">1 free carry-on2nd checked bag free</div>'
+    assert parse_baggage(html).checked == 2

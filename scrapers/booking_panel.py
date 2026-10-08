@@ -200,6 +200,52 @@ def parse_booking_options(html: str) -> tuple[BookingOption, ...]:
     return tuple(options)
 
 
+#: Valeur d'une franchise non déterminée. Distincte de 0, qui signifie
+#: « explicitement exclu » et donc pénalisable.
+BAGGAGE_UNKNOWN = -1
+
+
+@dataclass(frozen=True)
+class BaggageAllowance:
+    """Franchise de l'ITINÉRAIRE — Google écrit « valables pour tout le voyage ».
+
+    `-1` (BAGGAGE_UNKNOWN) = non déterminé, et donc jamais pénalisé.
+    """
+    carry_on: int
+    checked: int
+    raw: str
+
+
+# « 1 free carry-on » : un cardinal.
+_CARRY_ON_RE = re.compile(r"(\d+) free carry-on", re.IGNORECASE)
+# « 1st checked bag free » : un ordinal. Le plus haut ordinal déclaré gratuit
+# est le nombre de soutes incluses.
+_CHECKED_RE = re.compile(r"(\d+)(?:st|nd|rd|th) checked bag free", re.IGNORECASE)
+
+
+def parse_baggage(html: str) -> BaggageAllowance:
+    """Franchise lue dans `div.DGndNd`.
+
+    Fonction pure : elle ne journalise rien. Quand elle rend `-1`, l'appelant
+    doit avertir en citant `raw` — sans quoi un changement de formulation côté
+    Google passerait inaperçu.
+    """
+    node = LexborHTMLParser(html).css_first("div.DGndNd")
+    if node is None:
+        return BaggageAllowance(
+            carry_on=BAGGAGE_UNKNOWN, checked=BAGGAGE_UNKNOWN, raw=""
+        )
+
+    raw = _collapse(node.text())
+    carry_on = _CARRY_ON_RE.search(raw)
+    checked = _CHECKED_RE.search(raw)
+    return BaggageAllowance(
+        carry_on=int(carry_on.group(1)) if carry_on else BAGGAGE_UNKNOWN,
+        checked=int(checked.group(1)) if checked else BAGGAGE_UNKNOWN,
+        raw=raw,
+    )
+
+
 def build_tfs(legs: Sequence[TfsLeg], *, trip: str) -> str:
     """Encode le paramètre `tfs` d'une URL Google Flights (base64 URL-safe)."""
     if trip not in _TRIP_CODES:
