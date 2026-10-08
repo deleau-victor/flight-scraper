@@ -1,0 +1,235 @@
+"""Décisions pures de l'enrichissement — aucun réseau."""
+from models import FlightOffer
+from scrapers.booking_enrichment import (
+    Ticket, apply_panels, cut_may_have_excluded, max_observed_discount,
+    outbound_segments_field, select_finalists, self_transfer_segments_field,
+    tickets_for_offer,
+)
+from scrapers.booking_panel import (
+    BaggageAllowance, BookingOption, BookingPanel, SegmentRef, TfsLeg,
+)
+
+D1, D2 = "2027-04-28", "2027-05-21"
+OUT_SEG = SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
+                     number="301", date=D1)
+RET_SEG = SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
+                     number="302", date=D2)
+OUT_LEG = TfsLeg(date=D1, from_iata="MAD", to_iata="LIM", segments=(OUT_SEG,))
+RET_LEG = TfsLeg(date=D2, from_iata="LIM", to_iata="MAD", segments=(RET_SEG,))
+
+INCLUDED = BaggageAllowance(carry_on=1, checked=1, raw="1 free carry-on1st checked bag free")
+NO_CHECKED = BaggageAllowance(carry_on=1, checked=0, raw="no checked bag")
+
+PANEL = BookingPanel(
+    options=(
+        BookingOption(vendor="Plus Ultra", price=676.0, is_airline=True),
+        BookingOption(vendor="lastminute.com", price=571.0, is_airline=False),
+    ),
+    baggage=INCLUDED,
+)
+
+
+def offer(**overrides):
+    base = dict(
+        source="google_flights", depart_date=D1, depart_jour="Wed",
+        retour_date=D2, retour_jour="Fri", nuits=23,
+        from_airport="MAD", to_airport="LIM",
+        prix_billet=676.0, transport_cost=0, arrival_transport_cost=0,
+        prix_total=676.0, prix_str="€676", compagnies="Plus Ultra",
+        escale="Nonstop", duree_min=730, duree_fmt="12h10", nb_escales=0,
+        score=676.0,
+    )
+    base.update(overrides)
+    return FlightOffer(**base)
+
+
+# ─── sérialisation gardée ───
+
+PARTIAL_LEG = TfsLeg(
+    date=D1, from_iata="CDG", to_iata="LIM",
+    segments=(SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                         number="1340", date=D1),),
+)
+VY_OUT = TfsLeg(date=D1, from_iata="CDG", to_iata="MAD",
+                segments=(SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
+                                     number="8472", date=D1),))
+VY_BACK = TfsLeg(date=D2, from_iata="MAD", to_iata="CDG",
+                 segments=(SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
+                                      number="8473", date=D2),))
+
+
+def test_outbound_segments_field_serialises_a_nonstop_leg():
+    assert outbound_segments_field(OUT_LEG) == "MAD-LIM-PU-301-20270428"
+
+
+def test_outbound_segments_field_is_empty_when_the_leg_stops_short():
+    # Le coeur du probleme : un CDG->LIM via AMS ne livre que CDG-AMS.
+    # Serialise, ce segment se relirait comme un troncon CDG->AMS coherent, et
+    # is_pinnable le validerait a tort. On refuse donc ICI, la ou la vraie
+    # destination est encore connue.
+    assert outbound_segments_field(PARTIAL_LEG) == ""
+
+
+def test_outbound_segments_field_is_empty_without_any_segment():
+    assert outbound_segments_field(TfsLeg(date=D1, from_iata="MAD", to_iata="LIM")) == ""
+
+
+def test_self_transfer_segments_field_makes_one_ticket_per_leg():
+    assert self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK]) == (
+        "CDG-MAD-VY-8472-20270428 | MAD-LIM-PU-301-20270428"
+        " | LIM-MAD-PU-302-20270521 | MAD-CDG-VY-8473-20270521"
+    )
+
+
+def test_self_transfer_segments_field_rejects_everything_if_one_leg_fails():
+    # Enrichir une partie seulement donnerait un prix qui ne correspond a
+    # aucun voyage reel.
+    assert self_transfer_segments_field([VY_OUT, PARTIAL_LEG]) == ""
+
+
+# ─── décomposition en billets ───
+
+def test_a_round_trip_offer_yields_one_ticket_with_the_return_left_bare():
+    # L offre ne connait que son aller : le retour est construit depuis ses
+    # propres champs, non epingle, pour que Task 10 le decouvre.
+    tickets = tickets_for_offer(offer(segments=outbound_segments_field(OUT_LEG)))
+    assert len(tickets) == 1
+    assert tickets[0].trip == "round-trip"
+    assert tickets[0].directions == 2
+    assert tickets[0].legs[0].segments == (OUT_SEG,)
+    assert tickets[0].legs[1].segments == ()
+    assert tickets[0].legs[1].from_iata == "LIM"
+    assert tickets[0].legs[1].to_iata == "MAD"
+    assert tickets[0].legs[1].date == D2
+
+
+def test_a_self_transfer_offer_yields_four_fully_pinned_one_way_tickets():
+    # Quatre billets d une direction chacun : c est ce qui fait payer la soute
+    # quatre fois. Et aucun n a besoin d epinglage, chacun etant complet.
+    field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
+    tickets = tickets_for_offer(offer(segments=field, self_transfer=True))
+    assert len(tickets) == 4
+    assert [t.trip for t in tickets] == ["one-way"] * 4
+    assert [t.directions for t in tickets] == [1, 1, 1, 1]
+    assert all(t.legs[0].segments for t in tickets)
+
+
+def test_tickets_for_offer_is_empty_without_segments():
+    assert tickets_for_offer(offer(segments="")) == ()
+
+
+# ─── coupe au top-N ───
+
+def test_select_finalists_cuts_on_score():
+    offers = [offer(score=s, prix_billet=s) for s in (900, 700, 800, 600)]
+    finalists, rest = select_finalists(offers, top_n=2)
+    assert [o.score for o in finalists] == [600, 700]
+    assert [o.score for o in rest] == [800, 900]
+
+
+def test_select_finalists_handles_fewer_offers_than_the_cut():
+    finalists, rest = select_finalists([offer(score=600)], top_n=25)
+    assert len(finalists) == 1
+    assert rest == []
+
+
+# ─── D_max et garde-fou ───
+
+def test_max_observed_discount_is_measured_not_assumed():
+    offers = [
+        offer(prix_billet=676.0, prix_reservable=571.0),   # 15,5 %
+        offer(prix_billet=700.0, prix_reservable=700.0),   # 0 %
+    ]
+    assert round(max_observed_discount(offers), 3) == round((676 - 571) / 676, 3)
+
+
+def test_max_observed_discount_ignores_unenriched_offers():
+    """prix_reservable à 0 signifie « pas de panneau lu », pas « gratuit »."""
+    assert max_observed_discount([offer(prix_billet=676.0, prix_reservable=0.0)]) == 0.0
+
+
+def test_cut_names_the_offer_that_could_have_won():
+    """Le rang N+1 à 650 € affiché, remisé de 15,5 %, tombe à 549 € — sous les
+    571 € du meilleur enrichi. Il faut le dire, pas le taire."""
+    finalists = [offer(score=571.0, prix_reservable=571.0, prix_billet=676.0)]
+    rest = [offer(score=650.0, prix_billet=650.0, compagnies="LEVEL")]
+    excluded = cut_may_have_excluded(finalists, rest, discount=0.155)
+    assert excluded is not None
+    assert excluded.compagnies == "LEVEL"
+
+
+def test_cut_stays_silent_when_no_offer_could_have_won():
+    finalists = [offer(score=571.0, prix_reservable=571.0, prix_billet=676.0)]
+    rest = [offer(score=1200.0, prix_billet=1200.0)]
+    assert cut_may_have_excluded(finalists, rest, discount=0.155) is None
+
+
+def test_cut_is_silent_without_any_remaining_offer():
+    finalists = [offer(score=571.0, prix_reservable=571.0)]
+    assert cut_may_have_excluded(finalists, [], discount=0.155) is None
+
+
+# ─── application d'un panneau ───
+
+def test_apply_panels_takes_the_cheapest_vendor_not_the_first_row():
+    """Le piège mesuré : la ligne 0 est la compagnie, à 676 € contre 571 €."""
+    enriched = apply_panels(offer(), [PANEL], requirement="checked")
+    assert enriched.prix_reservable == 571.0
+    assert enriched.vendeur == "lastminute.com"
+
+
+def test_apply_panels_keeps_the_displayed_price_auditable():
+    enriched = apply_panels(offer(prix_billet=676.0), [PANEL], requirement="checked")
+    assert enriched.prix_billet == 676.0
+    assert enriched.prix_reservable == 571.0
+
+
+def test_apply_panels_sums_the_price_over_several_tickets():
+    """Un self-transfer paie chaque billet — et décroche une remise sur chacun."""
+    cheap = BookingPanel(
+        options=(BookingOption(vendor="Kiwi.com", price=120.0, is_airline=False),),
+        baggage=INCLUDED,
+    )
+    enriched = apply_panels(offer(), [PANEL, cheap], requirement="checked")
+    assert enriched.prix_reservable == 691.0
+    assert enriched.vendeur == "lastminute.com + Kiwi.com"
+
+
+def test_apply_panels_rescoring_uses_the_bookable_price():
+    enriched = apply_panels(offer(score=676.0), [PANEL], requirement="checked")
+    assert enriched.score < 676.0
+
+
+def test_apply_panels_charges_the_missing_bag_once_per_direction(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "BAGGAGE_CHECKED_COST_ONE_WAY", 35)
+    panel = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
+    enriched = apply_panels(offer(), [panel], requirement="checked")
+    assert enriched.baggage_penalty == 70.0
+
+
+def test_apply_panels_ignores_the_bag_in_cabin_mode(monkeypatch):
+    import config
+    monkeypatch.setattr(config, "BAGGAGE_CHECKED_COST_ONE_WAY", 35)
+    panel = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
+    enriched = apply_panels(offer(), [panel], requirement="cabin")
+    assert enriched.baggage_penalty == 0.0
+
+
+def test_apply_panels_records_the_vendor_list_for_the_interface():
+    enriched = apply_panels(offer(), [PANEL], requirement="checked")
+    assert enriched.booking_options == "*Plus Ultra:676;lastminute.com:571"
+
+
+def test_apply_panels_records_the_baggage_detail_per_ticket():
+    enriched = apply_panels(offer(), [PANEL], requirement="checked")
+    assert enriched.baggage_detail == "cabine=1,soute=1"
+
+
+def test_apply_panels_without_any_panel_leaves_the_offer_untouched():
+    """Aucun panneau lu : on garde le prix affiché, et on ne pénalise rien."""
+    original = offer()
+    enriched = apply_panels(original, [], requirement="checked")
+    assert enriched.prix_reservable == original.prix_billet
+    assert enriched.vendeur == ""
+    assert enriched.baggage_penalty == 0.0
