@@ -26,13 +26,13 @@ def test_deduplicates_legs_shared_across_combos():
     """COMBO_A et COMBO_B partagent les dates et le départ : les requêtes leg1
     et leg4 sont identiques, elles ne doivent apparaître qu'une fois. C'est tout
     l'intérêt de la passe collect."""
-    seules = collect_leg_queries([COMBO_A], ["MAD"])
-    deux = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    assert len(seules) == 6
+    single_combo = collect_leg_queries([COMBO_A], ["MAD"])
+    two_combos = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    assert len(single_combo) == 6
     # +2 seulement : leg2 MAD->CUZ et leg3 CUZ->MAD. Les 4 autres sont partagées.
-    assert len(deux) == 8
-    assert (date(2026, 11, 20), "MAD", "CUZ") in deux
-    assert (date(2026, 12, 13), "CUZ", "MAD") in deux
+    assert len(two_combos) == 8
+    assert (date(2026, 11, 20), "MAD", "CUZ") in two_combos
+    assert (date(2026, 12, 13), "CUZ", "MAD") in two_combos
 
 
 def test_distinct_dates_are_not_deduplicated():
