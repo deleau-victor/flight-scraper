@@ -475,9 +475,7 @@ minimaux annotés, selon la convention de `google_flights_layovers.html` :
 | `booking_panel_vendors.html` | 4 vendeurs en-US + bloc bagage ; ligne 0 = compagnie, la plus chère |
 | `google_flights_segments.html` | 3 itinéraires, dont 1 direct complet (`CDG-LIM-AF-500`) et 2 à escale incomplets ; attribut répété 3× par ligne, donc déduplication requise |
 | `booking_return_options.html` | liste de retours à aller épinglé, segment `LIM-MAD-PU-302-20270521` |
-
-Une quatrième reste **à capturer** : une page de réservation **sans** soute
-incluse (voir §10). Elle conditionne le parsing de `checked == 0`.
+| `booking_panel_no_checked_bag.html` | panneau CDG→BCN, Air France, tarif de base ; conditionne `checked == 0` (voir §10) |
 
 Tests d'encodage : `build_tfs` doit reproduire une URL réelle octet pour octet.
 C'est le test le plus précieux du lot, parce qu'une erreur d'un seul octet dans
@@ -500,11 +498,15 @@ résultats contient la chaîne complète des vols (les tronçons BOG→LIM `AV 4
 projet sait déjà parser le JSON RPC de Google — `calendar_picker_scraper.py`
 contient `strip_xssi_prefix`. C'est une extension, pas une refonte.
 
-**La formulation « pas de soute incluse » n'a pas été observée.** Tous les cas
-mesurés incluent une soute. Le parseur ne doit donc pas inventer de motif : ce
-qu'il ne reconnaît pas devient `-1` avec un avertissement citant le texte brut.
-La première tâche d'implémentation capture une fixture sur un itinéraire qui
-facture la soute.
+**La formulation « pas de soute incluse » a été observée** sur CDG→BCN, Air
+France, tarif de base (2026-12-08) : `« 1st checked bag available for a fee »`
+— capturée dans `booking_panel_no_checked_bag.html`. Elle est reconnue par un
+motif distinct de celui d'inclusion (`_NO_CHECKED_RE`), qui rend `checked == 0`
+plutôt que `-1` : c'est ce qui active la pénalité de soute en pratique. Le même
+bloc porte aussi `« 1 carry-on bag available for a fee »` pour le cabine, hors
+périmètre de cette capture — il reste donc lu comme `-1`, conservateur. Un
+texte encore non reconnu produit toujours `-1` avec un avertissement citant le
+texte brut.
 
 **La liste de vendeurs dépend de la session.** Une session anonyme en rend 4,
 une session connectée 13. Le minimum a coïncidé deux fois sur deux (571/571 et

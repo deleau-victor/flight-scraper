@@ -211,6 +211,29 @@ def test_parse_baggage_reads_a_higher_ordinal_as_more_free_bags():
     assert parse_baggage(html).checked == 2
 
 
+def test_parse_baggage_recognises_an_excluded_checked_bag():
+    """La formulation d'exclusion, capturée sur une vraie page (CDG→BCN, Air
+    France, tarif de base).
+
+    Avant cette fixture, un vol sans soute se lisait « inconnu » et n'était
+    jamais pénalisé. Ce test est ce qui active la pénalité.
+    """
+    html = (FIXTURES / "booking_panel_no_checked_bag.html").read_text(encoding="utf-8")
+    allowance = parse_baggage(html)
+    assert allowance.checked == 0
+    assert "1st checked bag available for a fee" in allowance.raw
+
+
+def test_an_excluded_bag_is_not_the_same_as_an_unknown_one():
+    """0 et -1 doivent rester distincts : l'un se paie, l'autre s'ignore."""
+    excluded = parse_baggage(
+        (FIXTURES / "booking_panel_no_checked_bag.html").read_text(encoding="utf-8")
+    )
+    unknown = parse_baggage('<div class="DGndNd">Baggage policy varies</div>')
+    assert excluded.checked == 0
+    assert unknown.checked == -1
+
+
 def test_format_booking_options_separates_tickets_and_vendors():
     tickets = [
         (BookingOption(vendor="Plus Ultra", price=676.0, is_airline=True),

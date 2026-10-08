@@ -221,6 +221,12 @@ _CARRY_ON_RE = re.compile(r"(\d+) free carry-on", re.IGNORECASE)
 # « 1st checked bag free » : un ordinal. Le plus haut ordinal déclaré gratuit
 # est le nombre de soutes incluses.
 _CHECKED_RE = re.compile(r"(\d+)(?:st|nd|rd|th) checked bag free", re.IGNORECASE)
+# Motif d'EXCLUSION, capturé en direct sur CDG→BCN (Air France, tarif de
+# base — cf. booking_panel_no_checked_bag.html) : « 1st checked bag available
+# for a fee ». Distinct du motif d'inclusion ci-dessus (« free » n'y apparaît
+# jamais) : « 0 » se paie, « -1 » s'ignore, et les confondre reviendrait soit
+# à inventer un coût, soit à taire une donnée.
+_NO_CHECKED_RE = re.compile(r"checked bag available for a fee", re.IGNORECASE)
 
 
 def parse_baggage(html: str) -> BaggageAllowance:
@@ -239,9 +245,15 @@ def parse_baggage(html: str) -> BaggageAllowance:
     raw = _collapse(node.text())
     carry_on = _CARRY_ON_RE.search(raw)
     checked = _CHECKED_RE.search(raw)
+    if checked:
+        checked_count = int(checked.group(1))
+    elif _NO_CHECKED_RE.search(raw):
+        checked_count = 0
+    else:
+        checked_count = BAGGAGE_UNKNOWN
     return BaggageAllowance(
         carry_on=int(carry_on.group(1)) if carry_on else BAGGAGE_UNKNOWN,
-        checked=int(checked.group(1)) if checked else BAGGAGE_UNKNOWN,
+        checked=checked_count,
         raw=raw,
     )
 
