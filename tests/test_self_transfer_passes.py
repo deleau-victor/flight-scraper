@@ -259,7 +259,64 @@ def test_combine_offers_keeps_best_per_combo_and_hub():
 
 
 def test_combine_offers_skips_hub_equal_to_departure():
-    assert combine_offers([COMBO_A], ["CDG"], _coherent_legs()) == []
+    """La garde `hub == dep` doit être CE QUI empêche l'offre.
+
+    Piège démontré par mutation : avec la fixture nominale, `legs2` et `legs3`
+    sont de toute façon absents pour hub=CDG (elle ne contient que CDG↔MAD et
+    MAD↔LIM), donc `if not legs2 or not legs3: continue` rend [] même sans la
+    garde. Le test vérifiait alors « pas de vol direct CDG→LIM », pas la garde.
+
+    On ajoute donc des legs qui rendraient l'offre constructible si la garde
+    disparaissait : retirer `if hub == dep` doit faire échouer ce test.
+    """
+    legs = _coherent_legs()
+    # Des legs CDG→CDG et CDG→LIM plausibles : sans la garde, la combinatoire
+    # aurait de quoi travailler et produirait une offre absurde.
+    legs[(date(2026, 11, 20), "CDG", "CDG")] = [
+        _Leg("Factice", "€10",
+             "8:00 AM on Friday, Nov 20",
+             "9:00 AM on Friday, Nov 20")]
+    legs[(date(2026, 11, 20), "CDG", "LIM")] = [
+        _Leg("Factice", "€500",
+             "4:00 PM on Friday, Nov 20",
+             "11:00 PM on Friday, Nov 20", "12 hr 0 min")]
+    legs[(date(2026, 12, 13), "LIM", "CDG")] = [
+        _Leg("Factice", "€480",
+             "1:00 AM on Sunday, Dec 13",
+             "8:00 AM on Sunday, Dec 13", "12 hr 0 min")]
+    legs[(date(2026, 12, 13), "CDG", "CDG")] = [
+        _Leg("Factice", "€10",
+             "2:00 PM on Sunday, Dec 13",
+             "3:00 PM on Sunday, Dec 13")]
+
+    assert combine_offers([COMBO_A], ["CDG"], legs) == []
+
+
+def test_combine_offers_skips_hub_equal_to_arrival():
+    """Symétrique de la précédente : la garde couvre aussi `hub == arrival`.
+
+    Même construction — les legs fournis rendraient l'offre constructible si
+    la garde ne s'appliquait pas à l'arrivée.
+    """
+    legs = _coherent_legs()
+    legs[(date(2026, 11, 20), "CDG", "LIM")] = [
+        _Leg("Factice", "€500",
+             "8:00 AM on Friday, Nov 20",
+             "10:00 AM on Friday, Nov 20")]
+    legs[(date(2026, 11, 20), "LIM", "LIM")] = [
+        _Leg("Factice", "€10",
+             "4:00 PM on Friday, Nov 20",
+             "5:00 PM on Friday, Nov 20")]
+    legs[(date(2026, 12, 13), "LIM", "LIM")] = [
+        _Leg("Factice", "€10",
+             "1:00 AM on Sunday, Dec 13",
+             "2:00 AM on Sunday, Dec 13")]
+    legs[(date(2026, 12, 13), "LIM", "CDG")] = [
+        _Leg("Factice", "€480",
+             "2:00 PM on Sunday, Dec 13",
+             "4:00 PM on Sunday, Dec 13", "12 hr 0 min")]
+
+    assert combine_offers([COMBO_A], ["LIM"], legs) == []
 
 
 async def test_full_pipeline_without_network(monkeypatch):
@@ -288,3 +345,57 @@ def test_run_self_transfer_builder_without_hub_does_not_raise():
     from scrapers.self_transfer_builder import run_self_transfer_builder
 
     assert run_self_transfer_builder([], hubs=[]) == []
+
+
+def test_resolve_hubs_honours_explicit_override(monkeypatch, capsys):
+    """Une liste non vide dans la config court-circuite Phase 0.
+
+    Sans cette assertion, un câblage qui ignorerait l'override et lancerait la
+    découverte à chaque run passerait inaperçu — et coûterait plusieurs minutes.
+    """
+    import main
+    import config
+
+    monkeypatch.setattr(config, "SELF_TRANSFER_HUBS", ["YUL", "MAD"])
+    assert main.resolve_hubs() == ["YUL", "MAD"]
+    assert "forcés par config" in capsys.readouterr().out
+
+
+def test_resolve_hubs_skips_when_discovery_disabled(monkeypatch, capsys):
+    """USE_HUB_DISCOVERY=False avec un override vide → aucun hub, et c'est dit.
+
+    `aucune dégradation silencieuse` : rendre [] sans rien annoncer laisserait
+    croire que la découverte a tourné et n'a rien trouvé.
+    """
+    import main
+    import config
+
+    monkeypatch.setattr(config, "SELF_TRANSFER_HUBS", None)
+    monkeypatch.setattr(config, "USE_HUB_DISCOVERY", False)
+    assert main.resolve_hubs() == []
+    assert "USE_HUB_DISCOVERY=False" in capsys.readouterr().out
+
+
+def test_resolve_hubs_delegates_to_discovery(monkeypatch):
+    """Sinon, Phase 0 est appelée avec les aéroports d'arrivée de la config.
+
+    Vérifie l'argument passé, pas seulement le retour : un câblage qui
+    appellerait discover_hubs() sans arguments, ou avec la mauvaise liste,
+    rendrait les bons hubs en apparence tout en cherchant ailleurs.
+    """
+    import main
+    import config
+    from scrapers import hub_discovery
+
+    seen_args = {}
+
+    def fake_discover(arrival_airports, *, force_refresh=False):
+        seen_args["arrivals"] = list(arrival_airports)
+        return ["MAD", "BCN"]
+
+    monkeypatch.setattr(config, "SELF_TRANSFER_HUBS", None)
+    monkeypatch.setattr(config, "USE_HUB_DISCOVERY", True)
+    monkeypatch.setattr(hub_discovery, "discover_hubs", fake_discover)
+
+    assert main.resolve_hubs() == ["MAD", "BCN"]
+    assert seen_args["arrivals"] == list(config.ARRIVAL_AIRPORTS)
