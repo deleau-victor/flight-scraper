@@ -173,16 +173,19 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
 
         row_style = "bold" if f.is_best else None
 
-        # Une franchise inconnue s'affiche « ? » et non « 0 » (ni « — », qui
-        # se lirait comme une exclusion) : l'inconnu ne doit pas se lire comme
-        # une exclusion. « soute=-1 » est la marque littérale de
-        # BAGGAGE_UNKNOWN dans `baggage_detail` (cf. apply_panels).
-        if not f.baggage_detail or "soute=-1" in f.baggage_detail:
+        # I1 — le badge doit refléter ce que le SCORE a facturé, pas une
+        # sous-chaîne de `baggage_detail` : sur un self-transfer réel, 3
+        # tronçons sur 4 pouvaient manquer leur soute (`baggage_penalty` >
+        # 0) tout en affichant 🧳 parce qu'UN SEUL tronçon la portait
+        # (« soute=1 » matchait n'importe où dans la chaîne). « ? » reste
+        # piloté sur `-1` (BAGGAGE_UNKNOWN, cf. apply_panels) : une franchise
+        # non déterminée ne doit jamais se lire comme une exclusion.
+        if not f.baggage_detail or "-1" in f.baggage_detail:
             bag = "?"
-        elif "soute=1" in f.baggage_detail:
+        elif f.baggage_penalty == 0:
             bag = "🧳"
         else:
-            bag = "—"
+            bag = f"+{f.baggage_penalty:.0f}€"
 
         table.add_row(
             idx,

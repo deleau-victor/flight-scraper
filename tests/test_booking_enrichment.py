@@ -272,8 +272,26 @@ def test_apply_panels_records_the_vendor_list_for_the_interface():
 
 
 def test_apply_panels_records_the_baggage_detail_per_ticket():
+    """Préfixé par la route (spec §6) : sans lui, sur une offre à plusieurs
+    billets, on ne peut pas savoir QUEL tronçon n'est pas couvert (I1)."""
     enriched = apply_panels(offer(), [PANEL], requirement="checked")
-    assert enriched.baggage_detail == "cabine=1,soute=1"
+    assert enriched.baggage_detail == "MAD→LIM:cabine=1,soute=1"
+
+
+def test_apply_panels_prefixes_each_self_transfer_ticket_with_its_own_route():
+    """4 billets, 4 routes distinctes : sans le préfixe, les 4 segments de
+    `baggage_detail` seraient indiscernables les uns des autres."""
+    field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
+    bagless = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
+    enriched = apply_panels(
+        offer(segments=field, self_transfer=True),
+        [PANEL, bagless, bagless, PANEL],
+        requirement="checked",
+    )
+    assert enriched.baggage_detail == (
+        "CDG→MAD:cabine=1,soute=1 | MAD→LIM:cabine=1,soute=0"
+        " | LIM→MAD:cabine=1,soute=0 | MAD→CDG:cabine=1,soute=1"
+    )
 
 
 def test_apply_panels_without_any_panel_leaves_the_offer_untouched():

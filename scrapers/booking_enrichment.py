@@ -163,6 +163,13 @@ def apply_panels(
     # l'invariant documenté sur `offer.segments`). Il ne couvre ici que les
     # offres de test qui omettent `segments`.
     directions = [t.directions for t in tickets] or [2] * len(panels)
+    # Même repli que `directions` ci-dessus, pour la même raison : les offres
+    # de test qui omettent `segments` n'ont pas de billets pour nommer leurs
+    # tronçons, donc on retombe sur la route globale de l'offre.
+    routes = (
+        [f"{t.legs[0].from_iata}→{t.legs[0].to_iata}" for t in tickets]
+        or [f"{offer.from_airport}→{offer.to_airport}"] * len(panels)
+    )
 
     bookable = sum(panel.cheapest.price for panel in panels)
     vendors = " + ".join(panel.cheapest.vendor for panel in panels)
@@ -170,9 +177,11 @@ def apply_panels(
         [(panel.baggage, directions[i]) for i, panel in enumerate(panels)],
         requirement,
     )
+    # Préfixé par la route (spec §6) : sur une offre à 4 billets self-transfer,
+    # sans lui on ne peut même pas savoir QUEL tronçon n'est pas couvert.
     detail = " | ".join(
-        f"cabine={panel.baggage.carry_on},soute={panel.baggage.checked}"
-        for panel in panels
+        f"{routes[i]}:cabine={panel.baggage.carry_on},soute={panel.baggage.checked}"
+        for i, panel in enumerate(panels)
     )
 
     return replace(

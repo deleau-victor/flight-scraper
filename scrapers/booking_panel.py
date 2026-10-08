@@ -218,8 +218,17 @@ class BaggageAllowance:
 
 # « 1 free carry-on » : un cardinal.
 _CARRY_ON_RE = re.compile(r"(\d+) free carry-on", re.IGNORECASE)
-# « 1st checked bag free » : un ordinal. Le plus haut ordinal déclaré gratuit
-# est le nombre de soutes incluses.
+# « 1st checked bag free » : un ordinal. `.search()` rend le PREMIER motif
+# trouvé dans le texte, PAS le plus haut ordinal déclaré gratuit — un tarif
+# qui écrirait « 1st checked bag free, 2nd checked bag free » (deux soutes
+# gratuites) lirait ici `checked=1`, pas 2.
+# NE PAS « corriger » en balayant tous les motifs pour en prendre le max()
+# sans décision explicite du propriétaire : c'est un changement de sens sur
+# une donnée déjà persistée (`baggage_detail`, CSV), pas une correction de
+# bug. Aujourd'hui il serait d'ailleurs sans effet observable — aucun
+# appelant ne distingue 1 de 2 soutes gratuites, ni `compute_baggage_penalty`
+# (ne teste que `checked == 0`) ni le badge bagage de reporting.py:183-188
+# (piloté sur `baggage_penalty`, pas sur la valeur exacte de `checked`).
 _CHECKED_RE = re.compile(r"(\d+)(?:st|nd|rd|th) checked bag free", re.IGNORECASE)
 # Motif d'EXCLUSION, capturé en direct sur CDG→BCN (Air France, tarif de
 # base — cf. booking_panel_no_checked_bag.html) : « 1st checked bag available
