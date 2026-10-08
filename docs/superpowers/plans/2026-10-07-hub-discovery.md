@@ -2442,6 +2442,7 @@ Deuxième passe. Isolée de la combinatoire : elle ne fait que résoudre un ense
 Ajouter à `tests/test_self_transfer_passes.py` :
 
 ```python
+from scrapers import self_transfer_builder
 from scrapers.self_transfer_builder import fetch_legs_async
 
 
@@ -2458,7 +2459,12 @@ class _Leg:
         self.stops = 0
 
 
-async def test_fetch_legs_one_request_per_key():
+async def test_fetch_legs_one_request_per_key(monkeypatch):
+    # Throttle neutralisé : le `search` injecté n'appelle aucun service distant,
+    # il n'y a personne à ménager. Les bornes sont importées dans le namespace du
+    # module, donc on patche le module — patcher `config` serait sans effet.
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
     calls = []
 
     def search(date_dep, from_ap, to_ap, max_results):
@@ -2473,8 +2479,11 @@ async def test_fetch_legs_one_request_per_key():
     assert set(legs) == queries
 
 
-async def test_fetch_legs_isolates_failures():
+async def test_fetch_legs_isolates_failures(monkeypatch):
     """Une recherche qui lève ne doit pas faire tomber les autres."""
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
+
     def search(date_dep, from_ap, to_ap, max_results):
         if to_ap == "MAD" and from_ap == "CDG":
             raise RuntimeError("timeout simulé")
@@ -2494,13 +2503,61 @@ async def test_fetch_legs_empty_set():
     assert await fetch_legs_async(set(), search=_never_called) == {}
 
 
-async def test_fetch_legs_normalises_none_to_empty_list():
+async def test_fetch_legs_normalises_none_to_empty_list(monkeypatch):
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
+
     def search(date_dep, from_ap, to_ap, max_results):
         return None
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     legs = await fetch_legs_async(queries, search=search)
     assert all(v == [] for v in legs.values())
+
+async def test_fetch_legs_aggregates_errors_in_one_warning(monkeypatch, capsys):
+    """Les échecs sont annoncés une fois, agrégés — pas un message par clé.
+
+    `aucune dégradation silencieuse` exige de nommer le signal perdu ; la règle
+    d'agrégation évite qu'un balayage de 200 clés noie la sortie.
+    """
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
+
+    def search(date_dep, from_ap, to_ap, max_results):
+        raise RuntimeError("timeout simulé")
+
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+
+    # Toutes les clés restent présentes, avec [] : le contrat avec Task 11 tient.
+    assert set(legs) == queries
+    assert all(v == [] for v in legs.values())
+
+    out = capsys.readouterr().out
+    # Un seul ⚠️ pour les 6 clés en erreur, pas six.
+    assert out.count("⚠️") == 1
+    assert "6 recherche(s) one-way en erreur" in out
+
+
+async def test_fetch_legs_survives_post_call_exception(monkeypatch):
+    """Une exception APRÈS l'appel réseau ne doit pas avorter le balayage.
+
+    Le throttle est le seul code qui tourne entre l'appel et l'écriture ; des
+    bornes invalides le font lever pour toutes les clés simultanément. Sans un
+    try englobant, la première exception s'échapperait vers asyncio.gather et
+    ferait perdre les clés déjà résolues.
+    """
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", None)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", None)
+
+    def search(date_dep, from_ap, to_ap, max_results):
+        return [_Leg("Test", "€100", "", "")]
+
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+
+    # Le balayage rend bien un dict complet au lieu de lever.
+    assert set(legs) == queries
 ```
 
 - [ ] **Step 2: Lancer le test pour vérifier qu'il échoue**
@@ -2528,22 +2585,44 @@ async def fetch_legs_async(
     search = search or search_one_way
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
     results: dict[tuple[date, str, str], list] = {}
+    errors: list[str] = []
     lock = asyncio.Lock()
 
     async def resolve(key: tuple[date, str, str]):
         date_dep, from_ap, to_ap = key
-        async with semaphore:
-            try:
+        # Le try englobe TOUT le corps, pas seulement l'appel réseau. Une
+        # exception dans le throttle (random.uniform sur des bornes mal
+        # configurées) ou dans l'écriture sous verrou s'échapperait vers
+        # asyncio.gather — appelé sans return_exceptions=True — et perdrait
+        # toutes les clés déjà résolues, pas seulement celle-ci. La fonction
+        # sœur probe_leg1_prices_async porte la même structure pour la même
+        # raison ; elle n'a pas de throttle, donc ce risque est propre à ici.
+        try:
+            async with semaphore:
                 flights = await asyncio.to_thread(
                     search, date_dep, from_ap, to_ap, SELF_TRANSFER_LEGS_PER_SEARCH,
                 )
-            except Exception:
-                flights = []
-            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
-        async with lock:
-            results[key] = flights or []
+                # Throttle dans le sémaphore : le worker reste occupé pendant
+                # la pause, comme fast_flights_scraper.process_combo.
+                await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
+            async with lock:
+                results[key] = flights or []
+        except Exception as exc:
+            async with lock:
+                results[key] = []
+                errors.append(f"{from_ap}→{to_ap} {date_dep} ({exc!r})")
 
     await asyncio.gather(*(resolve(key) for key in queries))
+
+    # Agrégé, pas un message par clé : un balayage sur un scraper connu pour
+    # ses timeouts en produirait des dizaines (le run live de Phase 0 en a
+    # loggé ~60 depuis les aéroports low-cost).
+    if errors:
+        apercu = ", ".join(sorted(errors)[:10])
+        reste = f" … (+{len(errors) - 10})" if len(errors) > 10 else ""
+        print(f"⚠️  {len(errors)} recherche(s) one-way en erreur, "
+              f"ignorée(s) : {apercu}{reste}")
+
     return results
 ```
 
