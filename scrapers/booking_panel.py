@@ -24,7 +24,6 @@ n'épinglant que l'aller.
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import re
 from collections.abc import Awaitable, Callable, Sequence
@@ -393,8 +392,14 @@ def is_pinnable(leg: TfsLeg) -> bool:
 
 @dataclass(frozen=True)
 class ItineraryRow:
-    """Une ligne de résultats : son prix affiché et ses segments connus."""
-    price: float
+    """Une ligne de résultats : son prix affiché et ses segments connus.
+
+    `price` est `None` quand le texte du prix ne correspond pas au format
+    attendu — p.ex. une capture fr-FR (« 681 € ») face au motif en-US. C'est
+    une donnée absente, pas une donnée défavorable : `resolve_return_segments_async`
+    décide de son importance selon qu'il y a ou non un choix à faire.
+    """
+    price: float | None
     segments: tuple[SegmentRef, ...]
 
 
@@ -411,11 +416,11 @@ def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
         match = _PRICE_RE.search(_collapse(price_node.text()))
         # Une capture fr-FR écrit « 681 € » (chiffres avant le symbole) : le
         # motif, calé sur l'en-US de Task 3, ne matche pas. On garde quand
-        # même la ligne — c'est ses SEGMENTS qu'on veut — avec un prix
-        # sentinelle qui ne gagnera jamais une comparaison « moins cher ».
+        # même la ligne — c'est ses SEGMENTS qu'on veut — avec `price=None` :
+        # une donnée absente ne doit pas se déguiser en donnée défavorable.
         price = (
             float(match.group(1).replace(",", ""))
-            if match is not None else float("inf")
+            if match is not None else None
         )
         rows.append(ItineraryRow(
             price=price,
@@ -505,7 +510,21 @@ async def resolve_return_segments_async(
     rows = [row for row in parse_itinerary_rows(html) if row.segments]
     if not rows:
         return None
-    return min(rows, key=lambda row: row.price).segments
+
+    # Un seul candidat : il n'y a aucun choix à faire, et un prix illisible est
+    # donc sans objet. C'est le cas de la fixture fr-FR, dont le prix
+    # « 681 € » ne correspond pas au format en-US.
+    if len(rows) == 1:
+        return rows[0].segments
+
+    # Plusieurs candidats : il faut des prix pour choisir. Si aucun n'est
+    # lisible, on ne choisit PAS arbitrairement — on échoue, et l'appelant
+    # verra `return-segments:empty`. Rendre la première ligne en la présentant
+    # comme la moins chère serait un résultat faux présenté avec confiance.
+    priced = [row for row in rows if row.price is not None]
+    if not priced:
+        return None
+    return min(priced, key=lambda row: row.price).segments
 
 
 async def fetch_panel_async(

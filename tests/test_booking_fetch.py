@@ -1,8 +1,6 @@
 """Récupération du panneau, transport injecté — aucun réseau."""
 from pathlib import Path
 
-import pytest
-
 from scrapers.booking_panel import (
     BaggageAllowance, BookingOption, ItineraryRow, PanelResult, SegmentRef,
     TfsLeg, booking_url, fetch_panel_async, is_pinnable, parse_itinerary_rows,
@@ -135,6 +133,38 @@ async def test_resolve_return_segments_returns_none_when_no_row():
         [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher("<div></div>")
     )
     assert segments is None
+
+
+async def test_resolve_return_segments_accepts_a_single_row_without_a_readable_price():
+    """Un seul candidat : aucun choix à faire, le prix est sans objet.
+
+    C'est le cas de la fixture fr-FR, dont « 681 € » ne correspond pas au
+    format en-US que le parseur attend.
+    """
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US",
+        fetch=_fetcher(_fixture("booking_return_options.html")),
+    )
+    assert segments == (RET_SEG,)
+
+
+async def test_resolve_return_segments_refuses_to_choose_without_any_price():
+    """Plusieurs candidats, aucun prix lisible : on échoue au lieu de prendre
+    la première ligne en la présentant comme la moins chère.
+
+    C'est la garantie que le sentinelle `inf` avait fait disparaître.
+    """
+    html = """
+    <div jsname="IWWDBc"><ul class="Rk10dc">
+      <li class="pIav2d"><div class="YMlIz FpEdX">900 €</div>
+        <div data-travelimpactmodelwebsiteurl="x?itinerary=LIM-MAD-PU-900-20270521"></div></li>
+      <li class="pIav2d"><div class="YMlIz FpEdX">400 €</div>
+        <div data-travelimpactmodelwebsiteurl="x?itinerary=LIM-MAD-PU-400-20270521"></div></li>
+    </ul></div>
+    """
+    assert await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    ) is None
 
 
 # ─── fetch_panel_async ───
