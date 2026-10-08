@@ -512,26 +512,36 @@ conventions d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`
 sur le même itinéraire). C'est le vol **tel que Google le nomme pour
 le `tfs`** — donc exactement ce qu'il faut lui renvoyer.
 
-**La limite n'est levée qu'à l'ALLER.** Mesuré sur un run complet CDG→LIM
-(2027-04-28 → 2027-05-21, 3 combinaisons) : aucune offre n'a été enrichie,
-avec `return-segments:mismatch` sur les trois. `resolve_return_segments_async`
-lit le segment retour par `parse_itinerary_rows`, donc par l'attribut DOM qui
-ne porte que le premier segment — il ne passe pas par
-`parse_segment_chains`. Un retour LIM→CDG via Bogotá rend `LIM→BOG AV52`,
-que `is_pinnable` rejette à juste titre comme ne couvrant pas le tronçon.
+**Aller ET retour, vérifié bout en bout.** La limite n'était d'abord levée
+qu'à l'aller : un premier run CDG→LIM (2027-04-28 → 2027-05-21) n'enrichissait
+rien, avec `return-segments:mismatch` sur les trois offres, parce que
+`resolve_return_segments_async` lisait le segment retour par l'attribut DOM à
+un seul segment. `parse_itinerary_rows` cherche désormais la chaîne complète
+dans le blob `ds:1` de la page de retours, qui le porte bien — vérifié en
+direct : `LIM-BOG AV52 + BOG-CDG AV54` y figure en entier.
 
-La page de retours étant elle aussi une page `/travel/flights/search`, elle
-porte en principe le même blob `ds:1` : l'extension est la même que celle
-déjà faite pour l'aller. Non faite.
+Le même run rend maintenant **3 offres enrichies sur 3**, dont un prix
+d'agence sur une correspondance :
 
-**La clé de l'index ne suffit pas.** `parse_segment_chains` indexe par le
-PREMIER segment `(départ, arrivée, compagnie, numéro)`, et deux itinéraires
-distincts peuvent le partager — observé deux fois sur CDG→LIM :
-`('CDG','BOG','AV','55')` et `('CDG','BCN','VY','8061')`, cette dernière
-portant `BCN-LIM LL2611` contre `BCN-LIM IB2611`. La garde conserve la
-première variante en avertissant une fois, ce qui n'est juste que si les
-variantes sont équivalentes. Le désambiguïsateur est disponible des deux
-côtés et inutilisé : la suite des IATA d'escale.
+| Chaîne aller | Réservable | Vendeur |
+|---|---|---|
+| `CDG-YUL AC871 + YUL-LIM AC88` | 733 € | Air Canada |
+| `CDG-BOG AV55 + BOG-LIM AV51` | 945 € | Justfly.com |
+
+**La clé de l'index, et ce qu'elle ne fait pas.** `parse_segment_chains`
+indexe par le premier segment ET la suite des IATA d'escale (`chain_key`).
+Cela sépare deux chaînes de même premier segment mais de nombre d'escales
+différent, ou divergeant sur un aéroport intermédiaire au-delà du premier.
+
+Cela ne sépare PAS la seule collision mesurée : `CDG-BCN VY8061` continuant
+en `BCN-LIM LL2611` ou `BCN-LIM IB2611` — des jumelles code-share, même
+chemin, même numéro, deux codes de compagnie. La garde conserve la première
+en avertissant une fois.
+
+Ce n'est pas un risque de correction, contrairement à ce qu'une version
+antérieure de cette section affirmait : une chaîne intruse qui ne couvre pas
+le tronçon déclaré est rejetée par `is_pinnable`. La garantie de correction
+est là. Une collision coûte un épinglage **perdu**, pas un épinglage faux.
 
 Ce qui reste hors de portée par construction : un tronçon dont la chaîne
 n'apparaît pas dans le blob garde `segments` vide, `is_pinnable` rend faux,

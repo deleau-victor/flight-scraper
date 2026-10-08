@@ -48,28 +48,39 @@ correction et un run à blanc live.
   (`GOTO_TIMEOUT_MS` / `WAIT_FOR_TIMEOUT_MS`, posés à l'import), **pas** de
   `config.CALENDAR_*_TIMEOUT_MS` que j'avais relevés d'abord. À 35 s, chaque
   combinaison rend en ~5 s.
-- **L'épinglage ne marche qu'à l'ALLER** — c'est le vrai état, et la §10 de la
-  spec le dit maintenant. `resolve_return_segments_async` lit le segment retour
-  par `parse_itinerary_rows`, donc par l'attribut DOM à un seul segment ; il
-  n'appelle pas `parse_segment_chains`. Un retour via Bogotá rend
-  `LIM→BOG AV52`, qu'`is_pinnable` rejette à raison. La page de retours étant
-  aussi une page `/travel/flights/search`, elle porte en principe le même blob
-  `ds:1` : même extension que celle déjà faite pour l'aller. **Non faite, et
-  c'est elle qui débloque la valeur de la fonctionnalité.**
-- **La clé de l'index est insuffisante, mesuré.** `parse_segment_chains` indexe
-  par le premier segment seul. Deux captures CDG→LIM, deux clés en collision :
-  `('CDG','BOG','AV','55')` pendant le run, et `('CDG','BCN','VY','8061')`
-  portant `BCN-LIM LL2611` contre `BCN-LIM IB2611`. Le commentaire de code qui
-  affirmait « zéro collision aujourd'hui, durcissement et pas correction d'un
-  bug observé » était donc faux dès la première page réelle — corrigé.
-  Garder la première variante n'est juste que si les variantes sont
-  équivalentes (jumelles code-share ici) ; rien ne le garantit — `AV49` et
-  `AV51` au départ de Bogotá partent à des heures différentes, donc attacher
-  l'une à la ligne de l'autre fausserait la durée et le prix d'agence.
-  Le désambiguïsateur est disponible des deux côtés et inutilisé : **la suite
-  des IATA d'escale**. Le blob la porte (segments 2..n) et la ligne affichée
-  aussi — `extract_layovers_from_html` tourne déjà au même endroit que la
-  recherche dans l'index (`fast_flights_patch.extract_segments_from_html`).
+- **Le retour est chaîné, et le run rend 3 offres enrichies sur 3.** Le premier
+  run n'enrichissait rien : `resolve_return_segments_async` lisait le segment
+  retour par l'attribut DOM à un seul segment. `parse_itinerary_rows` cherche
+  maintenant la chaîne complète dans le blob de la page de retours, qui le
+  porte — `LIM-BOG AV52 + BOG-CDG AV54` vérifié en direct. Résultat :
+  `CDG-YUL AC871 + YUL-LIM AC88` à 733 € chez Air Canada, et
+  `CDG-BOG AV55 + BOG-LIM AV51` à 945 € chez **Justfly.com** — un prix
+  d'agence sur une correspondance, ce qui était l'objet de tout le chantier.
+- **Ce que la clé enrichie fait, et ce qu'elle ne fait pas.** Je l'avais
+  présentée comme la correction de la collision mesurée ; c'est faux. La seule
+  collision réelle sur deux captures est `CDG-BCN VY8061` continuant en
+  `BCN-LIM LL2611` ou `IB2611` : jumelles code-share, même chemin, même
+  numéro — la suite des escales ne les sépare pas et ne le peut pas. Ce
+  qu'elle sépare : un nombre d'escales différent, ou un aéroport intermédiaire
+  au-delà du premier. Gain de rappel, pas correction.
+  Et le risque n'était pas où je le plaçais : une chaîne intruse qui ne couvre
+  pas le tronçon déclaré est rejetée par `is_pinnable`. Une collision coûte un
+  épinglage **perdu**, pas un épinglage faux. Pour le récupérer il faudrait
+  indexer des VARIANTES et laisser `is_pinnable` choisir — non fait, et plus
+  invasif que le gain ne le justifie aujourd'hui.
+- **Deuxième formulation de bagage, trouvée par le run.** Le panneau Avianca
+  dit `'1 free carry-onNo checked bags…'`. Aucun motif ne couvrait
+  « No checked bags », donc `checked = -1` et aucune pénalité : en mode
+  « checked », une offre annonçant l'absence de soute se classait comme si
+  elle en incluait une. Corrigé, avec fixture. Leçon reportable : **les
+  formulations de bagage se découvrent en production, pas en relecture** —
+  deux motifs d'exclusion connus à ce jour, sans aucun mot commun, donc
+  probablement pas les deux derniers.
+- **Reste ouvert : `price-above-displayed` sur les deux offres Avianca**
+  (réservable 945 € > affiché 898 €). Les vols venaient du cache, donc le prix
+  affiché n'était pas contemporain du panneau — c'est la deuxième explication
+  que l'avertissement propose lui-même, et la plus probable. Non tranché : il
+  faudrait un run sans cache pour l'exclure.
 - **Conséquence mesurée sur CDG→LIM** : le seul direct est AF500, qui classe
   9e au score (1137 € contre 898 €) et que `TOP_FLIGHTS_PER_COMBO = 3` coupe ;
   les retours passent par Bogotá ou Montréal. Les correspondances étant
