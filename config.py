@@ -86,6 +86,15 @@ DURATION_REFERENCE_HOURS = 16
 COST_PER_EXTRA_STOP = 100
 SELF_TRANSFER_PENALTY = 80
 
+# ─── Bagages : comparer à franchise équivalente ───
+# Ce que l'utilisateur emporte. En "cabin", la soute cesse de compter dans les
+# deux sens : ni crédit quand elle est incluse, ni pénalité quand elle manque.
+BAGGAGE_REQUIREMENT = "checked"      # "cabin" | "checked"
+# Coûts PAR TRAJET SIMPLE : les compagnies facturent par direction, et une
+# offre self-transfer regroupe quatre billets one-way.
+BAGGAGE_CABIN_COST_ONE_WAY = 20
+BAGGAGE_CHECKED_COST_ONE_WAY = 35
+
 # ============ FICHIERS ============
 DATA_DIR = "data"
 GOOGLE_FLIGHTS_CSV = f"{DATA_DIR}/google_flights.csv"
