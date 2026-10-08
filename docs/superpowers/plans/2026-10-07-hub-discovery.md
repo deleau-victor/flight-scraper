@@ -2334,13 +2334,13 @@ def test_deduplicates_legs_shared_across_combos():
     """COMBO_A et COMBO_B partagent les dates et le départ : les requêtes leg1
     et leg4 sont identiques, elles ne doivent apparaître qu'une fois. C'est tout
     l'intérêt de la passe collect."""
-    seules = collect_leg_queries([COMBO_A], ["MAD"])
-    deux = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    assert len(seules) == 6
+    single_combo = collect_leg_queries([COMBO_A], ["MAD"])
+    two_combos = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    assert len(single_combo) == 6
     # +2 seulement : leg2 MAD->CUZ et leg3 CUZ->MAD. Les 4 autres sont partagées.
-    assert len(deux) == 8
-    assert (date(2026, 11, 20), "MAD", "CUZ") in deux
-    assert (date(2026, 12, 13), "CUZ", "MAD") in deux
+    assert len(two_combos) == 8
+    assert (date(2026, 11, 20), "MAD", "CUZ") in two_combos
+    assert (date(2026, 12, 13), "CUZ", "MAD") in two_combos
 
 
 def test_distinct_dates_are_not_deduplicated():
@@ -2732,14 +2732,14 @@ def combine_offers(
             day_before = date_aller - timedelta(days=1)
             day_after = date_retour + timedelta(days=1)
 
-            legs1_jour_j = legs.get((date_aller, dep, hub), [])
+            legs1_same_day = legs.get((date_aller, dep, hub), [])
             legs1_day_before = (
                 legs.get((day_before, dep, hub), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
             legs2 = legs.get((date_aller, hub, arrival), [])
             legs3 = legs.get((date_retour, arrival, hub), [])
-            legs4_jour_r = legs.get((date_retour, hub, dep), [])
+            legs4_same_day = legs.get((date_retour, hub, dep), [])
             legs4_day_after = (
                 legs.get((day_after, hub, dep), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
@@ -2747,14 +2747,14 @@ def combine_offers(
 
             if not legs2 or not legs3:
                 continue
-            if not legs1_jour_j and not legs1_day_before:
+            if not legs1_same_day and not legs1_day_before:
                 continue
-            if not legs4_jour_r and not legs4_day_after:
+            if not legs4_same_day and not legs4_day_after:
                 continue
 
             # (legs1, date du leg1) × (legs4, date du leg4)
-            outbound_variants = [(legs1_jour_j, date_aller), (legs1_day_before, day_before)]
-            inbound_variants = [(legs4_jour_r, date_retour),
+            outbound_variants = [(legs1_same_day, date_aller), (legs1_day_before, day_before)]
+            inbound_variants = [(legs4_same_day, date_retour),
                                 (legs4_day_after, day_after)]
 
             candidates: list[FlightOffer] = []
