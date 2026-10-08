@@ -489,6 +489,33 @@ class PanelResult:
 
 Fetcher = Callable[[str, str], Awaitable[str]]
 
+#: Présent uniquement dans le HTML rendu par le mur de consentement RGPD de
+#: Google — jamais sur une page de résultats ou de panneau normale.
+_CONSENT_WALL_MARKER = "consent.google.com"
+
+
+def diagnose_timeout(html: str) -> str:
+    """Signal bon marché, capturé au moment d'un timeout d'attente de sélecteur.
+
+    `panel:exception:TimeoutError` recouvre trois pannes aux réponses
+    opposées : un blocage pour throttling (attendre), un rendu simplement
+    lent (allonger le timeout), une dérive du schéma `tfs` (changer
+    l'encodeur). Trois signaux bon marché — sans nouvelle requête — aident à
+    les distinguer : le `<title>` de la page obtenue, la présence de
+    `li.pIav2d` (une URL de réservation retombée sur une page de RÉSULTATS,
+    signe que `tfs` a été mal compris), et la présence du mur de consentement
+    RGPD (signe que les cookies injectés par `fetch_html_async` n'ont pas pris).
+    """
+    parser = LexborHTMLParser(html)
+    title_node = parser.css_first("title")
+    title = _collapse(title_node.text()) if title_node is not None else ""
+    fell_back_to_results = parser.css_first(ROWS_READY) is not None
+    consent_wall = _CONSENT_WALL_MARKER in html
+    return (
+        f"title={title!r} résultats={fell_back_to_results} "
+        f"consentement={consent_wall}"
+    )
+
 
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
@@ -496,6 +523,7 @@ async def fetch_html_async(url: str, ready: str) -> str:
     Reprend la configuration anti-détection de `fast_flights_patch` : flag
     AutomationControlled, playwright-stealth, cookies de consentement RGPD.
     """
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
     from playwright.async_api import async_playwright
     from playwright_stealth import Stealth
 
@@ -522,7 +550,15 @@ async def fetch_html_async(url: str, ready: str) -> str:
             ])
             page = await context.new_page()
             await page.goto(url, timeout=45000)
-            await page.locator(ready).first.wait_for(timeout=30000)
+            try:
+                await page.locator(ready).first.wait_for(timeout=30000)
+            except PlaywrightTimeoutError as e:
+                # Même tag `panel:exception:TimeoutError` pour trois pannes
+                # différentes (cf. diagnose_timeout) : on enrichit le message
+                # de l'exception EXISTANTE plutôt que d'en lever une autre —
+                # `type(e).__name__` doit rester "TimeoutError" à l'identique.
+                e.args = (f"{e} — {diagnose_timeout(await page.content())}",)
+                raise
             return await page.content()
         finally:
             await browser.close()

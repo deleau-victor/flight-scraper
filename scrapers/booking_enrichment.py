@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import traceback
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 
@@ -210,15 +211,39 @@ def apply_panels(
     )
 
 
+async def _real_throttle() -> None:
+    """Temporisation entre deux requêtes vers Google.
+
+    Les constantes sont lues PAR ATTRIBUT à l'appel (`config.THROTTLE_MIN`),
+    non liées à l'import : `from config import THROTTLE_MIN` gèlerait le nom
+    et rendrait tout monkeypatch inopérant.
+    """
+    import config
+
+    await asyncio.sleep(
+        random.uniform(config.THROTTLE_MIN, config.THROTTLE_MAX)
+    )
+
+
+Throttle = Callable[[], Awaitable[None]]
+
+
 async def enrich_offer_async(
     offer: FlightOffer, *, locale: str, requirement: str,
-    fetch=fetch_html_async,
+    fetch=fetch_html_async, throttle: Throttle = _real_throttle,
 ) -> tuple[FlightOffer, tuple[str, ...]]:
     """Lit tous les billets d'une offre, ou aucun.
 
     Tout-ou-rien : sommer une partie des billets rendrait `prix_reservable`
     artificiellement bas et ferait remonter l'offre à tort. L'offre ne porte
     que son prix total, donc il n'existe aucun moyen de compléter proprement.
+
+    `throttle` est attendu AVANT CHAQUE fetch, pas une fois par offre : un
+    aller-retour en émet 2 (épinglage puis panneau), un self-transfer jusqu'à
+    4, coup sur coup sans lui. La docstring de `_real_throttle` dit
+    « entre deux requêtes », et les deux autres scrapers du projet dorment
+    avant chaque fetch réseau — le risque de grappe a été confirmé pendant
+    la mesure (spec §11).
     """
     tickets = tickets_for_offer(offer)
     if not tickets:
@@ -233,6 +258,7 @@ async def enrich_offer_async(
         legs = ticket.legs
         # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
         if ticket.trip == "round-trip" and not legs[-1].segments:
+            await throttle()
             try:
                 segments = await resolve_return_segments_async(
                     legs, locale=locale, fetch=fetch
@@ -243,8 +269,8 @@ async def enrich_offer_async(
                 # échec réseau transitoire sur l'épinglage remontait jusqu'à
                 # `asyncio.gather` et emportait TOUT le lot de finalistes.
                 warnings.append(
-                    f"pin:exception:{type(e).__name__} {offer.from_airport}→"
-                    f"{offer.to_airport} {offer.depart_date}"
+                    f"pin:exception:{type(e).__name__}: {e} "
+                    f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
                 )
                 continue
             if segments is None:
@@ -255,6 +281,7 @@ async def enrich_offer_async(
                 continue
             legs = legs[:-1] + (replace(legs[-1], segments=segments),)
 
+        await throttle()
         result = await fetch_panel_async(
             legs, trip=ticket.trip, locale=locale, fetch=fetch
         )
@@ -370,21 +397,32 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
     return None
 
 
-async def _real_throttle() -> None:
-    """Temporisation entre deux requêtes vers Google.
+#: Seul format que les parseurs de `booking_panel.py` comprennent (virgule des
+#: milliers, ordinaux anglais) — cf. le commentaire de `config.BOOKING_PANEL_LOCALE`.
+_SUPPORTED_LOCALE = "en-US"
 
-    Les constantes sont lues PAR ATTRIBUT à l'appel (`config.THROTTLE_MIN`),
-    non liées à l'import : `from config import THROTTLE_MIN` gèlerait le nom
-    et rendrait tout monkeypatch inopérant.
+
+def _validate_before_spending_network(requirement: str, locale: str) -> None:
+    """Échoue avant le premier fetch, pas après ~50 (I2).
+
+    `requirement` et `BOOKING_PANEL_LOCALE` sont fixes pour tout le run : une
+    faute de frappe dans l'un ou l'autre ne se découvrirait sinon qu'après
+    avoir déjà payé le réseau pour chaque finaliste, un par un, avec le même
+    message répété `BOOKING_PANEL_TOP_N` fois.
+
+    `compute_baggage_penalty` porte déjà la liste des valeurs admises pour
+    `requirement` et lève un `ValueError` diagnostique — on la déclenche ici
+    sur une liste vide plutôt que de dupliquer cette liste. La locale n'a pas
+    cette fonction à réutiliser : ses parseurs supposent silencieusement le
+    format en-US, donc on la fige ici explicitement.
     """
-    import config
-
-    await asyncio.sleep(
-        random.uniform(config.THROTTLE_MIN, config.THROTTLE_MAX)
-    )
-
-
-Throttle = Callable[[], Awaitable[None]]
+    compute_baggage_penalty([], requirement)
+    if locale != _SUPPORTED_LOCALE:
+        raise ValueError(
+            f"BOOKING_PANEL_LOCALE inconnu : {locale!r} (attendu "
+            f"{_SUPPORTED_LOCALE!r} — les parseurs de booking_panel.py ne "
+            f"comprennent que ce format)"
+        )
 
 
 async def enrich_offers_async(
@@ -396,18 +434,20 @@ async def enrich_offers_async(
     Ne rend QUE les offres enrichies : mélanger des prix affichés et des prix
     réservables dans un même tableau rendrait le classement malhonnête.
     """
+    _validate_before_spending_network(requirement, locale)
     finalists, rest = select_finalists(offers, top_n)
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
     warnings: list[str] = []
 
     async def one(offer: FlightOffer):
         async with semaphore:
-            # Même temporisation que les autres scrapers : « plus = risque
-            # blocage Google », confirmé pendant la mesure. Injectée pour que
-            # les tests unitaires ne dorment pas pour de vrai.
-            await throttle()
+            # La temporisation elle-même est désormais dans
+            # `enrich_offer_async`, AVANT CHAQUE fetch (I3) — un aller-retour
+            # en émet 2, un self-transfer jusqu'à 4, et une seule pause par
+            # offre les laissait partir coup sur coup.
             return await enrich_offer_async(
-                offer, locale=locale, requirement=requirement, fetch=fetch
+                offer, locale=locale, requirement=requirement, fetch=fetch,
+                throttle=throttle,
             )
 
     # `asyncio.gather` préserve l'ordre des coroutines passées en entrée :
@@ -421,10 +461,15 @@ async def enrich_offers_async(
         if isinstance(result, BaseException):
             # Un finaliste qui lève ne doit pas emporter les autres. Cause
             # distincte de pin:/panel: — ici c'est l'enrichissement lui-même
-            # qui a échoué, pas une étape réseau nommée.
+            # qui a échoué, pas une étape réseau nommée : c'est le SEUL tag
+            # qui signifie « bug de code » plutôt que « réseau », donc le
+            # seul où le traceback complet (pas seulement le type) vaut la
+            # place qu'il prend — sans lui, BOOKING_PANEL_TOP_N lignes
+            # identiques ne pointent vers rien (I2).
+            tb = "".join(traceback.format_exception(result)).rstrip()
             warnings.append(
-                f"offer:exception:{type(result).__name__} "
-                f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
+                f"offer:exception:{type(result).__name__}: {result} "
+                f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}\n{tb}"
             )
             continue
         enriched_offer, offer_warnings = result

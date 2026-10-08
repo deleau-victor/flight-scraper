@@ -2,6 +2,8 @@
 import inspect
 from pathlib import Path
 
+import pytest
+
 from models import FlightOffer
 from scrapers.booking_enrichment import (
     enrich_offer_async, enrich_offers_async, outbound_segments_field,
@@ -67,6 +69,7 @@ async def test_a_round_trip_offer_takes_two_fetches():
     enriched, warnings = await enrich_offer_async(
         offer(segments=outbound_segments_field(OUT_LEG)),
         locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert len(fetch.calls) == 2
     assert "/search?" in fetch.calls[0]
@@ -81,6 +84,7 @@ async def test_a_one_way_ticket_takes_a_single_fetch():
     enriched, warnings = await enrich_offer_async(
         offer(segments=self_transfer_segments_field([VY_LEG]), self_transfer=True),
         locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert len(fetch.calls) == 1
     assert "/booking?" in fetch.calls[0]
@@ -94,6 +98,7 @@ async def test_a_self_transfer_fetches_one_panel_per_ticket():
         offer(segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
               self_transfer=True),
         locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert len(fetch.calls) == 2
     assert enriched.prix_reservable == 1142.0      # 571 + 571
@@ -132,7 +137,8 @@ async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
         self_transfer=True, prix_billet=900.0,
     )
     enriched, warnings = await enrich_offer_async(
-        original, locale="en-US", requirement="checked", fetch=fetch
+        original, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert enriched.prix_reservable == 900.0
     assert enriched.vendeur == ""
@@ -142,7 +148,8 @@ async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
 async def test_a_non_pinnable_offer_is_not_fetched_at_all():
     fetch = _router({}, default="<div></div>")
     enriched, warnings = await enrich_offer_async(
-        offer(segments=""), locale="en-US", requirement="checked", fetch=fetch
+        offer(segments=""), locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert fetch.calls == []
     assert enriched.prix_reservable == 676.0
@@ -156,6 +163,7 @@ async def test_a_failed_pinning_step_is_named_distinctly():
     _, warnings = await enrich_offer_async(
         offer(segments=outbound_segments_field(OUT_LEG)),
         locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert any("return-segments" in w for w in warnings)
 
@@ -177,8 +185,9 @@ async def test_a_raising_pinning_fetch_degrades_only_that_offer():
     _, warnings = await enrich_offer_async(
         offer(segments=outbound_segments_field(OUT_LEG)),
         locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
-    assert any("pin:exception:TimeoutError" in w for w in warnings)
+    assert any("pin:exception:TimeoutError: épinglage injoignable" in w for w in warnings)
     assert not any("return-segments:empty" in w for w in warnings)
 
 
@@ -238,6 +247,23 @@ async def test_one_failing_finalist_does_not_discard_the_others():
     assert any("offer:exception:" in w for w in warnings)
 
 
+async def test_offer_exception_warning_keeps_the_message_and_the_traceback():
+    """I2 : `{type(result).__name__}` seul ne pointe vers rien — à
+    BOOKING_PANEL_TOP_N=25, ça fait 25 lignes `ValueError` identiques. Le
+    message ET un traceback complet doivent survivre, puisque c'est le SEUL
+    tag qui signifie « bug de code » plutôt que « réseau »."""
+    broken = offer(segments="PAS-UN-SEGMENT", score=610.0, prix_billet=610.0)
+
+    enriched, warnings = await enrich_offers_async(
+        [broken], top_n=1, locale="en-US", requirement="checked",
+        fetch=_router({}), throttle=_no_throttle,
+    )
+    assert enriched == []
+    warning = next(w for w in warnings if "offer:exception:" in w)
+    assert "not enough values to unpack" in warning       # le message de l'exception
+    assert "parse_segment_refs_field" in warning           # preuve que c'est un traceback
+
+
 async def test_enrich_offers_warns_when_the_cut_may_have_excluded_a_winner():
     """Le garde-fou de la coupe, à la remise plafond réellement mesurée
     (15,5 %) — pas une remise contrivée pour les besoins du test.
@@ -280,6 +306,99 @@ async def test_the_real_throttle_is_the_default():
 
     signature = inspect.signature(enrich_offers_async)
     assert signature.parameters["throttle"].default is _real_throttle
+
+
+def test_the_real_throttle_is_also_the_default_of_enrich_offer_async():
+    """Même garde-fou que ci-dessus, mais sur `enrich_offer_async` (I3) :
+    c'est désormais LUI qui attend entre les fetchs, pas `enrich_offers_async`."""
+    from scrapers.booking_enrichment import _real_throttle, enrich_offer_async
+
+    signature = inspect.signature(enrich_offer_async)
+    assert signature.parameters["throttle"].default is _real_throttle
+
+
+# ─── I3 : la temporisation s'applique à CHAQUE fetch, pas une fois par offre ───
+
+async def test_throttle_is_awaited_before_each_fetch_of_a_round_trip():
+    """Un aller-retour émet 2 fetchs (épinglage puis panneau). Avant I3, la
+    seule pause avait lieu une fois par offre dans `enrich_offers_async` :
+    ce test échoue si `await throttle()` ne descend pas jusqu'à CHAQUE fetch
+    de `enrich_offer_async`."""
+    calls = {"n": 0}
+
+    async def counting_throttle():
+        calls["n"] += 1
+
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=counting_throttle,
+    )
+    assert calls["n"] == 2
+
+
+async def test_throttle_is_awaited_once_per_self_transfer_ticket():
+    """4 billets self-transfer → jusqu'à 4 fetchs, jusqu'à 4 pauses — pas 1."""
+    calls = {"n": 0}
+
+    async def counting_throttle():
+        calls["n"] += 1
+
+    fetch = _router({"/booking?": PANEL_HTML})
+    await enrich_offer_async(
+        offer(segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
+              self_transfer=True),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=counting_throttle,
+    )
+    assert calls["n"] == 2       # 2 billets ici, 2 fetchs
+
+
+async def test_throttle_passed_to_enrich_offers_async_reaches_every_fetch():
+    """Le risque exact que la revue signale : si `one()` ne transmettait pas
+    `throttle` jusqu'à `enrich_offer_async`, celui-ci retomberait sur SON
+    PROPRE défaut `_real_throttle` et la suite redeviendrait lente — sans
+    qu'aucun test qui neutralise juste la temporisation ne le voie, puisque
+    `_no_throttle` ne dort déjà pas."""
+    calls = {"n": 0}
+
+    async def counting_throttle():
+        calls["n"] += 1
+
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    await enrich_offers_async(
+        [offer(segments=outbound_segments_field(OUT_LEG))],
+        top_n=1, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=counting_throttle,
+    )
+    assert calls["n"] == 2
+
+
+# ─── I2 : échouer avant le premier fetch, pas après ~50 ───
+
+async def test_an_unknown_requirement_fails_before_any_fetch():
+    fetch = _router({})      # AssertionError si jamais appelé
+
+    with pytest.raises(ValueError, match="BAGGAGE_REQUIREMENT"):
+        await enrich_offers_async(
+            [offer(segments=outbound_segments_field(OUT_LEG))],
+            top_n=1, locale="en-US", requirement="Checked",
+            fetch=fetch, throttle=_no_throttle,
+        )
+    assert fetch.calls == []
+
+
+async def test_an_unsupported_locale_fails_before_any_fetch():
+    fetch = _router({})
+
+    with pytest.raises(ValueError, match="BOOKING_PANEL_LOCALE"):
+        await enrich_offers_async(
+            [offer(segments=outbound_segments_field(OUT_LEG))],
+            top_n=1, locale="fr-FR", requirement="checked",
+            fetch=fetch, throttle=_no_throttle,
+        )
+    assert fetch.calls == []
 
 
 # ─── avertissements que seule cette couche peut émettre ───
@@ -397,6 +516,7 @@ async def test_enrich_offer_reports_an_unknown_allowance():
     _, warnings = await enrich_offer_async(
         offer(segments=outbound_segments_field(OUT_LEG)),
         locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert any("Baggage policy varies" in w for w in warnings)
 
