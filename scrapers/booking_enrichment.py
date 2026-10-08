@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import random
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 
-from config import PARALLEL_WORKERS, THROTTLE_MAX, THROTTLE_MIN
+from config import PARALLEL_WORKERS
 from models import FlightOffer
 from scrapers.booking_panel import (
     BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
@@ -323,9 +323,26 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
     return None
 
 
+async def _real_throttle() -> None:
+    """Temporisation entre deux requêtes vers Google.
+
+    Les constantes sont lues PAR ATTRIBUT à l'appel (`config.THROTTLE_MIN`),
+    non liées à l'import : `from config import THROTTLE_MIN` gèlerait le nom
+    et rendrait tout monkeypatch inopérant.
+    """
+    import config
+
+    await asyncio.sleep(
+        random.uniform(config.THROTTLE_MIN, config.THROTTLE_MAX)
+    )
+
+
+Throttle = Callable[[], Awaitable[None]]
+
+
 async def enrich_offers_async(
     offers: Sequence[FlightOffer], *, top_n: int, locale: str,
-    requirement: str, fetch=fetch_html_async,
+    requirement: str, fetch=fetch_html_async, throttle: Throttle = _real_throttle,
 ) -> tuple[list[FlightOffer], list[str]]:
     """Enrichit les finalistes et les reclasse sur le prix réservable.
 
@@ -339,8 +356,9 @@ async def enrich_offers_async(
     async def one(offer: FlightOffer):
         async with semaphore:
             # Même temporisation que les autres scrapers : « plus = risque
-            # blocage Google », confirmé pendant la mesure.
-            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
+            # blocage Google », confirmé pendant la mesure. Injectée pour que
+            # les tests unitaires ne dorment pas pour de vrai.
+            await throttle()
             return await enrich_offer_async(
                 offer, locale=locale, requirement=requirement, fetch=fetch
             )

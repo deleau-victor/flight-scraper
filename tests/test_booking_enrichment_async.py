@@ -1,4 +1,5 @@
 """Orchestration de l'enrichissement — transport injecté, aucun réseau."""
+import inspect
 from pathlib import Path
 
 from models import FlightOffer
@@ -54,6 +55,10 @@ def _router(mapping, default=None):
 
     fetch.calls = calls
     return fetch
+
+
+async def _no_throttle() -> None:
+    """Neutralise la temporisation de production : un test unitaire ne dort pas."""
 
 
 async def test_a_round_trip_offer_takes_two_fetches():
@@ -168,7 +173,8 @@ async def test_enrich_offers_only_touches_the_finalists():
         for s in (600.0, 700.0, 800.0)
     ]
     enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert len(enriched) == 2
     assert len(fetch.calls) == 4          # 2 offres × 2 fetchs
@@ -183,7 +189,8 @@ async def test_enrich_offers_returns_only_enriched_offers():
         offer(segments="", score=610.0, prix_billet=610.0),
     ]
     enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert all(o.vendeur for o in enriched)
 
@@ -208,7 +215,7 @@ async def test_one_failing_finalist_does_not_discard_the_others():
 
     enriched, warnings = await enrich_offers_async(
         [good, broken], top_n=2, locale="en-US", requirement="checked",
-        fetch=fetch,
+        fetch=fetch, throttle=_no_throttle,
     )
     assert len(enriched) == 1
     assert enriched[0].prix_reservable == 571.0
@@ -240,9 +247,23 @@ async def test_enrich_offers_warns_when_the_cut_may_have_excluded_a_winner():
               escale="Nonstop", compagnies="LEVEL"),
     ]
     _, warnings = await enrich_offers_async(
-        offers, top_n=1, locale="en-US", requirement="checked", fetch=fetch
+        offers, top_n=1, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert any("LEVEL" in w for w in warnings)
+
+
+async def test_the_real_throttle_is_the_default():
+    """Sans ce test, supprimer la temporisation de production passerait
+    inaperçu : tous les autres tests l'ont justement neutralisée.
+
+    On ne mesure pas une durée — ce serait fragile et lent. On vérifie que le
+    défaut du paramètre EST la fonction de production.
+    """
+    from scrapers.booking_enrichment import _real_throttle, enrich_offers_async
+
+    signature = inspect.signature(enrich_offers_async)
+    assert signature.parameters["throttle"].default is _real_throttle
 
 
 # ─── avertissements que seule cette couche peut émettre ───
@@ -330,6 +351,7 @@ async def test_enrich_offers_is_sorted_on_the_bookable_score():
         for s in (700.0, 600.0)
     ]
     enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
     )
     assert [o.score for o in enriched] == sorted(o.score for o in enriched)
