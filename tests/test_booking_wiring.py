@@ -200,3 +200,68 @@ def test_main_from_csv_enriches_the_final_ranking_before_reporting(monkeypatch):
     main.main_from_csv()
 
     assert seen["final"] == ["enriched"]
+
+
+# ============ câblage des segments self-transfer (Step 5) ============
+
+def test_self_transfer_builds_segments_in_travel_order():
+    """Les 4 billets doivent apparaître dans l'ordre du voyage — dep→hub,
+    hub→arrival, arrival→hub, hub→dep — avec leurs dates et aéroports
+    propres. Un billet au mauvais tronçon ou à la mauvaise date épinglerait
+    un AUTRE vol que celui réellement combiné.
+
+    Mutation visée : permuter deux tuples de la liste
+    `(leg, leg_date, frm, to)` dans `build_offer_from_legs`.
+    """
+    from scrapers.booking_panel import SegmentRef, parse_segment_refs_field
+    from scrapers.self_transfer_builder import combine_offers
+
+    class SegLeg:
+        """Même contrat que `_Leg` (test_self_transfer_passes.py), avec
+        l'attribut `segments` que le patch de Task 2 ajoute en vrai."""
+        def __init__(self, name, price, departure, arrival, seg, duration="2 hr 0 min"):
+            self.name = name
+            self.price = price
+            self.departure = departure
+            self.arrival = arrival
+            self.duration = duration
+            self.stops = 0
+            self.segments = (seg,)
+
+    combo = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
+    legs = {
+        (date(2026, 11, 20), "CDG", "MAD"): [SegLeg(
+            "Vueling", "€45", "8:00 AM on Friday, Nov 20", "10:00 AM on Friday, Nov 20",
+            SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
+                       number="1", date="2026-11-20"),
+        )],
+        (date(2026, 11, 20), "MAD", "LIM"): [SegLeg(
+            "Plus Ultra", "€450", "4:00 PM on Friday, Nov 20", "11:00 PM on Friday, Nov 20",
+            SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
+                       number="2", date="2026-11-20"),
+            duration="12 hr 0 min",
+        )],
+        (date(2026, 12, 13), "LIM", "MAD"): [SegLeg(
+            "Plus Ultra", "€430", "1:00 AM on Sunday, Dec 13", "8:00 AM on Sunday, Dec 13",
+            SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
+                       number="3", date="2026-12-13"),
+            duration="12 hr 0 min",
+        )],
+        (date(2026, 12, 13), "MAD", "CDG"): [SegLeg(
+            "Vueling", "€50", "2:00 PM on Sunday, Dec 13", "4:00 PM on Sunday, Dec 13",
+            SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
+                       number="4", date="2026-12-13"),
+        )],
+    }
+
+    offers = combine_offers([combo], ["MAD"], legs)
+    assert len(offers) == 1
+
+    tickets = parse_segment_refs_field(offers[0].segments)
+    assert [t[0].number for t in tickets] == ["1", "2", "3", "4"]
+    assert [(t[0].from_iata, t[0].to_iata) for t in tickets] == [
+        ("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"),
+    ]
+    assert [t[0].date for t in tickets] == [
+        "2026-11-20", "2026-11-20", "2026-12-13", "2026-12-13",
+    ]
