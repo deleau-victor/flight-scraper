@@ -184,22 +184,41 @@ def test_main_self_transfer_only_enriches_the_final_ranking_before_reporting(mon
     assert seen["final"] == ["enriched"]
 
 
-def test_main_from_csv_enriches_the_final_ranking_before_reporting(monkeypatch):
-    """Site main_from_csv() (ligne ~244)."""
+def test_main_from_csv_does_not_enrich(monkeypatch, capsys):
+    """Site main_from_csv() (ligne ~244) — câblage CORRIGÉ en fix round 1.
+
+    `main_from_csv` recharge les DEUX côtés depuis un CSV : tous les
+    `prix_billet` y sont périmés, et toute mesure qui en dérive (le ratio de
+    `max_observed_discount`, le garde-fou de `cut_may_have_excluded`, la
+    divergence de `price_divergence_warning`) ne mesurerait plus rien de
+    réel — ce projet a constaté +12 % de dérive de prix en 2h. Le câblage
+    original appelait `enrich_with_booking_panels` ici comme sur les 4 autres
+    sites ; c'était le bug du round 1. Le test original
+    (`test_main_from_csv_enriches_the_final_ranking_before_reporting`)
+    aurait figé ce bug à la prochaine refactorisation — il est donc inversé
+    ici plutôt que supprimé.
+    """
     import main
 
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
     monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
+
+    def must_not_be_called(final):
+        raise AssertionError(
+            "enrich_with_booking_panels ne doit PAS être appelée par "
+            "main_from_csv : les deux côtés viennent du CSV."
+        )
+    monkeypatch.setattr(main, "enrich_with_booking_panels", must_not_be_called)
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
     main.main_from_csv()
 
-    assert seen["final"] == ["enriched"]
+    assert seen["final"] == ["raw"]
+    assert "sans enrichissement" in capsys.readouterr().out
 
 
 # ============ câblage des segments self-transfer (Step 5) ============

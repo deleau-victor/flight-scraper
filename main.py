@@ -242,7 +242,14 @@ def main_from_csv():
         print(f"🔪 {dropped} offres filtrées hors config (date range / durée / weekday / prix)")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
-    final = enrich_with_booking_panels(final)
+    # Pas d'enrichissement ici : les deux côtés viennent du CSV, donc tous les
+    # `prix_billet` sont périmés. Un `prix_reservable` lu maintenant contre un
+    # prix affiché d'il y a plusieurs heures rendrait `max_observed_discount`
+    # et le garde-fou de la coupe dénués de sens — ce projet a mesuré +12 % de
+    # dérive en deux heures. Le classement reste donc sur les prix affichés.
+    print("ℹ️  Rechargement CSV : classement sur les prix affichés, sans "
+          "enrichissement — les prix du CSV ne sont plus contemporains d'un "
+          "panneau lu maintenant.")
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 

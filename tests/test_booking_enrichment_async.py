@@ -309,6 +309,26 @@ def test_price_divergence_warns_when_bookable_exceeds_displayed():
     assert "900" in warning
 
 
+def test_price_divergence_above_displayed_names_both_possible_causes():
+    """Revue post-Task 11 : un réservable au-dessus de l'affiché a DEUX causes
+    plausibles (autre itinéraire rendu par Google, OU prix affiché périmé
+    venant d'un CSV rechargé) — pas une seule. L'ancien message n'en
+    affirmait qu'une (« Google a probablement rendu un autre itinéraire »),
+    ce qui mentait sur `main_google_only`/`main_self_transfer_only`, dont la
+    moitié rechargée depuis un CSV peut diverger par pure dérive temporelle.
+    On pin le préfixe stable et les deux causes, pas la prose complète : le
+    message peut être reformulé plus tard sans casser ce test, mais revenir
+    à l'ancienne formulation à une seule cause doit le faire échouer."""
+    from scrapers.booking_enrichment import price_divergence_warning
+
+    warning = price_divergence_warning(
+        offer(prix_billet=676.0, prix_reservable=900.0))
+    assert warning.startswith("price-above-displayed")
+    assert "900" in warning and "676" in warning
+    assert "CSV" in warning
+    assert "itinéraire" in warning
+
+
 def test_price_divergence_warns_on_an_implausible_discount():
     from scrapers.booking_enrichment import price_divergence_warning
 

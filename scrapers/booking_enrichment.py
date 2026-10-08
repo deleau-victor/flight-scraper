@@ -293,9 +293,25 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
 
     Le prix affiché par Google correspond, dans toutes les mesures, à la ligne
     de la compagnie dans le panneau : le minimum lui est donc toujours
-    inférieur ou égal. Un dépassement est structurellement impossible et trahit
-    un AUTRE itinéraire. Une remise au-delà du seuil inspire le même doute :
-    les remises mesurées plafonnent à 15,5 %.
+    inférieur ou égal — À CONDITION que les deux prix soient contemporains.
+    Un `prix_reservable` au-dessus du `prix_billet` a donc DEUX causes
+    plausibles, pas une seule : soit Google a rendu un autre itinéraire que
+    celui classé (même run, même instant), soit `prix_billet` vient d'un CSV
+    rechargé et a eu le temps de dériver avant que le panneau ne soit lu
+    (`main_google_only` et `main_self_transfer_only` rechargent chacun une
+    moitié de l'offre depuis un CSV ; ce projet a mesuré +12 % de dérive en
+    2h). Le message nomme délibérément les deux plutôt que d'en deviner une —
+    distinguer laquelle s'est produite demanderait de savoir QUAND le CSV a
+    été écrit, donnée que cette fonction n'a pas.
+
+    Une remise au-delà du seuil inspire un doute voisin sur l'identité de
+    l'itinéraire (les remises mesurées plafonnent à 15,5 %), mais ce
+    raisonnement suppose lui aussi des prix contemporains : sur un chemin où
+    `prix_billet` vient d'un CSV périmé, une remise qui semble énorme peut
+    n'être qu'une hausse de prix depuis l'écriture du CSV lue à l'envers. Le
+    message de cette branche n'a pas été reformulé pour autant — il resterait
+    à charge du lecteur de corréler avec l'âge du CSV, ce qu'aucune des deux
+    branches ne peut faire ici.
 
     On avertit sans corriger — l'offre reste classée sur ce qui a été lu.
     """
@@ -307,8 +323,9 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
         return (
             f"price-above-displayed {offer.from_airport}→{offer.to_airport} "
             f"{offer.depart_date} : réservable {offer.prix_reservable:.0f} € > "
-            f"affiché {offer.prix_billet:.0f} € — Google a probablement rendu "
-            f"un autre itinéraire que celui classé"
+            f"affiché {offer.prix_billet:.0f} € — soit Google a rendu un autre "
+            f"itinéraire que celui classé, soit le prix affiché vient d'un CSV "
+            f"et n'est plus contemporain du panneau"
         )
     discount = (offer.prix_billet - offer.prix_reservable) / offer.prix_billet
     if discount > config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT:
