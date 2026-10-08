@@ -269,6 +269,31 @@ def test_parse_segment_chains_returns_empty_on_unbalanced_brackets(monkeypatch, 
     assert "ValueError" in out
 
 
+def test_parse_segment_chains_contains_a_failure_of_the_tree_walk(monkeypatch, capsys):
+    """Troisième déclencheur de la même cause : la descente de l'arbre JSON
+    elle-même lève. `_walk_chains` est récursive, donc RecursionError est
+    atteignable sur une imbrication pathologique.
+
+    Ce qui est en jeu n'est pas la probabilité du cas, c'est le RAYON de la
+    panne : laisser cette levée s'échapper de `parse_segment_chains` la fait
+    attraper par le filet attrape-tout de `extract_segments_from_html`, qui
+    vide alors les segments de TOUTES les lignes de la page — y compris les
+    vols directs, qui n'ont jamais eu besoin du blob. L'appel doit donc
+    rendre `{}` en avertissant, comme les deux autres déclencheurs."""
+    import scrapers.booking_panel as booking_panel
+
+    def _exploding_walk(node):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(booking_panel, "_chain_blob_warned", False)
+    monkeypatch.setattr(booking_panel, "_walk_chains", _exploding_walk)
+    chain = [_chain_segment("CDG", "LIM", "AF", "500", "20261120")]
+    assert parse_segment_chains(_chain_blob_html([chain])) == {}
+    out = capsys.readouterr().out
+    assert "blob ds:1 présent mais illisible" in out
+    assert "RecursionError" in out
+
+
 def test_parse_segment_chains_handles_a_three_segment_chain():
     """La fixture n'en porte pas (mesuré ci-dessus) : ce test construit un
     blob synthétique pour prouver que le détecteur n'est pas plafonné à 2

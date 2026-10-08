@@ -277,6 +277,15 @@ def parse_segment_chains(
 
     try:
         payload = _extract_ds1_payload(html)
+        # `_walk_chains` est DANS ce `try`, et non après : elle est récursive,
+        # donc susceptible de lever (RecursionError sur une imbrication
+        # pathologique). La laisser s'échapper rendrait la main au filet
+        # attrape-tout de `fast_flights_patch.extract_segments_from_html`, qui
+        # vide les segments de TOUTES les lignes de la page — y compris les
+        # vols directs, dont le segment unique est pourtant déjà lu par
+        # `parse_segment_refs`. C'est exactement le rayon d'action que cette
+        # fonction existe pour borner.
+        chains = _walk_chains(payload)
     except Exception as e:
         if not _chain_blob_warned:
             _chain_blob_warned = True
@@ -288,7 +297,6 @@ def parse_segment_chains(
             )
         return {}
 
-    chains = _walk_chains(payload)
     index: dict[tuple[str, str, str, str], tuple[SegmentRef, ...]] = {}
     dropped = 0
     for chain in chains:
