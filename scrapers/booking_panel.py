@@ -32,6 +32,9 @@ from dataclasses import dataclass
 
 from selectolax.lexbor import LexborHTMLParser
 
+# `utils` n'importe que `config` : aucun cycle possible ici.
+from utils import extract_layover_codes
+
 
 @dataclass(frozen=True)
 class SegmentRef:
@@ -222,6 +225,43 @@ def _is_contiguous(segments: tuple[SegmentRef, ...]) -> bool:
     )
 
 
+def _layover_iatas(segments: tuple[SegmentRef, ...]) -> tuple[str, ...]:
+    """IATA des escales d'une chaîne : les arrivées intermédiaires.
+
+    Un vol direct rend `()`, une escale `('BOG',)`, deux `('YUL', 'MIA')` —
+    exactement ce que `utils.extract_layover_codes` lit dans la cellule
+    `.BbR8Ec` de la ligne affichée. C'est ce qui permet de rapprocher les
+    deux côtés.
+    """
+    return tuple(segment.to_iata for segment in segments[:-1])
+
+
+def chain_key(
+    first: SegmentRef, layovers: Sequence[str],
+) -> tuple[str, str, str, str, tuple[str, ...]]:
+    """Clé d'une chaîne dans l'index : premier segment ET suite des escales.
+
+    La suite des escales n'est pas décorative. Sans elle, la clé est le
+    premier segment seul — et MESURÉ sur deux captures CDG→LIM, deux
+    itinéraires distincts peuvent le partager : `CDG-BCN VY8061` continue
+    tantôt en `BCN-LIM LL2611`, tantôt en `BCN-LIM IB2611`. La clé ne les
+    distinguait pas, donc une ligne affichée pouvait recevoir la mauvaise
+    continuation — et `is_pinnable` ne pouvait rien y voir, l'intrus étant
+    un itinéraire Google réel, donc auto-cohérent.
+
+    Le côté « ligne affichée » passe `extract_layover_codes`, qui ne lève
+    jamais et rend `[]` sur un format inconnu. Une escale illisible produit
+    donc la clé d'un direct : au pire la recherche échoue et la ligne garde
+    son seul premier segment, jamais un épinglage faux. Et si une chaîne
+    directe portait par hasard le même premier segment, `is_pinnable` la
+    rejetterait de toute façon, puisqu'elle ne couvrirait pas le tronçon.
+    """
+    return (
+        first.from_iata, first.to_iata, first.carrier, first.number,
+        tuple(layovers),
+    )
+
+
 # Drapeaux propres à CETTE fonction — jamais partagés avec
 # `_segment_exception_warned` / `_segment_mismatch_warned` de
 # `fast_flights_patch.py`, qui couvrent l'EXTRACTION PAR LIGNE (le premier
@@ -297,7 +337,9 @@ def parse_segment_chains(
             )
         return {}
 
-    index: dict[tuple[str, str, str, str], tuple[SegmentRef, ...]] = {}
+    index: dict[
+        tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]
+    ] = {}
     dropped = 0
     for chain in chains:
         # Isolé PAR CHAÎNE : une forme inattendue (`_segment_from_chain_node`)
@@ -314,28 +356,22 @@ def parse_segment_chains(
             dropped += 1
             continue
 
-        first = segments[0]
-        key = (first.from_iata, first.to_iata, first.carrier, first.number)
+        key = chain_key(segments[0], _layover_iatas(segments))
         if key in index:
-            # MESURÉ EN PRODUCTION : les collisions arrivent, et les variantes
-            # ne sont pas équivalentes. Deux captures CDG→LIM, deux clés
-            # touchées — `('CDG','BOG','AV','55')` lors d'un run complet, et
-            # `('CDG','BCN','VY','8061')` dont les deux variantes sont
-            # `BCN-LIM LL2611` et `BCN-LIM IB2611` (jumelles code-share).
+            # La clé porte maintenant la suite des escales (cf. `chain_key`),
+            # ce qui écarte la collision qui se produisait en production :
+            # `CDG-BCN VY8061 + BCN-LIM LL2611` contre
+            # `… + BCN-LIM IB2611` se distinguaient déjà par leur
+            # continuation, mais pas par leur clé.
             #
-            # Cette clé N'IDENTIFIE DONC PAS un itinéraire : deux itinéraires
-            # distincts partageant leur premier segment s'y confondent. Garder
-            # la première vaut mieux qu'écraser en silence, mais ça reste un
-            # tirage au sort dès que les variantes diffèrent vraiment — la
-            # mauvaise continuation serait attachée à une ligne affichée sans
-            # qu'`is_pinnable` puisse s'en apercevoir (l'intrus est un
-            # itinéraire Google réel, donc auto-cohérent).
-            #
-            # Le désambiguïsateur existe des deux côtés et n'est pas utilisé :
-            # la suite des IATA d'escale. Le blob la porte (segments 2..n), et
-            # la ligne affichée aussi (`extract_layovers_from_html`, au même
-            # endroit que la recherche dans l'index). Voir le registre de
-            # suivi.
+            # Cette garde reste nécessaire pour ce qu'elle n'écarte pas : deux
+            # chaînes de MÊME premier segment ET mêmes escales, qui ne
+            # diffèrent que par un numéro de vol intermédiaire — les jumelles
+            # code-share en sont le cas type. Garder la première plutôt que
+            # d'écraser en silence : rien ne dit que les deux variantes sont
+            # réservables à l'identique, et `is_pinnable` ne peut pas s'en
+            # apercevoir (l'intrus est un itinéraire Google réel, donc
+            # auto-cohérent).
             if not _chain_collision_warned:
                 _chain_collision_warned = True
                 print(
@@ -747,7 +783,20 @@ def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
     """Lignes d'une page de résultats, avec prix et segments.
 
     Sert à choisir le retour le moins cher après épinglage de l'aller.
+
+    Chaque ligne rend sa chaîne COMPLÈTE quand le blob `ds:1` de la page en
+    porte une qui lui correspond ; sinon elle garde son seul premier segment,
+    comportement d'avant, toujours correct pour un vol direct.
+
+    Sans ce rapprochement, un retour à escale était structurellement
+    inépinglable : mesuré sur un run CDG→LIM, le tronçon `LIM→CDG` déclaré
+    recevait `LIM→BOG AV52`, qu'`is_pinnable` rejetait à juste titre, et
+    AUCUNE correspondance n'était jamais enrichie. La page de retours porte
+    bien le blob — vérifié : `LIM-BOG AV52 + BOG-CDG AV54` y figure en
+    entier, c'est-à-dire précisément la chaîne dont la troncature faisait
+    échouer l'épinglage.
     """
+    chains = parse_segment_chains(html)
     rows: list[ItineraryRow] = []
     for node in LexborHTMLParser(html).css("li.pIav2d"):
         price_node = node.css_first(".YMlIz.FpEdX")
@@ -762,10 +811,14 @@ def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
             float(match.group(1).replace(",", ""))
             if match is not None else None
         )
-        rows.append(ItineraryRow(
-            price=price,
-            segments=parse_segment_refs(node.html or ""),
-        ))
+        segments = parse_segment_refs(node.html or "")
+        if segments:
+            cell = node.css_first(".BbR8Ec")
+            key = chain_key(
+                segments[0], extract_layover_codes(cell.text() if cell else ""),
+            )
+            segments = chains.get(key, segments)
+        rows.append(ItineraryRow(price=price, segments=segments))
     return tuple(rows)
 
 

@@ -331,7 +331,10 @@ def extract_segments_from_html(html: str) -> list[tuple]:
     """
     from selectolax.lexbor import LexborHTMLParser
 
-    from scrapers.booking_panel import parse_segment_chains, parse_segment_refs
+    from scrapers.booking_panel import (
+        chain_key, parse_segment_chains, parse_segment_refs,
+    )
+    from utils import extract_layover_codes
 
     chains = parse_segment_chains(html)
     parser = LexborHTMLParser(html)
@@ -347,8 +350,17 @@ def extract_segments_from_html(html: str) -> list[tuple]:
             if not first_segments:
                 out.append(first_segments)
                 continue
-            first = first_segments[0]
-            key = (first.from_iata, first.to_iata, first.carrier, first.number)
+            # La suite des escales fait partie de la clé : deux itinéraires
+            # réels peuvent partager leur premier segment et diverger ensuite
+            # (`CDG-BCN VY8061` puis `BCN-LIM LL2611` ou `IB2611`, mesuré).
+            # La cellule `.BbR8Ec` est lue ici, sur la MÊME ligne que le
+            # premier segment, exactement comme `extract_layovers_from_html`
+            # la lit pour les escales.
+            cell = item.css_first(".BbR8Ec")
+            key = chain_key(
+                first_segments[0],
+                extract_layover_codes(cell.text() if cell else ""),
+            )
             out.append(chains.get(key, first_segments))
     return out
 

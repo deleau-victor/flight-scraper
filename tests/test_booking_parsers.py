@@ -14,6 +14,7 @@ from scrapers.booking_panel import (
     parse_baggage,
     parse_booking_options,
     parse_booking_options_field,
+    parse_itinerary_rows,
     parse_segment_chains,
     parse_segment_refs,
     parse_segment_refs_field,
@@ -193,7 +194,7 @@ def test_parse_segment_chains_keeps_both_conventions_of_a_codeshare():
     au 2e (numéro OPÉRATEUR KL, pas AF) — sg[22] pris tel quel segment par
     segment, jamais substitué par sg[15] (codeshares commerciaux)."""
     chains = parse_segment_chains(_chains_html())
-    key = ("CDG", "AMS", "AF", "1340")
+    key = ("CDG", "AMS", "AF", "1340", ("AMS",))
     assert chains[key] == (
         SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
                    number="1340", date="2026-11-20"),
@@ -204,7 +205,7 @@ def test_parse_segment_chains_keeps_both_conventions_of_a_codeshare():
 
 def test_parse_segment_chains_keeps_a_nonstop_as_a_single_segment_chain():
     chains = parse_segment_chains(_chains_html())
-    key = ("CDG", "LIM", "AF", "500")
+    key = ("CDG", "LIM", "AF", "500", ())
     assert chains[key] == (
         SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
                    number="500", date="2026-11-20"),
@@ -305,7 +306,7 @@ def test_parse_segment_chains_handles_a_three_segment_chain():
         _chain_segment("YYZ", "LIM", "AC", "88", "20261120"),
     ]
     chains = parse_segment_chains(_chain_blob_html([chain]))
-    key = ("CDG", "YUL", "AC", "871")
+    key = ("CDG", "YUL", "AC", "871", ("YUL", "YYZ"))
     assert [s.number for s in chains[key]] == ["871", "90", "88"]
 
 
@@ -324,7 +325,7 @@ def test_parse_segment_chains_isolates_a_malformed_chain(monkeypatch, capsys):
     broken = [broken_segment]
     chains = parse_segment_chains(_chain_blob_html([good, broken]))
     assert chains == {
-        ("CDG", "LIM", "AF", "500"): (
+        ("CDG", "LIM", "AF", "500", ()): (
             SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
                        number="500", date="2026-11-20"),
         ),
@@ -359,20 +360,125 @@ def test_parse_segment_chains_keeps_the_first_chain_on_a_key_collision(monkeypat
     import scrapers.booking_panel as booking_panel
 
     monkeypatch.setattr(booking_panel, "_chain_collision_warned", False)
-    first = [
-        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
-        _chain_segment("AMS", "LIM", "KL", "743", "20261120"),
+    # Le cas MESURÉ sur CDG→LIM : des jumelles code-share. Même chemin
+    # d'aéroports, même numéro de vol, deux codes de compagnie — donc la
+    # suite des escales ne les sépare pas, et ne le peut pas. C'est
+    # précisément ce que la garde existe pour traiter.
+    level = [
+        _chain_segment("CDG", "BCN", "VY", "8061", "20261120"),
+        _chain_segment("BCN", "LIM", "LL", "2611", "20261120"),
     ]
-    second = [
-        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
-        _chain_segment("AMS", "BOG", "KL", "999", "20261120"),
+    iberia = [
+        _chain_segment("CDG", "BCN", "VY", "8061", "20261120"),
+        _chain_segment("BCN", "LIM", "IB", "2611", "20261120"),
     ]
-    chains = parse_segment_chains(_chain_blob_html([first, second]))
-    key = ("CDG", "AMS", "AF", "1340")
-    assert [s.number for s in chains[key]] == ["1340", "743"]
+    chains = parse_segment_chains(_chain_blob_html([level, iberia]))
+    key = ("CDG", "BCN", "VY", "8061", ("BCN",))
+    assert [s.carrier for s in chains[key]] == ["VY", "LL"]
     out = capsys.readouterr().out
     assert "clé en double" in out
     assert str(key) in out
+
+
+def test_parse_segment_chains_separates_two_chains_of_different_stop_counts():
+    """Ce que la suite des escales sépare vraiment, et que le premier segment
+    seul confondait : deux itinéraires partageant leur premier segment mais
+    pas leur nombre d'escales. Sans elle, le second évinçait le premier et
+    une ligne directe-puis-escale perdait son épinglage.
+
+    Elle NE sépare PAS les jumelles code-share (test ci-dessus) ni deux
+    chaînes ne divergeant que par leur point d'arrivée — le point d'arrivée
+    n'y figure pas. Dans ce dernier cas c'est `is_pinnable` qui refuse, en
+    constatant que la chaîne ne couvre pas le tronçon déclaré."""
+    une_escale = [
+        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
+        _chain_segment("AMS", "LIM", "KL", "743", "20261120"),
+    ]
+    deux_escales = [
+        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
+        _chain_segment("AMS", "MAD", "KL", "999", "20261120"),
+        _chain_segment("MAD", "LIM", "UX", "35", "20261120"),
+    ]
+    chains = parse_segment_chains(_chain_blob_html([une_escale, deux_escales]))
+    assert [s.number for s in chains[("CDG", "AMS", "AF", "1340", ("AMS",))]] == [
+        "1340", "743",
+    ]
+    assert [
+        s.number
+        for s in chains[("CDG", "AMS", "AF", "1340", ("AMS", "MAD"))]
+    ] == ["1340", "999", "35"]
+
+
+def _return_row_html(frm, to, carrier, number, ymd, *, price, stops_text):
+    """Une ligne de résultats synthétique : prix en-US, cellule d'escales, et
+    l'attribut d'émissions carbone d'où `parse_segment_refs` tire le PREMIER
+    segment — le seul que Google y expose."""
+    return (
+        '<li class="pIav2d">'
+        f'<div class="YMlIz FpEdX">€{price}</div>'
+        f'<div class="BbR8Ec">{stops_text}</div>'
+        '<a data-travelimpactmodelwebsiteurl="'
+        'https://www.travelimpactmodel.org/lookup/flight?itinerary='
+        f'{frm}-{to}-{carrier}-{number}-{ymd}">x</a>'
+        '</li>'
+    )
+
+
+def test_parse_itinerary_rows_completes_a_connecting_return_from_the_blob():
+    """Le cas qui bloquait toute la fonctionnalité, mesuré sur un run réel
+    CDG→LIM : le tronçon retour `LIM→CDG` recevait `LIM→BOG AV52`, qu'
+    `is_pinnable` rejetait à juste titre, et aucune correspondance n'était
+    jamais enrichie.
+
+    La page de retours porte bien le blob — vérifié en direct :
+    `LIM-BOG AV52 + BOG-CDG AV54` y figure en entier. La ligne doit donc
+    rendre ses DEUX segments, pas le premier."""
+    chain = [
+        _chain_segment("LIM", "BOG", "AV", "52", "20270521"),
+        _chain_segment("BOG", "CDG", "AV", "54", "20270521"),
+    ]
+    html = (
+        _return_row_html("LIM", "BOG", "AV", "52", "20270521",
+                         price="1,234", stops_text="1 stop2 hr 15 min BOGEl Dorado")
+        + _chain_blob_html([chain])
+    )
+    rows = parse_itinerary_rows(html)
+    assert len(rows) == 1
+    assert rows[0].price == 1234.0
+    assert [(s.from_iata, s.to_iata, s.carrier, s.number) for s in rows[0].segments] == [
+        ("LIM", "BOG", "AV", "52"),
+        ("BOG", "CDG", "AV", "54"),
+    ]
+
+
+def test_parse_itinerary_rows_keeps_the_single_segment_without_a_blob():
+    """Sans blob — le cas d'une page qui n'en porte pas, ou d'une capture
+    partielle — la ligne garde son seul premier segment. C'est le
+    comportement d'avant, toujours correct pour un direct, et c'est
+    `is_pinnable` qui refusera si le tronçon n'est pas couvert."""
+    html = _return_row_html("LIM", "MAD", "PU", "302", "20270521",
+                            price="681", stops_text="Nonstop")
+    rows = parse_itinerary_rows(html)
+    assert len(rows) == 1
+    assert [s.to_iata for s in rows[0].segments] == ["MAD"]
+
+
+def test_parse_itinerary_rows_ignores_a_chain_whose_stop_count_differs():
+    """La cellule d'escales fait partie de la clé : une ligne annoncée
+    directe ne doit pas hériter d'une chaîne à escale qui partage son
+    premier segment. Elle garde son segment unique plutôt que de se voir
+    attribuer un trajet qu'elle ne décrit pas."""
+    chain = [
+        _chain_segment("LIM", "BOG", "AV", "52", "20270521"),
+        _chain_segment("BOG", "CDG", "AV", "54", "20270521"),
+    ]
+    html = (
+        _return_row_html("LIM", "BOG", "AV", "52", "20270521",
+                         price="900", stops_text="Nonstop")
+        + _chain_blob_html([chain])
+    )
+    rows = parse_itinerary_rows(html)
+    assert [s.to_iata for s in rows[0].segments] == ["BOG"]
 
 
 def _panel_html():
