@@ -2,7 +2,7 @@
 
 Document de travail pour concevoir une interface. Il décrit le pipeline tel
 qu'il est, pas tel qu'il devrait être — les chiffres marqués **mesuré** viennent
-d'exécutions réelles, ceux marqués *estimé* d'un calcul sur les constantes de
+d'exécutions réelles, ceux marqués _estimé_ d'un calcul sur les constantes de
 `config.py`.
 
 ---
@@ -11,14 +11,14 @@ d'exécutions réelles, ceux marqués *estimé* d'un calcul sur les constantes d
 
 Une interface devra choisir lesquels exposer. Ils ne coûtent pas la même chose.
 
-| Commande | Ce qu'elle fait | Réseau | Durée |
-|---|---|---|---|
-| `main.py` | Tout : Phase 1 → 2 → 3 → 4 → classement | Lourd | *~15-30 min à froid* |
-| `--google-only` | Phases 1, 2, 4. Self-transfer rechargé du CSV | Moyen | *~5-8 min* |
-| `--self-transfer-only` | Phase 3 et 4. Google rechargé du CSV | Lourd | *~10-20 min* |
-| `--from-csv` | Recharge les deux CSV, refiltre, reclasse. **Aucun réseau** | Nul | < 1 s |
-| `--calendar-only` | Phase 1 seule, affiche la matrice de prix | Léger | *~20-60 s* |
-| `--legacy` | Saute Phase 1, scrape toutes les combinaisons directement | Très lourd | *heures* |
+| Commande               | Ce qu'elle fait                                             | Réseau     | Durée                |
+| ---------------------- | ----------------------------------------------------------- | ---------- | -------------------- |
+| `main.py`              | Tout : Phase 1 → 2 → 3 → 4 → classement                     | Lourd      | _~15-30 min à froid_ |
+| `--google-only`        | Phases 1, 2, 4. Self-transfer rechargé du CSV               | Moyen      | _~5-8 min_           |
+| `--self-transfer-only` | Phase 3 et 4. Google rechargé du CSV                        | Lourd      | _~10-20 min_         |
+| `--from-csv`           | Recharge les deux CSV, refiltre, reclasse. **Aucun réseau** | Nul        | < 1 s                |
+| `--calendar-only`      | Phase 1 seule, affiche la matrice de prix                   | Léger      | _~20-60 s_           |
+| `--legacy`             | Saute Phase 1, scrape toutes les combinaisons directement   | Très lourd | _heures_             |
 
 Plus trois utilitaires : `--discover-hubs`, `--force-hubs`, `--clear-cache`,
 `--cache-stats`, `--force-prefilter`.
@@ -222,7 +222,7 @@ sequenceDiagram
 
 **Mesuré** : 49 cellules pour une route CDG→LIM, en une seule requête réseau.
 
-**Pour l'interface.** C'est la matrice qu'un utilisateur veut *voir* : une
+**Pour l'interface.** C'est la matrice qu'un utilisateur veut _voir_ : une
 heatmap aller × retour, prix en couleur, avant de décider quoi approfondir.
 Caché 24 h, donc rejouable sans coût. C'est le meilleur candidat pour un mode
 démo réaliste.
@@ -274,7 +274,7 @@ sequenceDiagram
     FS-->>M: FlightOffer[]
 ```
 
-**Pour l'interface.** C'est l'étape qui domine la durée d'un run. *Estimé* :
+**Pour l'interface.** C'est l'étape qui domine la durée d'un run. _Estimé_ :
 25 combos × (10-15 s + 1-3 s de temporisation) ÷ 4 workers ≈ **2 minutes**.
 `PARALLEL_WORKERS = 4` porte le commentaire « plus = risque blocage Google » —
 donc on ne peut pas accélérer en élargissant.
@@ -325,7 +325,7 @@ sequenceDiagram
 ```
 
 **Pour l'interface.** La séparation en trois passes est précieuse : la passe 1
-dit *exactement* combien de requêtes seront nécessaires **avant** d'en lancer
+dit _exactement_ combien de requêtes seront nécessaires **avant** d'en lancer
 une. Une interface peut donc afficher « ce scan demandera 184 recherches,
 ≈ 12 minutes — continuer ? » et laisser l'utilisateur arbitrer.
 
@@ -393,7 +393,7 @@ sequenceDiagram
 **Mesuré en vrai** : un `tfs` de contrôle rend 4 vendeurs — Plus Ultra 756 €,
 lastminute 647 €, Logitravel 681 €, Gotogate 701 €.
 
-**Coût** : 2 fetchs par aller-retour, 4 par self-transfer. *Estimé* : 25
+**Coût** : 2 fetchs par aller-retour, 4 par self-transfer. _Estimé_ : 25
 finalistes × 2 × (20 s + temporisation) ÷ 4 workers ≈ **4-5 minutes**.
 
 **Pour l'interface.** C'est ici que vit la fonctionnalité « choisis ton
@@ -486,7 +486,7 @@ Deux champs méritent l'attention d'un concepteur d'interface :
 
 - **`prix_billet` et `prix_reservable` coexistent volontairement.** Le premier
   est ce que Google montre, le second ce qu'on paiera. L'écart est la valeur
-  ajoutée du logiciel : il doit être *visible*, pas masqué.
+  ajoutée du logiciel : il doit être _visible_, pas masqué.
 - **`segments` est une poignée durable.** Il contient de quoi reconstruire
   l'URL de réservation plus tard. Une interface peut donc rafraîchir le prix
   d'une offre archivée en un seul fetch, sans refaire un scan.
@@ -513,13 +513,13 @@ flowchart LR
     P0["Phase 0"] <--> HD
 ```
 
-| Cache | TTL | Clé | Pourquoi ce TTL |
-|---|---|---|---|
-| `calendar/` | 24 h | route + date d'ancrage | les prix bougent dans la journée |
-| `round_trip/` | 24 h | route + les deux dates | idem |
-| `one_way/` | 24 h | route + date | idem |
-| `route_validity.json` | 7 jours | paire de routes | une route n'apparaît pas en un jour |
-| `hub_discovery.json` | 30 jours | aéroports d'arrivée | « un réseau aérien bouge en semaines, pas en heures » |
+| Cache                 | TTL      | Clé                    | Pourquoi ce TTL                                       |
+| --------------------- | -------- | ---------------------- | ----------------------------------------------------- |
+| `calendar/`           | 24 h     | route + date d'ancrage | les prix bougent dans la journée                      |
+| `round_trip/`         | 24 h     | route + les deux dates | idem                                                  |
+| `one_way/`            | 24 h     | route + date           | idem                                                  |
+| `route_validity.json` | 7 jours  | paire de routes        | une route n'apparaît pas en un jour                   |
+| `hub_discovery.json`  | 30 jours | aéroports d'arrivée    | « un réseau aérien bouge en semaines, pas en heures » |
 
 **Mesuré** : +12 % de dérive de prix en deux heures. Donc un TTL de 24 h est un
 compromis, pas une garantie — et c'est précisément pourquoi `--from-csv`
@@ -574,21 +574,21 @@ fusionnées — le principe du projet est qu'une donnée manquante ne se déguis
 jamais en donnée défavorable, et que deux causes différentes ne partagent jamais
 un message.
 
-| Tag | Ce qui s'est passé | Ce que l'utilisateur doit comprendre |
-|---|---|---|
-| `not-pinnable` | l'offre a une escale | limite v1, normal |
-| `return-segments:empty` | la page des retours n'a rien d'exploitable | réessayer plus tard |
-| `return-segments:mismatch` | le retour a une escale | limite v1, normal |
-| `pin:exception:<Type>` | l'épinglage a levé | réseau |
-| `panel:no-vendors` | panneau rendu mais vide | le DOM Google a peut-être changé |
-| `panel:rows-dropped:k/n` | une ligne vendeur perdue | le prix peut être trop haut |
-| `panel:exception:<Type>` | le fetch du panneau a levé | réseau, throttling, ou schéma |
-| `offer:exception:<Type>` | **bug de code** | à remonter au développeur |
-| `partial:k/n` | billets partiellement lus | prix affiché conservé, honnête |
-| `baggage-unknown` | formulation de bagage inconnue | aucune pénalité appliquée |
-| `price-above-displayed` | réservable > affiché | autre itinéraire, ou CSV périmé |
-| `price-implausible` | remise > 40 % | itinéraire douteux, ou CSV périmé |
-| `coupe-top-N` | une offre coupée aurait pu gagner | élargir `BOOKING_PANEL_TOP_N` |
+| Tag                        | Ce qui s'est passé                         | Ce que l'utilisateur doit comprendre |
+| -------------------------- | ------------------------------------------ | ------------------------------------ |
+| `not-pinnable`             | l'offre a une escale                       | limite v1, normal                    |
+| `return-segments:empty`    | la page des retours n'a rien d'exploitable | réessayer plus tard                  |
+| `return-segments:mismatch` | le retour a une escale                     | limite v1, normal                    |
+| `pin:exception:<Type>`     | l'épinglage a levé                         | réseau                               |
+| `panel:no-vendors`         | panneau rendu mais vide                    | le DOM Google a peut-être changé     |
+| `panel:rows-dropped:k/n`   | une ligne vendeur perdue                   | le prix peut être trop haut          |
+| `panel:exception:<Type>`   | le fetch du panneau a levé                 | réseau, throttling, ou schéma        |
+| `offer:exception:<Type>`   | **bug de code**                            | à remonter au développeur            |
+| `partial:k/n`              | billets partiellement lus                  | prix affiché conservé, honnête       |
+| `baggage-unknown`          | formulation de bagage inconnue             | aucune pénalité appliquée            |
+| `price-above-displayed`    | réservable > affiché                       | autre itinéraire, ou CSV périmé      |
+| `price-implausible`        | remise > 40 %                              | itinéraire douteux, ou CSV périmé    |
+| `coupe-top-N`              | une offre coupée aurait pu gagner          | élargir `BOOKING_PANEL_TOP_N`        |
 
 **Pour l'interface.** Ce n'est pas une liste de logs à cacher dans une console.
 Trois familles méritent trois traitements :
@@ -601,130 +601,282 @@ Trois familles méritent trois traitements :
   sa trace, pas à l'utilisateur.
 
 ---
+## 14. L'interface telle que tu la décris
 
-## 14. Ce que ça implique pour une interface
+Trois écrans. L'utilisateur pose ses contraintes, attend, reçoit des vols
+réservables. Tout le reste de ce document est de la plomberie qu'il ne doit
+jamais voir.
 
-### Les contraintes dures
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Utilisateur
+    participant UI as Interface
+    participant API as API
+    participant Q as File globale
+    participant P as Pipeline
+    participant DB as Base
 
-1. **Rien n'est instantané sauf `--from-csv`.** Un scan complet est de l'ordre
-   de la dizaine de minutes. L'architecture est donc : file de jobs + flux de
-   progression + résultat persisté. Pas de requête/réponse.
-2. **On ne peut pas accélérer en parallélisant.** `PARALLEL_WORKERS = 4` et une
-   temporisation de 1-3 s par requête sont là parce que Google bloque au-delà.
-   Dix utilisateurs simultanés lançant de vrais scans se bloqueront mutuellement
-   — il faut une file **globale**, pas une file par utilisateur.
-3. **Le scraping est fragile par nature.** Treize tags d'échec existent parce
-   que treize choses peuvent mal tourner. L'interface doit traiter l'échec
-   partiel comme le cas normal, pas comme l'exception.
-4. **Les fichiers d'état sont globaux.** `route_validity.json`,
-   `hub_discovery.json` et les trois caches ne sont pas cloisonnés par
-   utilisateur. Un scan restreint peut en écraser le contenu — constaté.
+    U->>UI: pose ses contraintes
+    UI->>API: POST /scans
+    API->>P: passe 1 — compter, sans réseau
+    P-->>API: « 184 recherches, ≈ 12 min »
+    API-->>UI: estimation
+    U->>UI: confirme
+    UI->>Q: mettre en file
+    Note over Q: 1 scan à la fois, globalement
+    Q->>P: exécuter
+    loop pendant l'exécution
+        P-->>UI: étape atteinte (pas de pourcentage)
+    end
+    P->>DB: offres enrichies + avertissements
+    P-->>UI: terminé
+    U->>UI: consulte les résultats
+    UI->>API: GET /scans/:id/offers
+    API->>DB: lire
+    DB-->>UI: offres classées + OTA par offre
+    U->>UI: choisit une offre
+    UI-->>U: lien de réservation
+```
 
-### Les cadeaux
+### 14.1 Écran 1 — le paramétrage
 
-1. **Le score se recalcule sans réseau.** Sept curseurs, reclassement
-   instantané. C'est la meilleure interactivité du produit et elle est gratuite.
-2. **La passe 1 du self-transfer estime le coût avant de le payer.** On peut
-   afficher « 184 recherches, ≈ 12 min » et demander confirmation.
-3. **La matrice calendaire est déjà une visualisation.** 49 cellules de prix
-   aller × retour en une requête : c'est une heatmap toute faite.
-4. **`segments` permet de rafraîchir une offre archivée** en un fetch, sans
-   rescan. Utile pour « ce prix a-t-il bougé depuis ? ».
-5. **Le cache rend le mode démo honnête.** Un visiteur voit de vraies données
-   déjà collectées, pas des fausses.
+Chaque question se traduit en constantes de `config.py`. L'utilisateur ne voit
+jamais les noms de gauche.
 
-### Esquisse d'architecture possible
+| Question posée à l'utilisateur | Constantes visées | Défaut à retenir |
+| --- | --- | --- |
+| « Je part(irais) de » | `DEPARTURE_AIRPORTS` | ses aéroports proches, multi-sélection |
+| « Pour aller à » | `ARRIVAL_AIRPORTS` | une ville, pas un aéroport — résoudre en IATA |
+| « Entre le … et le … » | `START_DATE`, `END_DATE` | ⚠️ voir ci-dessous |
+| « Pour … nuits, à ± … près » | `TRIP_DURATIONS` | une durée centrale + une tolérance |
+| « Jours de départ / retour » | `ALLOWED_*_WEEKDAYS` | ⚠️ **tous les jours** par défaut |
+| « J'emporte » | `BAGGAGE_REQUIREMENT` | cabine seule / cabine + soute |
+| « Budget maximum » | `MAX_PRICE` | facultatif |
+| « Durée de vol maximum » | `MAX_DURATION_HOURS` | facultatif |
+| « Accepter de racheter un billet à l'escale ? » | self-transfer on/off | **oui** — c'est là qu'est la valeur |
+
+⚠️ **Deux pièges qui nous ont coûté deux exécutions à blanc aujourd'hui**, et
+qu'une interface doit absorber plutôt que transmettre :
+
+**`END_DATE` ne veut pas dire la même chose dans les deux chemins de code.** Le
+chemin calendaire borne le **retour** (`date_retour <= END_DATE`), le chemin
+legacy borne le **départ**. Une fenêtre « du 28 avril au 21 mai » lue comme une
+borne de retour ne peut contenir aucun séjour de 21 nuits : il faut partir au
+plus tard le 30 avril, et les retours atteignables tombent alors en dehors des
+jours autorisés. Résultat : zéro combinaison, deux fois. **L'interface devrait
+demander « je pars autour du … » + « je reste … nuits »** et calculer les bornes
+elle-même, au lieu d'exposer une fenêtre dont la sémantique est ambiguë.
+
+**Les jours autorisés par défaut doivent être les sept.** La config livrée
+n'autorise que jeudi-vendredi-samedi au départ, ce qui rendait invisible un
+trajet partant un mercredi — alors que la cellule existait chez Google à 891 €.
+Un filtre de jours est une optimisation d'expert, pas un défaut raisonnable.
+
+### 14.2 Écran 2 — l'attente
+
+Le scan dure des minutes. Ce qu'il faut montrer, et ce qu'il faut taire.
+
+**Montrer** l'étape atteinte en langage d'utilisateur :
+
+> Recherche des aéroports de correspondance intéressants…
+> Repérage des périodes où cette route a des vols…
+> Comparaison des dates…
+> Construction de correspondances alternatives…
+> Vérification des prix chez les agences…
+
+**Ne pas montrer** un pourcentage. Le pipeline ne sait pas combien de temps il
+reste : les durées dépendent du cache, des retries, et de l'humeur de Google.
+Une barre qui stagne à 80 % est pire qu'une liste d'étapes qui avance.
+
+**Montrer l'estimation AVANT de lancer.** La passe 1 du self-transfer compte
+les requêtes nécessaires sans en émettre aucune. C'est un vrai cadeau : « ce
+scan demandera 184 recherches, environ 12 minutes » permet à l'utilisateur de
+réduire ses critères avant d'attendre pour rien.
+
+### 14.3 Écran 3 — le résultat
+
+C'est l'écran qui compte. Anatomie d'une offre, champ par champ :
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  ① 1 130 €   CDG → LIM   28 avr → 21 mai   23 nuits          │ prix_total
+│                                                               │ from/to_airport
+│  Vueling + Plus Ultra · 1 escale à Madrid · 20 h 05           │ compagnies
+│  🔀 Correspondance à racheter — 2 billets séparés             │ escale, duree_fmt
+│  🧳 Soute incluse                                             │ self_transfer
+│                                                               │ baggage_penalty
+│  ─ Réserver à partir de 975 € ─────────────────────────────── │
+│    lastminute.com      975 €   ← le moins cher                │ booking_options
+│    Mytrip              982 €                                  │
+│    Gotogate            991 €                                  │
+│    Plus Ultra        1 046 €   (la compagnie)                 │
+│                                                               │
+│  ▸ Détail des 2 billets                                       │ legs_detail
+│    CDG → MAD  Vueling 8061  06 h 55 → 08 h 50     118 €       │
+│    MAD → LIM  Plus Ultra 301  11 h 00 → 16 h 10   857 €       │
+│                                                               │
+│  + 155 € d'acheminement (train vers CDG, taxi depuis LIM)     │ transport_cost
+└──────────────────────────────────────────────────────────────┘
+```
+
+Le champ qui porte ta fonctionnalité phare est **`booking_options`**, sérialisé
+`*Plus Ultra:1046;lastminute.com:975;Mytrip:982`. L'astérisque marque la ligne
+de la compagnie. `scrapers/booking_panel.parse_booking_options_field()` le relit
+en objets — l'interface n'a pas à parser à la main.
+
+**Ce qu'il ne faut PAS mettre sur cet écran** : la matrice calendaire, les noms
+de hubs découverts, les treize tags d'avertissement, le score et ses sept
+termes, l'état du cache. Rien de tout ça n'aide à choisir un vol.
+
+Une exception qui mérite d'être racontée : quand une offre vient du
+self-transfer, le fait que **Google ne proposait pas cette combinaison** est un
+argument de vente. Pas « hub découvert via Wikidata », mais « nous avons trouvé
+Plus Ultra via Madrid, que les comparateurs ne vous montraient pas ».
+
+### 14.4 Les cinq manques à combler pour cette interface
+
+Par ordre de gravité pour ton objectif.
+
+**1. Les prix d'agence n'existent que sur les vols sans escale — et c'est le
+risque produit principal.** Google n'expose que le premier segment de chaque
+tronçon, donc une correspondance n'est pas épinglable et n'obtient aucun prix
+réservable. **Mesuré sur CDG→LIM** : sur 20 offres, une seule était sans escale
+(Air France 500), et son retour passait par Bogotá donc n'était pas épinglable
+non plus. Autrement dit, **sur cette route, ta liste d'OTA serait vide pour
+quasiment toutes les offres**.
+
+Deux voies : implémenter la couture vers le JSON embarqué, qui contient la
+chaîne complète des vols (décrite dans
+`docs/superpowers/2026-10-08-booking-panel-suivi.md`) ; ou assumer que la valeur
+est sur le **self-transfer**, où chaque tronçon est un one-way direct donc
+épinglable. La seconde voie est déjà construite et fonctionne — mais elle
+implique que l'écran de résultat mette les offres self-transfer en avant.
+
+**2. Il n'y a pas de lien par vendeur.** Vérifié sur la fixture : les lignes du
+panneau portent des `<button jsname="LgbsSe">`, aucun `href`. Google fait la
+redirection au clic côté client. On peut donc afficher « lastminute.com, 975 € »
+mais pas y envoyer l'utilisateur directement. Le lien réalisable est celui vers
+**la page de réservation Google**, où il choisira son agence — reconstructible
+depuis `segments` via `build_tfs()` puis `booking_url()`.
+
+**3. `booking_url` n'est jamais peuplé.** Le champ existe sur `FlightOffer`,
+codé en dur à `""`. Or `segments` contient tout ce qu'il faut pour le
+reconstruire. C'est quelques lignes, et ça donne un lien cliquable par offre —
+le minimum pour que l'écran de résultat soit actionnable.
+
+**4. `baggage_detail` n'a pas de parseur inverse.** Contrairement à
+`booking_options`, il faudra le parser à la main contre une convention tenue par
+deux littéraux de chaîne dans des modules différents.
+
+**5. Les fichiers d'état sont globaux.** `route_validity.json`,
+`hub_discovery.json` et les trois caches ne sont pas cloisonnés. **Constaté
+aujourd'hui** : un scan restreint à une route a réécrit `route_validity.json` et
+effacé la validité des quatorze autres. En multi-utilisateur, c'est à cloisonner
+par scan ou à fusionner au lieu d'écraser.
+
+### 14.5 Les contraintes dures
+
+1. **Rien n'est instantané.** Un scan complet est de l'ordre de la dizaine de
+   minutes. File de jobs, résultat persisté, notification. Pas de
+   requête/réponse.
+2. **On ne peut pas accélérer en parallélisant.** `PARALLEL_WORKERS = 4` et la
+   temporisation de 1-3 s existent parce que Google bloque au-delà. Dix
+   utilisateurs lançant de vrais scans se bloqueraient mutuellement : il faut
+   une file **globale**, pas une file par utilisateur. C'est la contrainte qui
+   limite le plus la montée en charge.
+3. **L'échec partiel est le cas normal.** Treize tags existent parce que treize
+   choses peuvent mal tourner. Une offre sans prix d'agence n'est pas un bug :
+   l'interface doit l'afficher quand même, sans sa liste d'OTA.
+4. **Le cache rend le mode démo honnête.** Un visiteur non authentifié peut
+   recevoir un scan réel déjà collecté — vraies données, zéro requête Google.
+
+### 14.6 Esquisse d'architecture
 
 ```mermaid
 flowchart TB
     subgraph nav["Navigateur"]
-        UI["Interface"]
+        F["Formulaire de contraintes"]
+        A["Attente — étapes"]
+        R["Résultats — offres + OTA"]
     end
     subgraph api["API"]
-        REST["REST / tRPC"]
-        WS["WebSocket — progression"]
+        REST["REST"]
+        SSE["SSE / WebSocket"]
     end
     subgraph back["Arrière-plan"]
-        Q["File GLOBALE<br/>1 scan à la fois"]
+        EST["Estimation — passe 1, sans réseau"]
+        Q["File GLOBALE, 1 scan à la fois"]
         W["Worker — le pipeline actuel"]
     end
     subgraph pers["Persistance"]
-        DB[("Scans + offres<br/>par utilisateur")]
-        CACHE[("Caches partagés<br/>— à cloisonner ?")]
+        DB[("Scans + offres, par utilisateur")]
+        CACHE[("Caches — à cloisonner")]
     end
 
-    UI -->|"régler les curseurs<br/>reclasser"| REST
-    REST -->|"instantané, sans réseau"| DB
-    UI -->|"lancer un scan"| REST
-    REST --> Q --> W
-    W -.->|"étape, progression,<br/>avertissements"| WS --> UI
+    F --> REST --> EST --> F
+    F -->|confirme| REST --> Q --> W
+    W -.-> SSE --> A
     W --> DB
     W <--> CACHE
-    UI -->|"mode démo"| REST
-    REST -->|"dernier scan public"| DB
+    R --> REST --> DB
 ```
 
 ---
 
-## 15. Questions ouvertes, pour le brainstorming
+## 15. Questions ouvertes
 
-Celles-ci ne se tranchent pas en lisant le code — ce sont des choix de produit.
+Ce qui ne se tranche pas en lisant le code.
 
-1. **Que signifie « un scan » pour l'utilisateur ?** Un couple origine ×
-   destination ? Une fenêtre de dates ? Tout son `config.py` ? Le pipeline
-   actuel pense en termes de listes d'aéroports et de fenêtres globales, ce qui
-   ne correspond pas forcément à « je cherche un vol ».
+1. **Mettre les offres self-transfer en avant ?** C'est là que les prix
+   d'agence existent, et c'est la singularité du produit. Mais c'est aussi la
+   formule la plus engageante pour l'utilisateur : deux billets séparés, pas de
+   protection en cas de retard. Comment présenter ce risque sans l'enterrer ni
+   effrayer ?
 
-2. **Les caches doivent-ils être partagés ou cloisonnés ?** Partagés, deux
-   utilisateurs cherchant CDG→LIM se rendent service. Cloisonnés, aucun ne
-   corrompt l'état de l'autre. Le constat du préfiltre écrasé penche pour un
-   cloisonnement — ou pour une fusion au lieu d'un écrasement.
+2. **Implémenter la couture vers les escales, ou l'assumer ?** Sans elle, les
+   prix d'agence manquent sur presque toutes les offres avec correspondance.
+   C'est la décision qui détermine si ta fonctionnalité phare est visible une
+   fois sur vingt ou systématiquement.
 
-3. **Jusqu'où montrer la plomberie ?** Les treize tags d'échec sont une
-   richesse pour un développeur et un bruit pour un voyageur. Où placer la
-   frontière ?
+3. **Que fait l'interface d'une offre sans prix d'agence ?** La masquer trahit
+   le classement. L'afficher sans liste d'OTA demande d'expliquer pourquoi — et
+   « Google n'expose qu'un segment par tronçon » n'est pas une explication
+   d'utilisateur.
 
 4. **Le mode démo sert-il le dernier scan réel, ou un jeu figé ?** Le dernier
-   scan réel est plus impressionnant mais varie ; un jeu figé est reproductible
-   et se raconte mieux.
+   scan impressionne mais varie ; un jeu figé se raconte mieux et ne casse pas.
 
-5. **Qui porte le `BAGGAGE_REQUIREMENT` ?** C'est une préférence de voyageur
-   (« j'emporte une soute »), donc elle appartient à l'utilisateur, pas au
-   serveur. Mais elle change le classement — donc le reclassement doit être
-   par utilisateur.
+5. **Les caches sont-ils partagés ou cloisonnés ?** Partagés, deux utilisateurs
+   cherchant la même route se rendent service. Cloisonnés, aucun ne corrompt
+   l'état de l'autre. Le préfiltre écrasé penche pour le cloisonnement — ou
+   pour une fusion.
 
-6. **Faut-il exposer la découverte de hubs ?** C'est la fonctionnalité la plus
-   singulière du logiciel — « on a trouvé Plus Ultra via Madrid, que Google ne
-   te montrait pas » — et la moins coûteuse en réseau. Elle mériterait peut-être
-   d'être une page à elle seule plutôt qu'une étape invisible.
-
-7. **Que fait-on des escales ?** La v1 n'enrichit que les vols directs, donc
-   une offre avec escale n'a pas de prix réservable. Faut-il les afficher
-   quand même, les masquer, ou implémenter la couture vers le JSON embarqué
-   décrite dans `docs/superpowers/2026-10-08-booking-panel-suivi.md` ?
+6. **Un scan, c'est quoi pour l'utilisateur ?** Le pipeline pense en listes
+   d'aéroports et fenêtres globales. « Je cherche un vol pour Lima en avril »
+   n'a pas la même forme. C'est la question dont découle tout le formulaire.
 
 ---
-
 ## Annexe — fichiers par responsabilité
 
-| Fichier | Rôle |
-|---|---|
-| `main.py` | orchestration, 6 points d'entrée, câblage |
-| `config.py` | toutes les constantes de réglage |
-| `models.py` | `FlightOffer` + persistance CSV |
-| `utils.py` | `calculate_score`, `compute_baggage_penalty`, parseurs de format |
-| `fast_flights_patch.py` | 4 monkey-patches sur `fast-flights` |
-| `cache.py` | les trois caches disque |
-| `prefilter.py` | validité des routes, zones chaudes |
-| `aggregator.py` | filtrage, déduplication, tri |
-| `reporting.py` | toutes les tables Rich |
-| `scrapers/wiki_network.py` | acquisition Wikipédia / Wikidata |
-| `scrapers/hub_discovery.py` | décision sur les hubs |
-| `scrapers/calendar_picker_scraper.py` | RPC `GetCalendarGrid` |
-| `scrapers/fast_flights_scraper.py` | recherche aller-retour ciblée |
-| `scrapers/self_transfer_builder.py` | 3 passes de combinaison |
-| `scrapers/booking_panel.py` | acquisition du panneau, encodeur `tfs` |
-| `scrapers/booking_enrichment.py` | décision d'enrichissement |
+| Fichier                               | Rôle                                                             |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `main.py`                             | orchestration, 6 points d'entrée, câblage                        |
+| `config.py`                           | toutes les constantes de réglage                                 |
+| `models.py`                           | `FlightOffer` + persistance CSV                                  |
+| `utils.py`                            | `calculate_score`, `compute_baggage_penalty`, parseurs de format |
+| `fast_flights_patch.py`               | 4 monkey-patches sur `fast-flights`                              |
+| `cache.py`                            | les trois caches disque                                          |
+| `prefilter.py`                        | validité des routes, zones chaudes                               |
+| `aggregator.py`                       | filtrage, déduplication, tri                                     |
+| `reporting.py`                        | toutes les tables Rich                                           |
+| `scrapers/wiki_network.py`            | acquisition Wikipédia / Wikidata                                 |
+| `scrapers/hub_discovery.py`           | décision sur les hubs                                            |
+| `scrapers/calendar_picker_scraper.py` | RPC `GetCalendarGrid`                                            |
+| `scrapers/fast_flights_scraper.py`    | recherche aller-retour ciblée                                    |
+| `scrapers/self_transfer_builder.py`   | 3 passes de combinaison                                          |
+| `scrapers/booking_panel.py`           | acquisition du panneau, encodeur `tfs`                           |
+| `scrapers/booking_enrichment.py`      | décision d'enrichissement                                        |
 
 Le motif récurrent : **acquisition et décision séparées**. `wiki_network` /
 `hub_discovery`, puis `booking_panel` / `booking_enrichment`. Les modules
