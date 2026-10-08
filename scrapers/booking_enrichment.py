@@ -149,15 +149,19 @@ def apply_panels(
         return replace(offer, prix_reservable=offer.prix_billet)
 
     tickets = tickets_for_offer(offer)
-    # Un billet peut avoir échoué : on apparie les panneaux lus aux billets
-    # dans l'ordre, et les directions manquantes ne pèsent rien.
+    # `tickets_for_offer` échoue tout ou rien (cf. sa docstring) : soit elle
+    # rend autant de billets que de panneaux, soit elle rend `()`. Le repli
+    # suppose alors un aller-retour (2 directions) — hypothèse qui ne devrait
+    # jamais s'exercer en production, puisqu'un appelant correct ne va
+    # chercher des panneaux que pour une offre dont `tickets_for_offer` a
+    # déjà réussi (cf. l'invariant documenté sur `offer.segments`). Il ne
+    # couvre ici que les offres de test qui omettent `segments`.
     directions = [t.directions for t in tickets] or [2] * len(panels)
 
     bookable = sum(panel.cheapest.price for panel in panels)
     vendors = " + ".join(panel.cheapest.vendor for panel in panels)
     penalty = compute_baggage_penalty(
-        [(panel.baggage, directions[i] if i < len(directions) else 1)
-         for i, panel in enumerate(panels)],
+        [(panel.baggage, directions[i]) for i, panel in enumerate(panels)],
         requirement,
     )
     detail = " | ".join(

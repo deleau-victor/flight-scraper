@@ -169,6 +169,19 @@ def test_cut_is_silent_without_any_remaining_offer():
     assert cut_may_have_excluded(finalists, [], discount=0.155) is None
 
 
+def test_cut_compares_on_the_score_not_on_the_displayed_price():
+    """Le garde-fou compare sur le SCORE, pas sur le prix affiché.
+
+    Le meilleur enrichi a un score de 540 pour un prix affiché de 600. Le
+    candidat hors coupe tombe à 549 € après la remise maximale : il ne bat
+    donc pas 540, et il ne doit PAS déclencher d'avertissement — alors
+    qu'une comparaison sur `prix_billet` (600) en déclencherait un à tort.
+    """
+    finalists = [offer(score=540.0, prix_billet=600.0, prix_reservable=540.0)]
+    rest = [offer(score=650.0, prix_billet=650.0)]
+    assert cut_may_have_excluded(finalists, rest, discount=0.155) is None
+
+
 # ─── application d'un panneau ───
 
 def test_apply_panels_takes_the_cheapest_vendor_not_the_first_row():
@@ -193,6 +206,26 @@ def test_apply_panels_sums_the_price_over_several_tickets():
     enriched = apply_panels(offer(), [PANEL, cheap], requirement="checked")
     assert enriched.prix_reservable == 691.0
     assert enriched.vendeur == "lastminute.com + Kiwi.com"
+
+
+def test_apply_panels_bills_a_self_transfer_per_one_way_ticket(monkeypatch):
+    """La branche réelle de `directions` : 4 billets d'UNE direction chacun.
+
+    Sans cette assertion, retirer `[t.directions for t in tickets]` et ne
+    garder que le repli `[2] * len(panels)` laisserait les 24 autres tests
+    verts — en facturant la soute deux fois par tronçon au lieu d'une.
+    """
+    import config
+    monkeypatch.setattr(config, "BAGGAGE_CHECKED_COST_ONE_WAY", 35)
+
+    field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
+    bagless = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
+    enriched = apply_panels(
+        offer(segments=field, self_transfer=True),
+        [bagless] * 4,
+        requirement="checked",
+    )
+    assert enriched.baggage_penalty == 140.0        # 4 billets × 1 direction × 35
 
 
 def test_apply_panels_rescoring_uses_the_bookable_price():
