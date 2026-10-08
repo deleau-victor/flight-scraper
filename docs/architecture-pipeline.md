@@ -745,49 +745,34 @@ Plus Ultra via Madrid, que les comparateurs ne vous montraient pas ».
 Par ordre de gravité pour ton objectif. Le premier a été mal décrit dans une
 version antérieure de ce document — la correction est ci-dessous.
 
-**1. Les prix d'agence manquent sur les correspondances — mais c'est notre
-extraction qui est incomplète, pas une limite de Google.**
+**1. Les prix d'agence sur les correspondances — FAIT.** C'était le manque le
+plus grave, et il est levé. Son histoire vaut d'être gardée : j'ai d'abord
+décrit la limite comme un mur côté Google, ce qui était faux — une URL de
+réservation réelle prouvait que le `tfs` accepte plusieurs segments par
+tronçon. La limite était dans notre EXTRACTION, et `build_tfs()` comme
+`is_pinnable()` savaient déjà faire leur part.
 
-J'ai d'abord décrit ça comme un mur côté Google. C'était faux, et une URL de
-réservation réelle le prouve : le paramètre `tfs` accepte **plusieurs segments
-par tronçon**. Décodée, elle contient
+Les quatre points qui bloquaient sont levés, et l'inconnu du code-share est
+tranché : `sg[22]` porte le vol **tel que Google le nomme pour le `tfs`** — il
+mêle les conventions commerciale et opérante d'un segment à l'autre
+(`CDG-AMS AF1340` puis `AMS-LIM KL743`), et `sg[15]`, la liste des numéros
+code-share, est ignorée. La chaîne se lit dans le blob `AF_initDataCallback`
+`key:'ds:1'`, à l'aller comme au retour.
 
-```
-TRONÇON 1 — 2027-04-26 — 2 segments
-    CDG → AMS   AF1240
-    AMS → LIM   KL743
-TRONÇON 2 — 2027-05-21 — 1 segment
-    LIM → CDG   AF501
-```
+Vérifié par un run `main.py` ininterrompu sur CDG→LIM : **3 offres enrichies
+sur 3**, dont un prix d'agence sur une correspondance.
 
-soit une correspondance entièrement nommée. Et `build_tfs()` sait déjà produire
-exactement ça — vérifié : les trois numéros se retrouvent dans sa sortie.
-`is_pinnable()` valide déjà un tronçon à deux segments.
-
-Ce qui manque est donc contenu, et tient en quatre points :
-
-| # | Où | Ce qui bloque |
+| Chaîne aller | Réservable | Vendeur |
 | --- | --- | --- |
-| 1 | `parse_segment_refs` | lit l'attribut `data-travelimpactmodelwebsiteurl`, qui ne porte **qu'un** segment |
-| 2 | `outbound_segments_field` | tronque explicitement à `leg.segments[0]` |
-| 3 | `format_segment_refs` / `parse_segment_refs_field` | **deux** niveaux de séparateur (billet, tronçon) là où il en faut **trois** (billet, tronçon, segment) |
-| 4 | `tickets_for_offer` | ne lit que `per_ticket[0][0]` pour un aller-retour |
+| `CDG-YUL AC871 + YUL-LIM AC88` | 733 € | Air Canada |
+| `CDG-BOG AV55 + BOG-LIM AV51` | 945 € | Justfly.com |
 
-La chaîne complète est bien dans la page, dans le JSON embarqué. Vérifié sur une
-capture réelle de CDG→LIM :
-
-```
-itinéraire  CDG → AMS (KL1402)  puis  AMS → LIM (KL743)
-itinéraire  CDG → YUL (AC871)   puis  YUL → LIM (AC88)
-itinéraire  CDG → MAD (IB570)   puis  MAD → LIM (IB125)
-```
-
-**Le seul inconnu réel** est le code-share. Chaque vol physique y apparaît sous
-deux numéros — commercial et opérant : `CDG→AMS` est à la fois `AF8374` et
-`KL1402`. L'URL réelle citée plus haut emploie `AF1240` pour le premier tronçon
-et `KL743` pour le second, donc un mélange des deux conventions. Lequel mettre
-dans le `tfs` ne se devine pas : il faudra le mesurer, comme l'ont été le schéma
-`tfs` et le piège du champ 16.
+Ce qui reste à savoir pour l'interface, et qui n'est pas un manque mais une
+propriété : une offre dont la chaîne n'apparaît pas dans le blob n'est **pas**
+enrichie. `is_pinnable` refuse, et c'est lui la garantie de correction — jamais
+un prix attribué au mauvais itinéraire. L'interface doit donc traiter « sans
+prix d'agence » comme un état normal et durable, pas transitoire (cf. question
+3 de la section 15).
 
 **2. Il n'y a pas de lien par vendeur.** Vérifié sur la fixture : les lignes du
 panneau portent des `<button jsname="LgbsSe">`, aucun `href`. Google fait la
@@ -870,12 +855,15 @@ Ce qui ne se tranche pas en lisant le code.
    protection en cas de retard. Comment présenter ce risque sans l'enterrer ni
    effrayer ?
 
-2. **Quand implémenter l'extraction complète des segments ?** Le format et
-   l'encodeur sont prêts ; il manque la lecture du JSON embarqué, un troisième
-   niveau de séparateur dans la sérialisation, et la levée de deux troncatures.
-   Plus une mesure : lequel des deux numéros de code-share le `tfs` attend. Fait,
-   les prix d'agence apparaissent sur **toutes** les offres au lieu des seules
-   sans escale.
+2. ~~**Quand implémenter l'extraction complète des segments ?**~~ **Tranché —
+   fait.** Les prix d'agence apparaissent maintenant sur les correspondances
+   (cf. 14.4, item 1). Ce qui reste ouvert à la place, et qui compte pour
+   l'interface : **faut-il persister les segments du RETOUR ?** Aujourd'hui le
+   champ `segments` d'un aller-retour ne porte que l'aller — le retour est
+   résolu pendant l'enrichissement puis jeté. Conséquence directe sur l'écran
+   de résultat : le lien reconstructible mène à la page de résultats avec
+   l'aller épinglé, pas à la page de réservation finale. Les persister est
+   peu coûteux et rendrait le lien exact.
 
 3. **Que fait l'interface d'une offre sans prix d'agence ?** La masquer trahit
    le classement. L'afficher sans liste d'OTA demande d'expliquer pourquoi — et
