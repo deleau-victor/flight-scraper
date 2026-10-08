@@ -1,4 +1,5 @@
 """Parseurs du panneau et des segments, sur fixtures réelles."""
+import json
 from pathlib import Path
 
 from selectolax.lexbor import LexborHTMLParser
@@ -166,6 +167,27 @@ def test_extract_segments_falls_back_to_the_single_segment_without_a_chain_index
 
 # ─── parse_segment_chains : lecture directe du blob ds:1 ───
 
+def _chain_segment(frm, to, carrier, number, ymd):
+    """Un segment de chaîne synthétique minimal : juste assez de forme pour
+    satisfaire `_is_chain_segment` (longueur > 22, IATA en [3]/[6], liste
+    d'au moins 2 éléments en [22])."""
+    node = [None] * 23
+    node[3], node[6] = frm, to
+    node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
+    node[22] = [carrier, number, None, carrier]
+    return node
+
+
+def _chain_blob_html(chains: list[list]) -> str:
+    """Un blob `AF_initDataCallback` minimal portant une liste de chaînes
+    synthétiques, chacune au top-level de `data:` — suffisant pour que
+    `_walk_chains` les trouve toutes."""
+    return (
+        "AF_initDataCallback({key: 'ds:1', hash: '1', data:"
+        f"{json.dumps(chains)}, sideChannel: {{}}}});"
+    )
+
+
 def test_parse_segment_chains_keeps_both_conventions_of_a_codeshare():
     """Le piège mesuré : AF1340 au 1er segment (numéro commercial AF), KL743
     au 2e (numéro OPÉRATEUR KL, pas AF) — sg[22] pris tel quel segment par
@@ -206,20 +228,45 @@ def test_parse_segment_chains_finds_every_chain_of_the_blob_not_just_the_rows():
     assert max(len(segs) for segs in chains.values()) == 2
 
 
-def test_parse_segment_chains_returns_empty_without_the_blob():
+def test_parse_segment_chains_returns_empty_without_the_blob(capsys):
+    """Le SEUL cas bénin : pas de blob ds:1 du tout sur la page (ex. un
+    panneau de réservation). Doit rester silencieux — rien ne doit sortir
+    sur stdout — pour rester discernable des vraies dérives de format
+    (tests ci-dessous), qui doivent avertir."""
     assert parse_segment_chains("<div>rien ici</div>") == {}
+    assert capsys.readouterr().out == ""
 
 
-def test_parse_segment_chains_returns_empty_on_an_unparsable_blob():
-    """Le JSON est tronqué : `json.loads` lève, et la fonction avale plutôt
-    que de laisser l'exception remonter jusqu'à `extract_segments_from_html`."""
-    html = "AF_initDataCallback({key: 'ds:1', hash: '1', data:[NOT JSON});"
+def test_parse_segment_chains_returns_empty_on_an_unparsable_blob(monkeypatch, capsys):
+    """Le blob est PRÉSENT (regex trouvée), ses crochets sont équilibrés,
+    mais son contenu n'est pas du JSON valide : cas DISTINCT de l'absence de
+    blob ET du déséquilibre de crochets (test suivant) — doit avertir, pas
+    se taire."""
+    import scrapers.booking_panel as booking_panel
+
+    monkeypatch.setattr(booking_panel, "_chain_blob_warned", False)
+    html = "AF_initDataCallback({key: 'ds:1', hash: '1', data:[NOT, JSON], sideChannel: {}});"
     assert parse_segment_chains(html) == {}
+    out = capsys.readouterr().out
+    assert "blob ds:1 présent mais illisible" in out
+    assert "JSONDecodeError" in out
+    # Exclut explicitement les deux autres causes : si les drapeaux se
+    # redéclenchaient l'un l'autre, leurs messages apparaîtraient aussi ici.
+    assert "chains-dropped" not in out
+    assert "clé en double" not in out
 
 
-def test_parse_segment_chains_returns_empty_on_unbalanced_brackets():
+def test_parse_segment_chains_returns_empty_on_unbalanced_brackets(monkeypatch, capsys):
+    """Même cause (blob présent, illisible), autre déclencheur : crochets
+    déséquilibrés plutôt que JSON invalide — doit avertir aussi."""
+    import scrapers.booking_panel as booking_panel
+
+    monkeypatch.setattr(booking_panel, "_chain_blob_warned", False)
     html = "AF_initDataCallback({key: 'ds:1', data:[[1,2,3"
     assert parse_segment_chains(html) == {}
+    out = capsys.readouterr().out
+    assert "blob ds:1 présent mais illisible" in out
+    assert "ValueError" in out
 
 
 def test_parse_segment_chains_handles_a_three_segment_chain():
@@ -227,27 +274,80 @@ def test_parse_segment_chains_handles_a_three_segment_chain():
     blob synthétique pour prouver que le détecteur n'est pas plafonné à 2
     segments — sans quoi une correspondance à deux escales resterait
     partiellement épinglée sans qu'aucun test ne le voie."""
-    import json
-
-    def seg(frm, to, carrier, number, ymd):
-        node = [None] * 23
-        node[3], node[6] = frm, to
-        node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
-        node[22] = [carrier, number, None, carrier]
-        return node
-
     chain = [
-        seg("CDG", "YUL", "AC", "871", "20261120"),
-        seg("YUL", "YYZ", "AC", "90", "20261120"),
-        seg("YYZ", "LIM", "AC", "88", "20261120"),
+        _chain_segment("CDG", "YUL", "AC", "871", "20261120"),
+        _chain_segment("YUL", "YYZ", "AC", "90", "20261120"),
+        _chain_segment("YYZ", "LIM", "AC", "88", "20261120"),
     ]
-    html = (
-        "AF_initDataCallback({key: 'ds:1', hash: '1', data:"
-        f"{json.dumps(chain)}, sideChannel: {{}}}});"
-    )
-    chains = parse_segment_chains(html)
+    chains = parse_segment_chains(_chain_blob_html([chain]))
     key = ("CDG", "YUL", "AC", "871")
     assert [s.number for s in chains[key]] == ["871", "90", "88"]
+
+
+def test_parse_segment_chains_isolates_a_malformed_chain(monkeypatch, capsys):
+    """Une chaîne a un `sg[20]` tronqué (2 éléments au lieu de 3) : lève
+    dans `_segment_from_chain_node`. Avant ce fix, cette levée se produisait
+    dans le MÊME `try` que le reste de la boucle et vidait l'index ENTIER —
+    la chaîne saine devait donc disparaître aussi. Elle doit maintenant
+    survivre, et l'avertissement doit compter 1 chaîne perdue sur 2."""
+    import scrapers.booking_panel as booking_panel
+
+    monkeypatch.setattr(booking_panel, "_chain_dropped_warned", False)
+    good = [_chain_segment("CDG", "LIM", "AF", "500", "20261120")]
+    broken_segment = _chain_segment("MAD", "LIM", "PU", "301", "20261120")
+    broken_segment[20] = [2026, 11]              # jour manquant : unpack rate
+    broken = [broken_segment]
+    chains = parse_segment_chains(_chain_blob_html([good, broken]))
+    assert chains == {
+        ("CDG", "LIM", "AF", "500"): (
+            SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                       number="500", date="2026-11-20"),
+        ),
+    }
+    assert "chains-dropped:1/2" in capsys.readouterr().out
+
+
+def test_parse_segment_chains_rejects_a_non_contiguous_chain(monkeypatch, capsys):
+    """Un filtre purement structurel pourrait en principe matcher une liste
+    sans rapport : une chaîne dont le 2e segment ne repart pas d'où le 1er
+    dépose décrirait un trajet que personne ne prend. Rejetée, comptée dans
+    le même `chains-dropped`."""
+    import scrapers.booking_panel as booking_panel
+
+    monkeypatch.setattr(booking_panel, "_chain_dropped_warned", False)
+    non_contiguous = [
+        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
+        _chain_segment("MAD", "LIM", "KL", "743", "20261120"),   # pas AMS→...
+    ]
+    chains = parse_segment_chains(_chain_blob_html([non_contiguous]))
+    assert chains == {}
+    assert "chains-dropped:1/1" in capsys.readouterr().out
+
+
+def test_parse_segment_chains_keeps_the_first_chain_on_a_key_collision(monkeypatch, capsys):
+    """Deux chaînes distinctes qui partagent le même premier segment (même
+    clé) : mesuré à zéro collision aujourd'hui, mais un futur chevauchement
+    attacherait sinon la MAUVAISE continuation à une ligne affichée, sans
+    qu'`is_pinnable` ne puisse s'en apercevoir (l'intrus est un itinéraire
+    Google réel, donc auto-cohérent). La première doit gagner, et
+    l'avertissement doit le dire."""
+    import scrapers.booking_panel as booking_panel
+
+    monkeypatch.setattr(booking_panel, "_chain_collision_warned", False)
+    first = [
+        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
+        _chain_segment("AMS", "LIM", "KL", "743", "20261120"),
+    ]
+    second = [
+        _chain_segment("CDG", "AMS", "AF", "1340", "20261120"),
+        _chain_segment("AMS", "BOG", "KL", "999", "20261120"),
+    ]
+    chains = parse_segment_chains(_chain_blob_html([first, second]))
+    key = ("CDG", "AMS", "AF", "1340")
+    assert [s.number for s in chains[key]] == ["1340", "743"]
+    out = capsys.readouterr().out
+    assert "clé en double" in out
+    assert str(key) in out
 
 
 def _panel_html():

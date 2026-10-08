@@ -126,10 +126,15 @@ def _find_matching_bracket(text: str, start: int) -> int:
 
 def _extract_ds1_payload(html: str) -> object:
     """Isole et décode le tableau `data:[...]` du blob identifié par
-    `key: 'ds:1'`. Peut lever (regex absente, crochets déséquilibrés, JSON
-    invalide) : c'est `parse_segment_chains`, l'unique appelant, qui avale
-    — cette fonction reste honnête sur ses échecs plutôt que de les maquiller
-    en `None`.
+    `key: 'ds:1'`. Peut lever (regex absente, `data:` absent, crochets
+    déséquilibrés, JSON invalide) : cette fonction reste honnête sur ses
+    échecs plutôt que de les maquiller en `None`.
+
+    `parse_segment_chains`, l'unique appelant, filtre déjà le cas « regex
+    absente » EN AMONT (silence légitime, blob simplement absent de la
+    page) : en pratique il n'atteint donc cette fonction que pour les trois
+    autres causes, qu'il avertit au lieu de taire. Le test de la regex
+    reste ici pour que la fonction demeure correcte appelée seule.
     """
     key_match = _DS1_KEY_RE.search(html)
     if key_match is None:
@@ -183,12 +188,50 @@ def _walk_chains(node: object) -> list[list]:
 
 
 def _segment_from_chain_node(node: list) -> SegmentRef:
+    """Peut lever (`node[20]` n'a pas 3 éléments, `node[22]` est vide, …) :
+    `_is_chain_segment` ne valide QUE la forme utilisée pour DÉTECTER une
+    chaîne ([3], [6], la longueur de [22]) — jamais le contenu de [20], ni
+    que [22] ait au moins 2 éléments en pratique au-delà du simple test de
+    longueur déjà fait. L'appelant (`parse_segment_chains`) isole cette
+    levée PAR CHAÎNE : une chaîne mal formée ne doit pas en faire perdre
+    neuf autres parfaitement lisibles sur la même page.
+    """
     year, month, day = node[20]
     carrier, number = node[22][0], node[22][1]
     return SegmentRef(
         from_iata=node[3], to_iata=node[6], carrier=carrier, number=str(number),
         date=f"{year:04d}-{month:02d}-{day:02d}",
     )
+
+
+def _is_contiguous(segments: tuple[SegmentRef, ...]) -> bool:
+    """Chaque segment doit reprendre pile où le précédent dépose : sinon la
+    chaîne décrit un voyage que personne ne prend.
+
+    Toujours vrai aujourd'hui (chaque chaîne mesurée vient d'UN itinéraire
+    réel) — mais `_is_chain_segment` est un filtre purement STRUCTUREL (une
+    forme de liste), pas sémantique : rien ne l'empêche en principe de
+    matcher une liste sans rapport ailleurs dans le blob. Ce garde-fou
+    rejette alors la chaîne plutôt que d'épingler un trajet fictif, qui est
+    précisément la classe d'erreur que toute cette fonctionnalité existe à
+    éviter.
+    """
+    return all(
+        segments[i].to_iata == segments[i + 1].from_iata
+        for i in range(len(segments) - 1)
+    )
+
+
+# Drapeaux propres à CETTE fonction — jamais partagés avec
+# `_segment_exception_warned` / `_segment_mismatch_warned` de
+# `fast_flights_patch.py`, qui couvrent l'EXTRACTION PAR LIGNE (le premier
+# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Trois causes
+# distinctes de dégradation, trois drapeaux distincts, chacun averti une
+# seule fois par process : « aucune dégradation silencieuse » exige qu'elles
+# restent discernables les unes des autres, pas seulement du silence.
+_chain_blob_warned = False
+_chain_dropped_warned = False
+_chain_collision_warned = False
 
 
 def parse_segment_chains(
@@ -206,22 +249,92 @@ def parse_segment_chains(
     à l'appelant (`extract_segments_from_html`) de n'en garder que les clés
     qui correspondent à une ligne réellement affichée.
 
-    Rend un dict VIDE — jamais une exception — si le blob est absent,
-    illisible, ou de forme inattendue : l'appelant retombe alors sur le
-    segment unique déjà lu par `parse_segment_refs`, comportement déjà
-    correct pour un vol direct.
+    Rend un dict VIDE dans deux situations très différentes, volontairement
+    distinguées par le code ci-dessous (fix round 1, suite à revue) :
+
+    1. Le blob `ds:1` est simplement ABSENT de la page (ex. une page de
+       panneau de réservation plutôt qu'une page de résultats) : cas BÉNIN
+       et fréquent, silence légitime — c'est le SEUL cas qui ne journalise
+       rien.
+    2. Le blob est PRÉSENT mais illisible (`data:` absent, crochets
+       déséquilibrés, JSON invalide) : dérive de format réelle côté Google,
+       et donc avertie (une fois par process) plutôt que tue. Avant ce fix,
+       ces deux cas rendaient `{}` de façon indiscernable, et une boucle
+       `for chain in chains` logée dans le MÊME `try` qu'`_extract_ds1_payload`
+       laissait une seule chaîne mal formée vider l'index ENTIER de la page
+       plutôt que de ne perdre que cette chaîne-là.
+
+    Dans tous les cas, l'appelant retombe sur le segment unique déjà lu par
+    `parse_segment_refs`, comportement déjà correct pour un vol direct.
     """
-    try:
-        chains = _walk_chains(_extract_ds1_payload(html))
-        index: dict[tuple[str, str, str, str], tuple[SegmentRef, ...]] = {}
-        for chain in chains:
-            segments = tuple(_segment_from_chain_node(seg) for seg in chain)
-            first = segments[0]
-            key = (first.from_iata, first.to_iata, first.carrier, first.number)
-            index[key] = segments
-        return index
-    except Exception:
+    global _chain_blob_warned, _chain_dropped_warned, _chain_collision_warned
+
+    # Seul cas bénin : vérifié AVANT tout travail risqué, pour router vers le
+    # silence sans jamais passer par une exception qu'il faudrait ensuite
+    # distinguer des vraies dérives de format par le texte du message.
+    if _DS1_KEY_RE.search(html) is None:
         return {}
+
+    try:
+        payload = _extract_ds1_payload(html)
+    except Exception as e:
+        if not _chain_blob_warned:
+            _chain_blob_warned = True
+            print(
+                f"⚠️  parse_segment_chains : blob ds:1 présent mais illisible "
+                f"({type(e).__name__}: {e}) — correspondances non épinglées "
+                f"pour cette page, parse_segment_refs reste le repli "
+                f"(avertissement unique par process)."
+            )
+        return {}
+
+    chains = _walk_chains(payload)
+    index: dict[tuple[str, str, str, str], tuple[SegmentRef, ...]] = {}
+    dropped = 0
+    for chain in chains:
+        # Isolé PAR CHAÎNE : une forme inattendue (`_segment_from_chain_node`)
+        # ou une non-contiguïté ne doit dégrader QUE cette chaîne, jamais les
+        # autres chaînes — déjà valides — de la même page.
+        try:
+            segments = tuple(_segment_from_chain_node(seg) for seg in chain)
+            if not _is_contiguous(segments):
+                raise ValueError(
+                    f"chaîne non contiguë {segments[0].from_iata}→"
+                    f"{segments[-1].to_iata}"
+                )
+        except Exception:
+            dropped += 1
+            continue
+
+        first = segments[0]
+        key = (first.from_iata, first.to_iata, first.carrier, first.number)
+        if key in index:
+            # Mesuré : zéro collision aujourd'hui (10 clés distinctes pour 10
+            # chaînes sur la fixture, 19/19 en capture réelle) — durcissement,
+            # pas une correction de bug observé. Garder la PREMIÈRE plutôt que
+            # d'écraser en silence : la seconde pourrait attacher la mauvaise
+            # continuation à une ligne affichée, sans qu'`is_pinnable` puisse
+            # s'en apercevoir (l'intrus est un itinéraire Google réel, donc
+            # auto-cohérent).
+            if not _chain_collision_warned:
+                _chain_collision_warned = True
+                print(
+                    f"⚠️  parse_segment_chains : clé en double {key} — "
+                    f"nouvelle chaîne ignorée, la première conservée "
+                    f"(avertissement unique par process)."
+                )
+            continue
+        index[key] = segments
+
+    if dropped and not _chain_dropped_warned:
+        _chain_dropped_warned = True
+        print(
+            f"⚠️  parse_segment_chains : chains-dropped:{dropped}/{len(chains)} "
+            f"— segment de forme inattendue ou chaîne non contiguë, ignorée(s) "
+            f"individuellement ; les autres chaînes de cette page restent "
+            f"exploitables (avertissement unique par process)."
+        )
+    return index
 
 
 @dataclass(frozen=True)
