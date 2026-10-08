@@ -703,8 +703,8 @@ git commit -m "feat(booking): capture des numéros de vol depuis la page de rés
 
 1. `div.AovMJd` rend `"Book with Plus UltraAirline"` — le préfixe de locale et
    le tag `Airline` sont **dans le même nœud texte, sans séparateur**. Le nom du
-   vendeur s'obtient par `^Book with (.+?)(?:Airline)?$`, et la présence du
-   suffixe est précisément ce qui renseigne `is_airline`.
+   vendeur s'obtient par `^Book with (.+?)(Airline)?$` — groupe **capturant**,
+   car c'est `match.group(2) is not None` qui renseigne `is_airline`.
 2. **La ligne 0 est la compagnie, et c'est la plus chère** (676 € contre 571 €
    pour lastminute). Un parseur qui renverrait la première ligne au lieu du
    minimum passerait tous les tests de structure en donnant un prix faux. La

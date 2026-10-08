@@ -128,8 +128,8 @@ Deux pièges de parsing, constatés sur les fixtures :
 
 - `div.AovMJd` rend `"Book with Plus UltraAirline"` — le préfixe de locale et le
   tag `Airline` sont dans le même nœud texte, sans séparateur. Le nom du vendeur
-  s'obtient par `^Book with (.+?)(?:Airline)?$`, et la présence du suffixe est
-  ce qui renseigne `is_airline`.
+  s'obtient par `^Book with (.+?)(Airline)?$` — groupe **capturant**, car c'est
+  `match.group(2) is not None` qui renseigne `is_airline`.
 - La ligne 0 du panneau est la compagnie, et c'est **la plus chère** (676 €
   contre 571 € pour lastminute). Un parseur qui prendrait la première ligne
   passerait tous les tests de structure en donnant un prix faux. La fixture est
