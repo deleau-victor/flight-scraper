@@ -23,6 +23,34 @@ from utils import (
 from cache import get_one_way_cache, save_one_way_cache
 
 
+def collect_leg_queries(
+    combos: list[tuple], hubs: list[str],
+) -> set[tuple[date, str, str]]:
+    """Ensemble des recherches one-way nécessaires — sans aucun appel réseau.
+
+    Première des trois passes. Son intérêt : plusieurs combos partagent
+    massivement leurs legs (même date_aller, même départ, hubs communs). En
+    collectant d'abord l'ensemble des clés uniques, on ne paie chaque recherche
+    qu'une fois, là où l'ancienne boucle imbriquée la réémettait par combo.
+
+    Les 6 requêtes par (combo, hub) sont celles de l'implémentation d'origine :
+    leg1 jour J, leg1 veille, leg2, leg3, leg4 jour R, leg4 lendemain.
+    """
+    queries: set[tuple[date, str, str]] = set()
+    for date_aller, date_retour, _duration, dep, arrival in combos:
+        for hub in hubs:
+            if hub == dep or hub == arrival:
+                continue
+            queries.add((date_aller, dep, hub))                       # leg1 jour J
+            queries.add((date_aller, hub, arrival))                   # leg2
+            queries.add((date_retour, arrival, hub))                  # leg3
+            queries.add((date_retour, hub, dep))                      # leg4 jour R
+            if SELF_TRANSFER_TEST_DAY_BEFORE:
+                queries.add((date_aller - timedelta(days=1), dep, hub))
+                queries.add((date_retour + timedelta(days=1), hub, dep))
+    return queries
+
+
 def search_one_way(date_dep: date, from_ap: str, to_ap: str, max_results: int) -> list:
     """Cherche des vols one-way avec cache"""
     

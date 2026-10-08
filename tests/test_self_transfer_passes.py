@@ -1,0 +1,63 @@
+"""Les trois passes du self-transfer builder : collect / fetch / combine."""
+
+from datetime import date
+
+from scrapers.self_transfer_builder import collect_leg_queries
+
+COMBO_A = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
+COMBO_B = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "CUZ")
+COMBO_C = (date(2026, 11, 27), date(2026, 12, 20), 23, "CDG", "LIM")
+
+
+def test_six_queries_per_combo_and_hub():
+    """leg1 jour J + leg1 veille + leg2 + leg3 + leg4 jour R + leg4 lendemain."""
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    assert queries == {
+        (date(2026, 11, 20), "CDG", "MAD"),   # leg1 jour J
+        (date(2026, 11, 19), "CDG", "MAD"),   # leg1 veille
+        (date(2026, 11, 20), "MAD", "LIM"),   # leg2
+        (date(2026, 12, 13), "LIM", "MAD"),   # leg3
+        (date(2026, 12, 13), "MAD", "CDG"),   # leg4 jour R
+        (date(2026, 12, 14), "MAD", "CDG"),   # leg4 lendemain
+    }
+
+
+def test_deduplicates_legs_shared_across_combos():
+    """COMBO_A et COMBO_B partagent les dates et le départ : les requêtes leg1
+    et leg4 sont identiques, elles ne doivent apparaître qu'une fois. C'est tout
+    l'intérêt de la passe collect."""
+    seules = collect_leg_queries([COMBO_A], ["MAD"])
+    deux = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    assert len(seules) == 6
+    # +2 seulement : leg2 MAD->CUZ et leg3 CUZ->MAD. Les 4 autres sont partagées.
+    assert len(deux) == 8
+    assert (date(2026, 11, 20), "MAD", "CUZ") in deux
+    assert (date(2026, 12, 13), "CUZ", "MAD") in deux
+
+
+def test_distinct_dates_are_not_deduplicated():
+    queries = collect_leg_queries([COMBO_A, COMBO_C], ["MAD"])
+    assert len(queries) == 12
+
+
+def test_skips_hub_equal_to_departure_or_arrival():
+    assert collect_leg_queries([COMBO_A], ["CDG"]) == set()
+    assert collect_leg_queries([COMBO_A], ["LIM"]) == set()
+
+
+def test_several_hubs_multiply_queries():
+    queries = collect_leg_queries([COMBO_A], ["MAD", "BCN"])
+    assert len(queries) == 12
+    assert {h for _, _, h in queries} | {h for _, h, _ in queries} >= {"MAD", "BCN"}
+
+
+def test_without_day_before_or_after(monkeypatch):
+    from scrapers import self_transfer_builder
+
+    monkeypatch.setattr(
+        self_transfer_builder, "SELF_TRANSFER_TEST_DAY_BEFORE", False
+    )
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    assert len(queries) == 4
+    assert (date(2026, 11, 19), "CDG", "MAD") not in queries
+    assert (date(2026, 12, 14), "MAD", "CDG") not in queries
