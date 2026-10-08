@@ -336,6 +336,27 @@ def test_price_divergence_warns_on_an_implausible_discount():
         offer(prix_billet=676.0, prix_reservable=100.0)) is not None
 
 
+def test_price_divergence_implausible_names_both_possible_causes():
+    """Fix round 2 : même traitement que `price-above-displayed` (round 1).
+
+    L'ancien message affirmait une seule cause (« itinéraire rendu douteux »)
+    pour une remise au-delà du seuil, alors qu'un run partiellement rechargé
+    depuis un CSV (`main_google_only`/`main_self_transfer_only`) peut
+    produire la même remise apparente par pure hausse de prix depuis
+    l'écriture du CSV — un commentaire de docstring ne corrige pas un
+    message lu par l'utilisateur. On pin le préfixe stable et les deux
+    causes, pas la prose complète : revenir à l'ancienne formulation à une
+    seule cause doit faire échouer ce test."""
+    from scrapers.booking_enrichment import price_divergence_warning
+
+    warning = price_divergence_warning(
+        offer(prix_billet=676.0, prix_reservable=100.0))
+    assert warning.startswith("price-implausible")
+    assert "676" in warning and "100" in warning
+    assert "CSV" in warning
+    assert "itinéraire" in warning
+
+
 def test_price_divergence_is_silent_on_a_measured_discount():
     # 15,5 % est la remise la plus forte reellement mesuree : elle ne doit
     # surtout pas declencher d avertissement.

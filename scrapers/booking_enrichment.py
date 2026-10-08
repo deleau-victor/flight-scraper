@@ -308,10 +308,11 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
     l'itinéraire (les remises mesurées plafonnent à 15,5 %), mais ce
     raisonnement suppose lui aussi des prix contemporains : sur un chemin où
     `prix_billet` vient d'un CSV périmé, une remise qui semble énorme peut
-    n'être qu'une hausse de prix depuis l'écriture du CSV lue à l'envers. Le
-    message de cette branche n'a pas été reformulé pour autant — il resterait
-    à charge du lecteur de corréler avec l'âge du CSV, ce qu'aucune des deux
-    branches ne peut faire ici.
+    n'être qu'une hausse de prix depuis l'écriture du CSV lue à l'envers —
+    exactement le même défaut de fausse certitude que pour la branche
+    précédente. Un commentaire ne corrige pas un message lu par
+    l'utilisateur : cette branche nomme donc elle aussi ses deux causes
+    plausibles, au lieu de n'en affirmer qu'une.
 
     On avertit sans corriger — l'offre reste classée sur ce qui a été lu.
     """
@@ -334,8 +335,9 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
             f"{offer.depart_date} : remise de {discount * 100:.0f} % "
             f"({offer.prix_billet:.0f} € → {offer.prix_reservable:.0f} €), "
             f"au-delà du seuil de "
-            f"{config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT * 100:.0f} % — "
-            f"itinéraire rendu douteux"
+            f"{config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT * 100:.0f} % — soit "
+            f"l'itinéraire rendu est douteux, soit le prix affiché vient d'un "
+            f"CSV et n'est plus contemporain du panneau"
         )
     return None
 
