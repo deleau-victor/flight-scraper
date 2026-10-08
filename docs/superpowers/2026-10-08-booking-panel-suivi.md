@@ -27,10 +27,17 @@ correction et un run à blanc live.
 
 ## Limites assumées de la v1
 
-- **Vols directs seulement.** Google n'expose que le premier segment de chaque
-  tronçon, donc une correspondance n'est pas épinglable. La couture vers les
-  escales est identifiée : le JSON embarqué de la page de résultats contient la
-  chaîne complète.
+- **Correspondances : extraction inachevée, pas limite de Google.** Une version
+  antérieure de ce document affirmait qu'une correspondance n'était pas
+  épinglable. C'est faux : le `tfs` accepte plusieurs segments par tronçon, une
+  URL de réservation réelle le prouve (`CDG→AMS AF1240` puis `AMS→LIM KL743`),
+  `build_tfs()` sait déjà produire cette forme et `is_pinnable()` valide déjà un
+  tronçon à deux segments. Ce qui manque : `parse_segment_refs` lit un attribut
+  qui ne porte qu'un segment alors que le JSON embarqué porte la chaîne entière,
+  `outbound_segments_field` tronque à `[0]`, la sérialisation n'a que deux
+  niveaux de séparateur là où il en faut trois, et `tickets_for_offer` ne lit
+  que la première entrée. Inconnu restant à mesurer : lequel des deux numéros de
+  code-share le `tfs` attend.
 - **Conséquence mesurée sur CDG→LIM** : l'enrichissement ne s'y déclenchera
   presque jamais. Le seul direct est AF500, qui classe 9e au score (1137 €
   contre 898 €) et que `TOP_FLIGHTS_PER_COMBO = 3` coupe ; les retours passent
@@ -47,9 +54,9 @@ correction et un run à blanc live.
 
 - `reporting.py` n'a de tests que sur les colonnes de prix de `_render_top_score`.
   Une permutation ailleurs dans la table de 19 colonnes passerait inaperçue.
-- `is_pinnable` accepte un tronçon multi-segments que les sérialiseurs tronquent
-  ensuite à son premier segment. Inatteignable aujourd'hui, mais c'est une mine
-  pour le travail v2 sur les escales.
+- `is_pinnable` accepte déjà un tronçon multi-segments — c'est une bonne chose,
+  et c'est le reste de la chaîne qui doit le rejoindre (voir ci-dessus). Les
+  sérialiseurs, eux, tronquent au premier segment.
 - `baggage_detail` n'a pas de parseur inverse, contrairement à `booking_options` ;
   l'interface web devra le parser contre une convention tenue par deux
   littéraux de chaîne dans des modules différents.

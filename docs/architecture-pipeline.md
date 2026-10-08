@@ -269,7 +269,7 @@ sequenceDiagram
         end
         FS->>FS: garder les 3 meilleurs au score
         FS->>FS: flight_to_offer → FlightOffer
-        Note over FS: calcule `segments` via outbound_segments_field :<br/>vide si le vol n'est pas épinglable
+        Note over FS: calcule `segments` via outbound_segments_field :<br/>aujourd'hui tronqué au 1er segment (§14.4)
     end
     FS-->>M: FlightOffer[]
 ```
@@ -400,11 +400,17 @@ finalistes × 2 × (20 s + temporisation) ÷ 4 workers ≈ **4-5 minutes**.
 agence » : `booking_options` sérialise la liste complète des vendeurs avec leurs
 prix. C'est le champ que l'interface affichera à l'utilisateur pour réserver.
 
-⚠️ **Deux limites qui se voient à l'usage.** Seules les offres **sans escale**
-sont enrichissables en v1. Et la liste de vendeurs dépend de la session : 4 en
-anonyme contre 13 en session connectée — le minimum a coïncidé 3 fois sur 3,
-mais le prix capturé doit être présenté comme une **borne supérieure** du prix
-atteignable, jamais comme une promesse.
+⚠️ **Deux choses à savoir.** Aujourd'hui, seules les offres **sans escale**
+obtiennent un prix réservable — non pas parce que Google l'interdirait, mais
+parce que notre extraction ne lit qu'une source qui ne porte qu'un segment par
+tronçon. Le format `tfs` accepte les correspondances et `build_tfs()` sait déjà
+les encoder ; il manque la lecture de la chaîne complète. C'est le chantier
+décrit en §14.4, item 1.
+
+Et la liste de vendeurs dépend de la session : 4 en anonyme contre 13 en session
+connectée. Le minimum a coïncidé 3 fois sur 3, mais le prix capturé doit être
+présenté comme une **borne supérieure** du prix atteignable, jamais comme une
+promesse.
 
 ---
 
@@ -576,9 +582,9 @@ un message.
 
 | Tag                        | Ce qui s'est passé                         | Ce que l'utilisateur doit comprendre |
 | -------------------------- | ------------------------------------------ | ------------------------------------ |
-| `not-pinnable`             | l'offre a une escale                       | limite v1, normal                    |
+| `not-pinnable`             | l'offre a une escale                       | extraction incomplète, chantier en cours |
 | `return-segments:empty`    | la page des retours n'a rien d'exploitable | réessayer plus tard                  |
-| `return-segments:mismatch` | le retour a une escale                     | limite v1, normal                    |
+| `return-segments:mismatch` | le retour a une escale                     | idem — même cause, même chantier     |
 | `pin:exception:<Type>`     | l'épinglage a levé                         | réseau                               |
 | `panel:no-vendors`         | panneau rendu mais vide                    | le DOM Google a peut-être changé     |
 | `panel:rows-dropped:k/n`   | une ligne vendeur perdue                   | le prix peut être trop haut          |
