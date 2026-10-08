@@ -39,7 +39,21 @@ class FlightOffer:
     booking_url: str = ""
     tendance: str = ""
     legs_detail: str = ""
-    
+
+    # ─── Panneau de réservation (Phase 4) ───
+    # `prix_billet` conserve TOUJOURS le prix affiché par Google : l'écart avec
+    # `prix_reservable` est ce qui rend la remise OTA auditable, et il alimente
+    # le garde-fou de la coupe au top-N.
+    # `segments` porte de quoi reconstruire le tfs : le patch attache les
+    # segments aux objets Flight, mais ceux-ci sont jetés à la construction de
+    # l'offre. Sans ce champ, l'enrichissement n'aurait rien à épingler.
+    segments: str = ""
+    prix_reservable: float = 0.0
+    vendeur: str = ""
+    booking_options: str = ""
+    baggage_penalty: float = 0.0
+    baggage_detail: str = ""
+
     score: float = 0.0
 
 
@@ -68,6 +82,14 @@ def load_flights_from_csv(filepath: str) -> list[FlightOffer]:
             row["prix_billet"] = float(row["prix_billet"])
             row["transport_cost"] = int(row["transport_cost"])
             row["arrival_transport_cost"] = int(row.get("arrival_transport_cost", 0))
+            # `or 0.0` couvre deux cas distincts : colonne absente (CSV
+            # antérieur à Phase 4) et colonne présente mais vide.
+            row["prix_reservable"] = float(row.get("prix_reservable") or 0.0)
+            row["baggage_penalty"] = float(row.get("baggage_penalty") or 0.0)
+            row["vendeur"] = row.get("vendeur", "")
+            row["booking_options"] = row.get("booking_options", "")
+            row["baggage_detail"] = row.get("baggage_detail", "")
+            row["segments"] = row.get("segments", "")
             row["prix_total"] = float(row["prix_total"])
             row["duree_min"] = int(row["duree_min"])
             row["nb_escales"] = int(row["nb_escales"])

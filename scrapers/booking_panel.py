@@ -246,6 +246,92 @@ def parse_baggage(html: str) -> BaggageAllowance:
     )
 
 
+#: Marque la ligne de la compagnie dans `booking_options`. Sans elle,
+#: `is_airline` se perdrait à la relecture et la compagnie passerait pour une OTA.
+_AIRLINE_MARK = "*"
+_VENDOR_SEP = ";"
+_TICKET_SEP = " | "
+
+
+def format_booking_options(tickets: Sequence[Sequence[BookingOption]]) -> str:
+    """Sérialise les vendeurs de plusieurs billets en un champ CSV.
+
+    Les prix du panneau sont des euros entiers (le parseur ne capte pas de
+    décimales), donc `:.0f` est sans perte.
+    """
+    def one(option: BookingOption) -> str:
+        mark = _AIRLINE_MARK if option.is_airline else ""
+        return f"{mark}{option.vendor}:{option.price:.0f}"
+
+    return _TICKET_SEP.join(
+        _VENDOR_SEP.join(one(option) for option in ticket) for ticket in tickets
+    )
+
+
+def parse_booking_options_field(raw: str) -> tuple[tuple[BookingOption, ...], ...]:
+    """Inverse de `format_booking_options`. Testé en round-trip."""
+    if not raw:
+        return ()
+
+    tickets: list[tuple[BookingOption, ...]] = []
+    for chunk in raw.split(_TICKET_SEP):
+        options: list[BookingOption] = []
+        for item in chunk.split(_VENDOR_SEP):
+            if not item:
+                continue
+            # rpartition : le prix est à droite, et un nom de vendeur pourrait
+            # théoriquement contenir « : ».
+            vendor, _, price = item.rpartition(":")
+            is_airline = vendor.startswith(_AIRLINE_MARK)
+            options.append(BookingOption(
+                vendor=vendor[len(_AIRLINE_MARK):] if is_airline else vendor,
+                price=float(price),
+                is_airline=is_airline,
+            ))
+        tickets.append(tuple(options))
+    return tuple(tickets)
+
+
+_LEG_SEP = ","
+
+
+def format_segment_refs(tickets: Sequence[Sequence[SegmentRef]]) -> str:
+    """Sérialise les segments en reprenant le format de Google.
+
+    Un tronçon porte exactement UN segment : la v1 ne traite que les vols
+    directs. Deux segments dans un même tronçon se reliraient comme deux
+    tronçons, et l'enrichissement compterait les bagages de travers.
+    """
+    return _TICKET_SEP.join(
+        _LEG_SEP.join(
+            f"{s.from_iata}-{s.to_iata}-{s.carrier}-{s.number}"
+            f"-{s.date.replace('-', '')}"
+            for s in ticket
+        )
+        for ticket in tickets
+    )
+
+
+def parse_segment_refs_field(raw: str) -> tuple[tuple[SegmentRef, ...], ...]:
+    """Inverse de `format_segment_refs`. Testé en round-trip."""
+    if not raw:
+        return ()
+
+    tickets: list[tuple[SegmentRef, ...]] = []
+    for chunk in raw.split(_TICKET_SEP):
+        segments: list[SegmentRef] = []
+        for item in chunk.split(_LEG_SEP):
+            if not item:
+                continue
+            frm, to, carrier, number, yyyymmdd = item.split("-")
+            segments.append(SegmentRef(
+                from_iata=frm, to_iata=to, carrier=carrier, number=number,
+                date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
+            ))
+        tickets.append(tuple(segments))
+    return tuple(tickets)
+
+
 def build_tfs(legs: Sequence[TfsLeg], *, trip: str) -> str:
     """Encode le paramètre `tfs` d'une URL Google Flights (base64 URL-safe)."""
     if trip not in _TRIP_CODES:

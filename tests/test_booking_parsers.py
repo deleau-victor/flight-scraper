@@ -7,9 +7,13 @@ from scrapers.booking_panel import (
     BaggageAllowance,
     BookingOption,
     SegmentRef,
+    format_booking_options,
+    format_segment_refs,
     parse_baggage,
     parse_booking_options,
+    parse_booking_options_field,
     parse_segment_refs,
+    parse_segment_refs_field,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -205,3 +209,88 @@ def test_parse_baggage_reads_a_higher_ordinal_as_more_free_bags():
     """« 2nd checked bag free » implique deux soutes gratuites."""
     html = '<div class="DGndNd">1 free carry-on2nd checked bag free</div>'
     assert parse_baggage(html).checked == 2
+
+
+def test_format_booking_options_separates_tickets_and_vendors():
+    tickets = [
+        (BookingOption(vendor="Plus Ultra", price=676.0, is_airline=True),
+         BookingOption(vendor="lastminute.com", price=571.0, is_airline=False)),
+        (BookingOption(vendor="Kiwi.com", price=120.0, is_airline=False),),
+    ]
+    assert format_booking_options(tickets) == (
+        "*Plus Ultra:676;lastminute.com:571 | Kiwi.com:120"
+    )
+
+
+def test_booking_options_field_round_trips():
+    """Un séparateur mal choisi corrompt la liste sans rien casser de visible."""
+    tickets = (
+        (BookingOption(vendor="Plus Ultra", price=676.0, is_airline=True),
+         BookingOption(vendor="lastminute.com", price=571.0, is_airline=False)),
+        (BookingOption(vendor="Gotogate", price=621.0, is_airline=False),),
+    )
+    assert parse_booking_options_field(format_booking_options(tickets)) == tickets
+
+
+def test_booking_options_field_round_trips_the_airline_flag():
+    """Sans l'astérisque, la compagnie se relirait comme une OTA."""
+    tickets = ((BookingOption(vendor="Iberia", price=1036.0, is_airline=True),),)
+    restored = parse_booking_options_field(format_booking_options(tickets))
+    assert restored[0][0].is_airline is True
+
+
+def test_booking_options_field_round_trips_a_real_panel():
+    """Round-trip sur les 4 vendeurs de la fixture, pas sur un cas fabriqué."""
+    tickets = (parse_booking_options(_panel_html()),)
+    assert parse_booking_options_field(format_booking_options(tickets)) == tickets
+
+
+def test_parse_booking_options_field_handles_empty():
+    assert parse_booking_options_field("") == ()
+
+
+def test_format_booking_options_handles_no_tickets():
+    assert format_booking_options([]) == ""
+
+
+# ─── champ `segments` ───
+
+OUT_SEG = SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
+                     number="301", date="2027-04-28")
+RET_SEG = SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
+                     number="302", date="2027-05-21")
+VY_SEG = SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
+                    number="8472", date="2027-04-28")
+
+
+def test_format_segment_refs_uses_google_own_format():
+    # Reutiliser le format de Google evite d inventer une grammaire de plus.
+    assert format_segment_refs([(OUT_SEG, RET_SEG)]) == (
+        "MAD-LIM-PU-301-20270428,LIM-MAD-PU-302-20270521"
+    )
+
+
+def test_format_segment_refs_separates_distinct_tickets():
+    # Une offre self-transfer porte un billet par troncon.
+    assert format_segment_refs([(VY_SEG,), (OUT_SEG,)]) == (
+        "CDG-MAD-VY-8472-20270428 | MAD-LIM-PU-301-20270428"
+    )
+
+
+def test_segment_refs_field_round_trips():
+    tickets = ((OUT_SEG, RET_SEG),)
+    assert parse_segment_refs_field(format_segment_refs(tickets)) == tickets
+
+
+def test_two_tickets_do_not_collapse_into_one():
+    # L ambiguite qui compte : 2 segments peuvent etre « 1 billet, 2 troncons »
+    # ou « 2 billets ». Sans separateur distinct, l enrichissement compterait
+    # un seul bagage la ou il y en a deux a payer.
+    one = parse_segment_refs_field(format_segment_refs([(VY_SEG, OUT_SEG)]))
+    two = parse_segment_refs_field(format_segment_refs([(VY_SEG,), (OUT_SEG,)]))
+    assert len(one) == 1
+    assert len(two) == 2
+
+
+def test_parse_segment_refs_field_handles_empty():
+    assert parse_segment_refs_field("") == ()
