@@ -9,7 +9,6 @@ from config import (
     GOOGLE_FLIGHTS_CSV, SELF_TRANSFER_CSV, FINAL_RANKING_CSV, DATA_DIR,
     USE_CALENDAR_PHASE, TOP_COMBOS_PHASE2,
 )
-from config import BOOKING_PANEL_LOCALE, BOOKING_PANEL_TOP_N, USE_BOOKING_PANEL
 from models import save_flights_to_csv, load_flights_from_csv
 from scrapers.fast_flights_scraper import run_google_flights_scraper
 from scrapers.self_transfer_builder import run_self_transfer_builder
@@ -41,19 +40,25 @@ def enrich_with_booking_panels(final: list) -> list:
 
     Rend `final` inchangé si la passe est désactivée ou n'a rien enrichi :
     mieux vaut un classement sur les prix affichés qu'un tableau vide.
-    """
-    if not USE_BOOKING_PANEL:
-        return final
 
+    Les 4 constantes sont lues PAR ATTRIBUT (`config.XXX`), jamais gelées par
+    `from config import ...` : un `from config import USE_BOOKING_PANEL` au
+    sommet du module figerait le nom à l'import et rendrait tout
+    `monkeypatch.setattr(config, "USE_BOOKING_PANEL", ...)` inopérant — même
+    distinction que Task 5 et Task 10 sur ce dépôt.
+    """
     import asyncio
 
     import config
     from scrapers.booking_enrichment import enrich_offers_async
 
+    if not config.USE_BOOKING_PANEL:
+        return final
+
     enriched, warnings = asyncio.run(enrich_offers_async(
         final,
-        top_n=BOOKING_PANEL_TOP_N,
-        locale=BOOKING_PANEL_LOCALE,
+        top_n=config.BOOKING_PANEL_TOP_N,
+        locale=config.BOOKING_PANEL_LOCALE,
         requirement=config.BAGGAGE_REQUIREMENT,
     ))
     for warning in warnings:
@@ -67,7 +72,7 @@ def enrich_with_booking_panels(final: list) -> list:
         print("⚠️  Aucun panneau de réservation lisible → classement sur les "
               "prix affichés par Google (remise OTA non appliquée).")
         return final
-    print(f"💳 {len(enriched)}/{min(len(final), BOOKING_PANEL_TOP_N)} offres "
+    print(f"💳 {len(enriched)}/{min(len(final), config.BOOKING_PANEL_TOP_N)} offres "
           f"enrichies du prix réservable")
     return enriched
 

@@ -290,13 +290,49 @@ def test_self_transfer_builds_segments_in_travel_order():
 
 def test_enrich_with_booking_panels_short_circuits_when_disabled(monkeypatch):
     """USE_BOOKING_PANEL=False : aucun import réseau, le classement affiché
-    repart inchangé. Mutation visée : dropping le `if not USE_BOOKING_PANEL:
-    return final` — la fonction tenterait alors d'enrichir une liste de
-    chaînes et planterait au lieu de rendre `final` tel quel."""
+    repart inchangé. Mutation visée : dropping le `if not
+    config.USE_BOOKING_PANEL: return final` — la fonction tenterait alors
+    d'enrichir une liste de chaînes et planterait au lieu de rendre `final`
+    tel quel.
+
+    On patche `config.USE_BOOKING_PANEL`, PAS `main.USE_BOOKING_PANEL` (Minor
+    4) : `main.py` lit désormais cette constante par attribut, et ne la gèle
+    plus par `from config import ...` — un `monkeypatch.setattr(main, ...)`
+    n'aurait ici plus rien à patcher."""
+    import config
     import main
 
-    monkeypatch.setattr(main, "USE_BOOKING_PANEL", False)
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", False)
     assert main.enrich_with_booking_panels(["untouched"]) == ["untouched"]
+
+
+def test_enrich_with_booking_panels_reads_top_n_and_locale_by_attribute(monkeypatch):
+    """Minor 4 : `BOOKING_PANEL_TOP_N` et `BOOKING_PANEL_LOCALE` sont lues par
+    attribut (`config.XXX`), comme `USE_BOOKING_PANEL` et
+    `BAGGAGE_REQUIREMENT` juste au-dessus — pas gelées par un
+    `from config import ...` en tête de module, qui rendrait ce monkeypatch
+    inopérant et laisserait passer les valeurs par défaut (25, "en-US")."""
+    import config
+    import main
+    from scrapers import booking_enrichment
+
+    seen = {}
+
+    async def fake_enrich_offers_async(offers, *, top_n, locale, requirement):
+        seen["top_n"] = top_n
+        seen["locale"] = locale
+        return [], []
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 7)
+    monkeypatch.setattr(config, "BOOKING_PANEL_LOCALE", "xx-XX")
+    monkeypatch.setattr(
+        booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
+    )
+
+    main.enrich_with_booking_panels(["offer"])
+
+    assert seen == {"top_n": 7, "locale": "xx-XX"}
 
 
 def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
@@ -307,6 +343,7 @@ def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
     même seau que les avertissements de routine (baggage-unknown,
     price-implausible, …). Mutation visée : un marqueur identique pour les
     deux catégories."""
+    import config
     import main
     from scrapers import booking_enrichment
 
@@ -316,7 +353,7 @@ def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
             "baggage-unknown MAD→LIM 2027-04-28 : franchise non reconnue",
         ]
 
-    monkeypatch.setattr(main, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
     monkeypatch.setattr(
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )

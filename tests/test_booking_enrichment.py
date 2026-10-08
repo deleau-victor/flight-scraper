@@ -169,6 +169,27 @@ def test_cut_is_silent_without_any_remaining_offer():
     assert cut_may_have_excluded(finalists, [], discount=0.155) is None
 
 
+def test_cut_picks_the_best_of_several_excluded_offers():
+    """T9-a : `rest` porte plusieurs offres. Il faut le MINIMUM sur le score,
+    pas `rest[0]` ni `max` — les trois candidats sont volontairement
+    distincts (ni le premier de la liste, ni le pire, n'est le bon).
+
+    LEVEL (650) est le seul qui, remisé à 15,5 %, tombe sous les 571 € du
+    meilleur enrichi. `rest[0]` est Milieu (800, pas le bon), `max(rest)`
+    est Pire (900, pas le bon non plus) : les deux replis manqueraient le
+    vrai gagnant en silence.
+    """
+    finalists = [offer(score=571.0, prix_reservable=571.0, prix_billet=676.0)]
+    rest = [
+        offer(score=800.0, prix_billet=800.0, compagnies="Milieu"),
+        offer(score=900.0, prix_billet=900.0, compagnies="Pire"),
+        offer(score=650.0, prix_billet=650.0, compagnies="LEVEL"),
+    ]
+    excluded = cut_may_have_excluded(finalists, rest, discount=0.155)
+    assert excluded is not None
+    assert excluded.compagnies == "LEVEL"
+
+
 def test_cut_compares_on_the_score_not_on_the_displayed_price():
     """Le garde-fou compare sur le SCORE, pas sur le prix affiché.
 
