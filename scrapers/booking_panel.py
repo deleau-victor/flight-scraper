@@ -517,6 +517,25 @@ def diagnose_timeout(html: str) -> str:
     )
 
 
+async def _enrich_timeout_diagnostic(
+    error: Exception, content: Callable[[], Awaitable[str]],
+) -> None:
+    """Enrichit `error` (un `TimeoutError`) d'un diagnostic, sans jamais le perdre.
+
+    `content` (en pratique `page.content`) peut échouer lui-même si la page
+    ou le contexte a déjà disparu au moment du timeout (I5) : avant cette
+    garde, cet échec remplaçait l'exception qu'on cherchait à enrichir, et
+    `type(e).__name__` changeait de valeur — exactement l'endroit où le
+    diagnostic était censé s'améliorer. On avale l'échec de `content` et on
+    laisse `error` repartir inchangé plutôt qu'enrichi.
+    """
+    try:
+        html = await content()
+    except Exception:
+        return
+    error.args = (f"{error} — {diagnose_timeout(html)}",)
+
+
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
@@ -557,7 +576,10 @@ async def fetch_html_async(url: str, ready: str) -> str:
                 # différentes (cf. diagnose_timeout) : on enrichit le message
                 # de l'exception EXISTANTE plutôt que d'en lever une autre —
                 # `type(e).__name__` doit rester "TimeoutError" à l'identique.
-                e.args = (f"{e} — {diagnose_timeout(await page.content())}",)
+                # L'enrichissement lui-même peut échouer (I5, cf.
+                # _enrich_timeout_diagnostic) : il ne doit alors pas le faire
+                # à la place de `e`.
+                await _enrich_timeout_diagnostic(e, page.content)
                 raise
             return await page.content()
         finally:
@@ -620,7 +642,15 @@ async def fetch_panel_async(
     # qu'aucun avertissement ne le dise. On recompte ici les lignes brutes,
     # dans l'appelant qui tient encore le HTML, et on nomme la perte au lieu
     # de la taire ; le panneau reste exploitable avec les lignes lues.
-    total_rows = len(LexborHTMLParser(html).css(PANEL_READY))
+    #
+    # I4 — le recompte doit regarder le MÊME sous-arbre que
+    # `parse_booking_options` (`css_first("div.UUyzUc")`, un seul conteneur),
+    # pas `PANEL_READY` (« div.UUyzUc div.gN1nAc ») qui descend TOUT le
+    # document : un second conteneur `UUyzUc` ferait alors gonfler le
+    # dénominateur sans qu'aucune ligne du premier conteneur n'ait été
+    # perdue, et le message nommerait une perte qui n'existe pas.
+    container = LexborHTMLParser(html).css_first("div.UUyzUc")
+    total_rows = len(container.css("div.gN1nAc")) if container is not None else len(options)
     stage = (
         "ok" if total_rows == len(options)
         else f"panel:rows-dropped:{len(options)}/{total_rows}"

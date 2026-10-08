@@ -3,8 +3,9 @@ from pathlib import Path
 
 from scrapers.booking_panel import (
     BaggageAllowance, BookingOption, ItineraryRow, PanelResult, SegmentRef,
-    TfsLeg, booking_url, diagnose_timeout, fetch_panel_async, is_pinnable,
-    parse_itinerary_rows, resolve_return_segments_async, search_url,
+    TfsLeg, _enrich_timeout_diagnostic, booking_url, diagnose_timeout,
+    fetch_panel_async, is_pinnable, parse_itinerary_rows,
+    resolve_return_segments_async, search_url,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -275,6 +276,36 @@ async def test_fetch_panel_names_a_row_dropped_for_a_missing_price():
     assert result.stage == "panel:rows-dropped:3/4"
 
 
+# ─── I4 : le recompte doit regarder le MÊME sous-arbre que parse_booking_options ───
+
+async def test_fetch_panel_recount_is_scoped_to_the_first_container_only():
+    """Deux conteneurs `UUyzUc` frères, 2 lignes puis 3 : `parse_booking_options`
+    (`css_first`) ne lit QUE le premier, donc 2 options. Avant I4, le
+    recompte balayait tout le document (`PANEL_READY` = « div.UUyzUc
+    div.gN1nAc »), comptait les 5 lignes des DEUX conteneurs, et annonçait
+    `panel:rows-dropped:2/5` — alors qu'aucune ligne n'a été perdue dans le
+    conteneur réellement lu. Le second conteneur, hors scope, ne doit pas
+    peser sur le dénominateur.
+    """
+    html = (
+        _panel_rows(
+            _GOOD_ROW.format(vendor="Plus UltraAirline", price="676"),
+            _GOOD_ROW.format(vendor="lastminute.com", price="571"),
+        )
+        + _panel_rows(
+            _GOOD_ROW.format(vendor="Logitravel", price="601"),
+            _GOOD_ROW.format(vendor="Gotogate", price="621"),
+            _GOOD_ROW.format(vendor="Kiwi.com", price="500"),
+        )
+    )
+    result = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher(html)
+    )
+    assert result.panel is not None
+    assert len(result.panel.options) == 2
+    assert result.stage == "ok"
+
+
 # ─── I5b : distinguer trois causes derrière panel:exception:TimeoutError ───
 
 def test_diagnose_timeout_reports_the_page_title():
@@ -304,3 +335,40 @@ def test_diagnose_timeout_detects_the_consent_wall():
 
 def test_diagnose_timeout_is_silent_about_consent_when_absent():
     assert "consentement=False" in diagnose_timeout("<title>Google Flights</title>")
+
+
+# ─── I5 : l'enrichissement du diagnostic ne doit jamais perdre l'original ───
+
+async def test_enrich_timeout_diagnostic_appends_the_diagnosis_on_success():
+    error = TimeoutError("panneau jamais peuplé")
+
+    async def content():
+        return "<title>Google Flights</title>"
+
+    await _enrich_timeout_diagnostic(error, content)
+
+    assert "panneau jamais peuplé" in str(error)
+    assert "résultats=False" in str(error)
+
+
+async def test_enrich_timeout_diagnostic_leaves_the_error_intact_when_content_fails():
+    """Avant I5, un `page.content()` qui échoue (page/contexte déjà fermés
+    au moment du timeout) laissait son échec se propager à la place du
+    `TimeoutError` qu'on voulait enrichir : le tag `panel:exception:` du
+    bloc appelant aurait alors changé de type — le diagnostic aurait
+    DÉGRADÉ, pas amélioré, la panne.
+
+    Mutation visée : retirer le `try/except` autour de `await content()` —
+    le `RuntimeError` s'échapperait alors de `_enrich_timeout_diagnostic` et
+    ce test le capturerait comme un échec au lieu de laisser `error` intact.
+    """
+    error = TimeoutError("panneau jamais peuplé")
+    original_args = error.args
+
+    async def exploding_content():
+        raise RuntimeError("page already closed")
+
+    await _enrich_timeout_diagnostic(error, exploding_content)
+
+    assert error.args == original_args
+    assert str(error) == "panneau jamais peuplé"

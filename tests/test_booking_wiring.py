@@ -366,3 +366,37 @@ def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
     # Le marqueur d'exception ne doit jamais précéder un avertissement ordinaire.
     assert "❌ baggage-unknown" not in out
     assert "⚠️  offer:exception" not in out
+
+
+def test_enrich_with_booking_panels_survives_a_validation_error(monkeypatch, capsys):
+    """I2 — `_validate_before_spending_network` (appelée par
+    `enrich_offers_async` avant le premier fetch) peut lever un `ValueError`
+    diagnostique. Ce point d'appel arrive APRÈS Phase 1/2 et le self-transfer
+    dans `main()` : des heures de scraping sont déjà payées, et rien ne
+    rattrapait ce `ValueError` avant I2 — il remontait par `asyncio.run`
+    jusqu'à `main()`, qui mourait avant d'écrire FINAL_RANKING_CSV ni
+    d'appeler `print_final_report`, en contradiction avec la docstring de
+    `enrich_with_booking_panels` (« mieux vaut un classement sur les prix
+    affichés qu'un tableau vide »).
+
+    Mutation visée : retirer le `try/except ValueError` — le test planterait
+    alors avec le ValueError au lieu de récupérer `final` inchangé.
+    """
+    import config
+    import main
+    from scrapers import booking_enrichment
+
+    async def fake_enrich_offers_async(offers, **kwargs):
+        raise ValueError(
+            "BOOKING_PANEL_LOCALE inconnu : 'fr-FR' (attendu 'en-US')"
+        )
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(
+        booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
+    )
+
+    result = main.enrich_with_booking_panels(["offer"])
+
+    assert result == ["offer"]
+    assert "BOOKING_PANEL_LOCALE inconnu" in capsys.readouterr().out

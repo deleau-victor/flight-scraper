@@ -38,8 +38,9 @@ def resolve_hubs() -> list[str]:
 def enrich_with_booking_panels(final: list) -> list:
     """Reclasse les finalistes sur le prix réservable.
 
-    Rend `final` inchangé si la passe est désactivée ou n'a rien enrichi :
-    mieux vaut un classement sur les prix affichés qu'un tableau vide.
+    Rend `final` inchangé si la passe est désactivée, n'a rien enrichi, ou si
+    sa validation de configuration échoue (I2) : mieux vaut un classement sur
+    les prix affichés qu'un run qui plante.
 
     Les 4 constantes sont lues PAR ATTRIBUT (`config.XXX`), jamais gelées par
     `from config import ...` : un `from config import USE_BOOKING_PANEL` au
@@ -55,12 +56,25 @@ def enrich_with_booking_panels(final: list) -> list:
     if not config.USE_BOOKING_PANEL:
         return final
 
-    enriched, warnings = asyncio.run(enrich_offers_async(
-        final,
-        top_n=config.BOOKING_PANEL_TOP_N,
-        locale=config.BOOKING_PANEL_LOCALE,
-        requirement=config.BAGGAGE_REQUIREMENT,
-    ))
+    try:
+        enriched, warnings = asyncio.run(enrich_offers_async(
+            final,
+            top_n=config.BOOKING_PANEL_TOP_N,
+            locale=config.BOOKING_PANEL_LOCALE,
+            requirement=config.BAGGAGE_REQUIREMENT,
+        ))
+    except ValueError as e:
+        # I2 — `_validate_before_spending_network` échoue AVANT le premier
+        # fetch, mais ce point d'appel arrive APRÈS Phase 1/2 et le
+        # self-transfer : des heures de scraping sont déjà payées. Sans ce
+        # garde-fou, le ValueError remontait par `asyncio.run` jusqu'à
+        # `main()`, qui mourait avant d'écrire FINAL_RANKING_CSV ni d'appeler
+        # `print_final_report` — en contradiction directe avec la docstring
+        # ci-dessus. Le message est diagnostique (il nomme la valeur fautive
+        # et les valeurs admises) : on l'imprime et on repart sur les prix
+        # affichés, comme pour une passe désactivée ou vide.
+        print(f"⚠️  {e} — classement sur les prix affichés.")
+        return final
     for warning in warnings:
         # Un `*:exception:` peut venir d'un hoquet réseau OU d'un vrai bug de
         # code, que les deux couches de garde de l'enrichissement attrapent
