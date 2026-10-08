@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 from scrapers.wiki_network import (
     _destinations_table,
     fetch_destination_network,
@@ -17,19 +15,19 @@ LIM_TABLE = (FIXTURES / "wikipedia_lim_destinations.html").read_text(encoding="u
 
 
 def test_extracts_carrier_destination_rows():
-    lignes = parse_destinations_table(LIM_TABLE)
-    assert len(lignes) > 40, "la table LIM compte 75 liens de destination"
-    compagnies = {c for c, _, _ in lignes}
-    assert "Plus Ultra Líneas Aéreas" in compagnies
-    assert "Level" in compagnies
-    assert "Air Europa" in compagnies
+    rows = parse_destinations_table(LIM_TABLE)
+    assert len(rows) > 40, "la table LIM compte 75 liens de destination"
+    carriers = {c for c, _, _ in rows}
+    assert "Plus Ultra Líneas Aéreas" in carriers
+    assert "Level" in carriers
+    assert "Air Europa" in carriers
 
 
 def test_resolves_article_titles_not_display_labels():
     """Le libellé affiché est 'Madrid', le titre d'article est tout autre —
     c'est le titre qu'il faut, c'est lui qui résout en IATA."""
-    lignes = parse_destinations_table(LIM_TABLE)
-    plus_ultra = [t for c, t, _ in lignes if c == "Plus Ultra Líneas Aéreas"]
+    rows = parse_destinations_table(LIM_TABLE)
+    plus_ultra = [t for c, t, _ in rows if c == "Plus Ultra Líneas Aéreas"]
     assert len(plus_ultra) == 1
     assert "Madrid" in plus_ultra[0] and "Barajas" in plus_ultra[0]
 
@@ -37,15 +35,15 @@ def test_resolves_article_titles_not_display_labels():
 def test_ignores_citation_links():
     """Les <sup> de référence contiennent des <a href='#cite_note-N'> : aucun
     ne doit se retrouver pris pour une destination."""
-    lignes = parse_destinations_table(LIM_TABLE)
-    assert not [t for _, t, _ in lignes if t.startswith("#") or "cite_note" in t]
+    rows = parse_destinations_table(LIM_TABLE)
+    assert not [t for _, t, _ in rows if t.startswith("#") or "cite_note" in t]
 
 
 def test_detects_seasonal_destinations():
     """Air Canada : Montréal–Trudeau en régulier, Toronto–Pearson après
     <b>Seasonal:</b>."""
-    lignes = parse_destinations_table(LIM_TABLE)
-    air_canada = {t: s for c, t, s in lignes if c == "Air Canada"}
+    rows = parse_destinations_table(LIM_TABLE)
+    air_canada = {t: s for c, t, s in rows if c == "Air Canada"}
     montreal = [t for t in air_canada if "Trudeau" in t]
     toronto = [t for t in air_canada if "Pearson" in t]
     assert montreal and air_canada[montreal[0]] is False
@@ -60,8 +58,8 @@ def test_missing_table_degrades_with_visible_warning(capsys):
     """Un fragment sans <table> n'est pas une table vide légitime (la Task 4
     aurait dû en isoler une) : le signal perdu doit rester visible — pas de
     dégradation silencieuse — même si le résultat rendu est [] dans les deux cas."""
-    lignes = parse_destinations_table("<p>pas de table ici</p>")
-    assert lignes == []
+    rows = parse_destinations_table("<p>pas de table ici</p>")
+    assert rows == []
     assert "⚠️" in capsys.readouterr().out
 
 
@@ -237,6 +235,38 @@ def test_fetch_destination_network_counts_unresolved():
     assert routes == []
     assert unresolved == 1
     assert destination_country == "Q419"
+
+
+def test_fetch_destination_network_counts_unresolved_destinations_once_each():
+    """Une même destination non résolue, vue via deux compagnies différentes,
+    ne doit compter qu'une fois : c'est une destination non résolue, pas
+    deux lignes non résolues (le docstring parle de destinations)."""
+    table = (
+        '<table class="wikitable">'
+        "<tr><th>Airlines</th><th>Destinations</th></tr>"
+        '<tr><td>Test Air</td><td><a href="/wiki/Une_Ville">Ville</a></td></tr>'
+        '<tr><td>Autre Air</td><td><a href="/wiki/Une_Ville">Ville</a></td></tr>'
+        "</table>"
+    )
+    fetch = _fake_fetch([
+        {"query": {"search": [{"title": "Q1"}]}},
+        {"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "A"}}}}},
+        {"parse": {"text": table}},
+        {"query": {"pages": [
+            {"title": "Une Ville", "pageprops": {"wikibase_item": "Q9"}},
+            {"title": "A", "pageprops": {"wikibase_item": "Q10"}},
+        ]}},
+        {"entities": {
+            "Q9": {"claims": {}},
+            "Q10": {"claims": {
+                "P238": [{"mainsnak": {"datavalue": {"value": "LIM"}}}],
+                "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q419"}}}}],
+            }},
+        }},
+    ])
+    routes, unresolved, _ = fetch_destination_network("LIM", fetch=fetch)
+    assert routes == []
+    assert unresolved == 1
 
 
 def test_fetch_destination_network_article_not_found(capsys):

@@ -204,12 +204,16 @@ def resolve_titles_to_iata(
 def fetch_destination_network(
     iata: str, *, fetch=wiki_api_get, lang: str = "en",
 ) -> tuple[list[DirectRoute], int, str]:
-    """`(routes directes vers `iata`, nombre de destinations non résolues,
-    QID du pays de la destination)`.
+    """`(routes directes vers `iata`, nombre de destinations distinctes non
+    résolues, QID du pays de la destination)`.
 
     Le deuxième membre alimente l'affichage : une destination non résolue est un
-    signal perdu, il doit être visible. Le troisième permet d'écarter les
-    passerelles du même pays que la destination.
+    signal perdu, il doit être visible. Compté par destination distincte, pas
+    par ligne (compagnie, destination) — une même destination desservie par
+    deux compagnies et non résolue par les deux ne doit compter qu'une fois,
+    sinon le compte affiché surestime le nombre de destinations réellement
+    perdues. Le troisième permet d'écarter les passerelles du même pays que
+    la destination.
     """
     article = resolve_airport_article(iata, fetch=fetch)
     if article is None:
@@ -233,11 +237,11 @@ def fetch_destination_network(
     destination_country = title_to_iata.get(article, ("", ""))[1]
 
     routes: list[DirectRoute] = []
-    unresolved = 0
+    unresolved_titles: set[str] = set()
     for carrier, title, seasonal in rows:
         resolved = title_to_iata.get(title)
         if resolved is None:
-            unresolved += 1
+            unresolved_titles.add(title)
             continue
         gateway, country = resolved
         if gateway == iata:        # la destination elle-même, pas une passerelle
@@ -245,7 +249,7 @@ def fetch_destination_network(
         routes.append(DirectRoute(
             carrier=carrier, gateway=gateway, seasonal=seasonal, country=country,
         ))
-    return routes, unresolved, destination_country
+    return routes, len(unresolved_titles), destination_country
 
 
 def _destinations_table(html: str) -> str:

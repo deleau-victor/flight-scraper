@@ -380,7 +380,11 @@ async def run_self_transfer_builder_async(
 
     legs = await fetch_legs_async(queries)
     found = sum(1 for v in legs.values() if v)
-    print(f"📥 {found}/{len(legs)} clés avec au moins un vol")
+    # Dénominateur = len(queries), pas len(legs) : fetch_legs_async garantit
+    # déjà que legs couvre exactement queries (cf. test_fetch_legs_*), mais
+    # compter sur son propre résultat serait auto-certifiant — une clé
+    # perdue en route n'apparaîtrait alors jamais comme un manque.
+    print(f"📥 {found}/{len(queries)} clés avec au moins un vol")
 
     results = combine_offers(combos, hubs, legs)
     print(f"\n✅ Self-transfer builder terminé : {len(results)} offres construites")

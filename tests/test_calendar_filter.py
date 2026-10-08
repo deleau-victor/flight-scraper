@@ -43,16 +43,22 @@ def test_filter_drops_too_cheap_or_too_expensive():
 
 
 def test_filter_drops_outside_date_range():
-    # START_DATE=2026-07-01, END_DATE=2026-10-31
+    # START_DATE=2026-08-17, END_DATE=2026-09-20
     cells = [make_cell(date(2026, 6, 25), date(2026, 7, 18), "CDG", "LIM", 1000.0)]
     assert filter_and_select_top_n(cells, top_n=10) == []
 
 
 def test_filter_top_n_per_route():
+    # Les 3 cellules CDG-LIM sont toutes valides (weekday/durée/prix/range) :
+    # le cap top_n=2 doit donc réellement s'exercer sur le prix, pas sur un
+    # filtre antérieur qui aurait déjà réduit le groupe à 2 (c'était le cas
+    # avant correction : 2026-08-29→2026-09-21 a un date_retour > END_DATE,
+    # donc la cellule à 900.0 était écartée par le filtre de dates et non par
+    # le cap — len(cdg_lim) == 2 passait alors vacuement).
     cells = [
         make_cell(date(2026, 8, 27), date(2026, 9, 19), "CDG", "LIM", 1500.0),
-        make_cell(date(2026, 8, 28), date(2026, 9, 20), "CDG", "LIM", 1200.0),
-        make_cell(date(2026, 8, 29), date(2026, 9, 21), "CDG", "LIM",  900.0),
+        make_cell(date(2026, 8, 28), date(2026, 9, 19), "CDG", "LIM", 1200.0),
+        make_cell(date(2026, 8, 29), date(2026, 9, 19), "CDG", "LIM",  900.0),
         make_cell(date(2026, 8, 27), date(2026, 9, 19), "BRU", "LIM", 1100.0),
     ]
     out = filter_and_select_top_n(cells, top_n=2)
@@ -60,9 +66,12 @@ def test_filter_top_n_per_route():
     bru_lim = [t for t in out if t[3] == "BRU"]
     assert len(cdg_lim) == 2
     assert len(bru_lim) == 1
-    # Top-2 CDG-LIM should be the 2 cheapest
-    cdg_prices_in_order_of_cells = [c.prix for c in cells[:3]]
-    assert sorted(cdg_prices_in_order_of_cells)[:2] == [900.0, 1200.0]
+    # Top-2 CDG-LIM doivent être les 2 moins chers (900 le 08-29, 1200 le
+    # 08-28) : vérifié sur `out`, pas sur l'entrée du test — sinon l'assertion
+    # ne prouve rien du comportement de filter_and_select_top_n.
+    cdg_dates_aller = {t[0] for t in cdg_lim}
+    assert cdg_dates_aller == {date(2026, 8, 28), date(2026, 8, 29)}
+    assert date(2026, 8, 27) not in cdg_dates_aller
 
 
 def test_filter_dedup_same_combo_keeps_cheapest():
