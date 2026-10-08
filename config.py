@@ -95,6 +95,10 @@ BAGGAGE_REQUIREMENT = "checked"      # "cabin" | "checked"
 BAGGAGE_CABIN_COST_ONE_WAY = 20
 BAGGAGE_CHECKED_COST_ONE_WAY = 35
 
+# Au-delà de ce seuil, on doute de l'identité de l'itinéraire rendu plutôt
+# que de croire à l'aubaine : les remises mesurées plafonnent à 15,5 %.
+BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT = 0.40
+
 # ============ FICHIERS ============
 DATA_DIR = "data"
 GOOGLE_FLIGHTS_CSV = f"{DATA_DIR}/google_flights.csv"

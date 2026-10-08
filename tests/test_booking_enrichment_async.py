@@ -1,0 +1,291 @@
+"""Orchestration de l'enrichissement — transport injecté, aucun réseau."""
+from pathlib import Path
+
+from models import FlightOffer
+from scrapers.booking_enrichment import (
+    enrich_offer_async, enrich_offers_async, outbound_segments_field,
+    self_transfer_segments_field,
+)
+from scrapers.booking_panel import SegmentRef, TfsLeg
+
+FIXTURES = Path(__file__).parent / "fixtures"
+D1, D2 = "2027-04-28", "2027-05-21"
+
+OUT_LEG = TfsLeg(
+    date=D1, from_iata="MAD", to_iata="LIM",
+    segments=(SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
+                         number="301", date=D1),),
+)
+VY_LEG = TfsLeg(
+    date=D1, from_iata="CDG", to_iata="MAD",
+    segments=(SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
+                         number="8472", date=D1),),
+)
+PANEL_HTML = (FIXTURES / "booking_panel_vendors.html").read_text(encoding="utf-8")
+RETURN_HTML = (FIXTURES / "booking_return_options.html").read_text(encoding="utf-8")
+
+
+def offer(**overrides):
+    base = dict(
+        source="google_flights", depart_date=D1, depart_jour="Wed",
+        retour_date=D2, retour_jour="Fri", nuits=23,
+        from_airport="MAD", to_airport="LIM",
+        prix_billet=676.0, transport_cost=0, arrival_transport_cost=0,
+        prix_total=676.0, prix_str="€676", compagnies="Plus Ultra",
+        escale="Nonstop", duree_min=730, duree_fmt="12h10", nb_escales=0,
+        score=676.0,
+    )
+    base.update(overrides)
+    return FlightOffer(**base)
+
+
+def _router(mapping, default=None):
+    """Rend une page selon l'endpoint demandé, et compte les appels."""
+    calls = []
+
+    async def fetch(url, ready):
+        calls.append(url)
+        for fragment, page in mapping.items():
+            if fragment in url:
+                return page
+        if default is None:
+            raise AssertionError(f"URL inattendue : {url}")
+        return default
+
+    fetch.calls = calls
+    return fetch
+
+
+async def test_a_round_trip_offer_takes_two_fetches():
+    """Épinglage puis panneau : deux fetchs, zéro clic."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+    )
+    assert len(fetch.calls) == 2
+    assert "/search?" in fetch.calls[0]
+    assert "/booking?" in fetch.calls[1]
+    assert enriched.prix_reservable == 571.0
+    assert warnings == ()
+
+
+async def test_a_one_way_ticket_takes_a_single_fetch():
+    """Un one-way est déjà complet : pas d'étape d'épinglage."""
+    fetch = _router({"/booking?": PANEL_HTML})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=self_transfer_segments_field([VY_LEG]), self_transfer=True),
+        locale="en-US", requirement="checked", fetch=fetch,
+    )
+    assert len(fetch.calls) == 1
+    assert "/booking?" in fetch.calls[0]
+    assert enriched.prix_reservable == 571.0
+    assert warnings == ()
+
+
+async def test_a_self_transfer_fetches_one_panel_per_ticket():
+    fetch = _router({"/booking?": PANEL_HTML})
+    enriched, _ = await enrich_offer_async(
+        offer(segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
+              self_transfer=True),
+        locale="en-US", requirement="checked", fetch=fetch,
+    )
+    assert len(fetch.calls) == 2
+    assert enriched.prix_reservable == 1142.0      # 571 + 571
+    assert enriched.vendeur == "lastminute.com + lastminute.com"
+
+
+async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
+    """LA règle qui compte. Sommer 3 panneaux sur 4 rendrait l'offre
+    artificiellement moins chère et la ferait remonter à tort."""
+    seen = {"n": 0}
+
+    async def fetch(url, ready):
+        seen["n"] += 1
+        if seen["n"] == 2:
+            raise TimeoutError("second billet illisible")
+        return PANEL_HTML
+
+    original = offer(
+        segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
+        self_transfer=True, prix_billet=900.0,
+    )
+    enriched, warnings = await enrich_offer_async(
+        original, locale="en-US", requirement="checked", fetch=fetch
+    )
+    assert enriched.prix_reservable == 900.0
+    assert enriched.vendeur == ""
+    assert any("1/2" in w for w in warnings)
+
+
+async def test_a_non_pinnable_offer_is_not_fetched_at_all():
+    fetch = _router({}, default="<div></div>")
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=""), locale="en-US", requirement="checked", fetch=fetch
+    )
+    assert fetch.calls == []
+    assert enriched.prix_reservable == 676.0
+    assert any("not-pinnable" in w for w in warnings)
+
+
+async def test_a_failed_pinning_step_is_named_distinctly():
+    """« retour introuvable » n'est pas « panneau vide » : confondre les deux
+    masquerait un changement de DOM derrière un problème réseau."""
+    fetch = _router({"/search?": "<div></div>", "/booking?": PANEL_HTML})
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+    )
+    assert any("return-segments" in w for w in warnings)
+
+
+async def test_enrich_offers_only_touches_the_finalists():
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offers = [
+        offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
+        for s in (600.0, 700.0, 800.0)
+    ]
+    enriched, _ = await enrich_offers_async(
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+    )
+    assert len(enriched) == 2
+    assert len(fetch.calls) == 4          # 2 offres × 2 fetchs
+
+
+async def test_enrich_offers_returns_only_enriched_offers():
+    """Mélanger prix affichés et prix réservables dans un même tableau rendrait
+    le classement malhonnête : une offre non enrichie paraîtrait chère."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offers = [
+        offer(segments=outbound_segments_field(OUT_LEG), score=600.0, prix_billet=600.0),
+        offer(segments="", score=610.0, prix_billet=610.0),
+    ]
+    enriched, _ = await enrich_offers_async(
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+    )
+    assert all(o.vendeur for o in enriched)
+
+
+async def test_enrich_offers_warns_when_the_cut_may_have_excluded_a_winner():
+    """DÉVIATION DU BRIEF, documentée : avec un seul finaliste, `discount` est
+    DÉFINI par construction comme (son prix affiché - son réservable) / son
+    prix affiché, donc son prix affiché remisé égale EXACTEMENT son propre
+    score enrichi (571 €, plancher du panneau fixture). Tout candidat exclu a
+    par construction un score affiché supérieur à ce finaliste, et aucun
+    choix de prix/score ne peut alors faire chuter son équivalent remisé
+    sous ce plancher — l'avertissement est mathématiquement inatteignable
+    avec seulement deux offres et un seul finaliste.
+
+    Ici, deux finalistes (top_n=2) partagent la MÊME pénalité d'escale
+    (+100 €), ce qui relève leur score enrichi commun à 671 € — le plancher
+    du panneau (571 €) n'est alors plus celui du classement. Le second
+    finaliste affiche 900 € pour la même remise plancher (→ 36,6 %), ce qui
+    fournit une remise mesurée nettement supérieure à celle du premier
+    (15,5 %). Le candidat exclu (LEVEL, 910 € de score affiché, 900 €
+    affichés) tombe alors sous 671 € une fois cette remise appliquée à son
+    propre prix affiché : 900 × (1 − 0,366) ≈ 571 € < 671 €.
+    """
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offers = [
+        offer(segments=outbound_segments_field(OUT_LEG), score=676.0,
+              prix_billet=676.0, nb_escales=2, escale="1 stop",
+              compagnies="Plus Ultra"),
+        offer(segments=outbound_segments_field(OUT_LEG), score=900.0,
+              prix_billet=900.0, nb_escales=2, escale="1 stop",
+              compagnies="Iberia Express"),
+        offer(segments="", score=910.0, prix_billet=900.0, compagnies="LEVEL"),
+    ]
+    _, warnings = await enrich_offers_async(
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+    )
+    assert any("LEVEL" in w for w in warnings)
+
+
+# ─── avertissements que seule cette couche peut émettre ───
+
+def test_baggage_unknown_warning_quotes_the_raw_text():
+    # Sans le texte brut, un changement de formulation cote Google rendrait la
+    # penalite de soute silencieusement inoperante.
+    from scrapers.booking_enrichment import baggage_unknown_warning
+    from scrapers.booking_panel import (
+        BaggageAllowance, BookingOption, BookingPanel,
+    )
+
+    panel = BookingPanel(
+        options=(BookingOption(vendor="X", price=1.0, is_airline=False),),
+        baggage=BaggageAllowance(carry_on=-1, checked=-1,
+                                 raw="Baggage policy varies by fare"),
+    )
+    warning = baggage_unknown_warning(offer(), [panel])
+    assert warning is not None
+    assert "Baggage policy varies by fare" in warning
+
+
+def test_baggage_unknown_warning_is_silent_on_a_known_allowance():
+    from scrapers.booking_enrichment import baggage_unknown_warning
+    from scrapers.booking_panel import (
+        BaggageAllowance, BookingOption, BookingPanel,
+    )
+
+    panel = BookingPanel(
+        options=(BookingOption(vendor="X", price=1.0, is_airline=False),),
+        baggage=BaggageAllowance(carry_on=1, checked=1, raw="1 free carry-on"),
+    )
+    assert baggage_unknown_warning(offer(), [panel]) is None
+
+
+def test_price_divergence_warns_when_bookable_exceeds_displayed():
+    # Structurellement impossible : Google a rendu un AUTRE itineraire.
+    from scrapers.booking_enrichment import price_divergence_warning
+
+    warning = price_divergence_warning(
+        offer(prix_billet=676.0, prix_reservable=900.0))
+    assert warning is not None
+    assert "900" in warning
+
+
+def test_price_divergence_warns_on_an_implausible_discount():
+    from scrapers.booking_enrichment import price_divergence_warning
+
+    assert price_divergence_warning(
+        offer(prix_billet=676.0, prix_reservable=100.0)) is not None
+
+
+def test_price_divergence_is_silent_on_a_measured_discount():
+    # 15,5 % est la remise la plus forte reellement mesuree : elle ne doit
+    # surtout pas declencher d avertissement.
+    from scrapers.booking_enrichment import price_divergence_warning
+
+    assert price_divergence_warning(
+        offer(prix_billet=676.0, prix_reservable=571.0)) is None
+
+
+def test_price_divergence_is_silent_without_enrichment():
+    from scrapers.booking_enrichment import price_divergence_warning
+
+    assert price_divergence_warning(
+        offer(prix_billet=676.0, prix_reservable=0.0)) is None
+
+
+async def test_enrich_offer_reports_an_unknown_allowance():
+    from scrapers.booking_panel import PANEL_READY  # noqa: F401
+
+    html = PANEL_HTML.replace("1st checked bag free", "Baggage policy varies")
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": html})
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+    )
+    assert any("Baggage policy varies" in w for w in warnings)
+
+
+async def test_enrich_offers_is_sorted_on_the_bookable_score():
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offers = [
+        offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
+        for s in (700.0, 600.0)
+    ]
+    enriched, _ = await enrich_offers_async(
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch
+    )
+    assert [o.score for o in enriched] == sorted(o.score for o in enriched)

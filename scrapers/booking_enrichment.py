@@ -6,13 +6,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from config import PARALLEL_WORKERS, THROTTLE_MAX, THROTTLE_MIN
 from models import FlightOffer
 from scrapers.booking_panel import (
-    BookingPanel, SegmentRef, TfsLeg, format_booking_options,
-    format_segment_refs, is_pinnable, parse_segment_refs_field,
+    BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
+    format_booking_options, format_segment_refs, is_pinnable,
+    parse_segment_refs_field, resolve_return_segments_async,
 )
 from utils import calculate_score, compute_baggage_penalty
 
@@ -149,13 +153,15 @@ def apply_panels(
         return replace(offer, prix_reservable=offer.prix_billet)
 
     tickets = tickets_for_offer(offer)
-    # `tickets_for_offer` échoue tout ou rien (cf. sa docstring) : soit elle
-    # rend autant de billets que de panneaux, soit elle rend `()`. Le repli
-    # suppose alors un aller-retour (2 directions) — hypothèse qui ne devrait
-    # jamais s'exercer en production, puisqu'un appelant correct ne va
-    # chercher des panneaux que pour une offre dont `tickets_for_offer` a
-    # déjà réussi (cf. l'invariant documenté sur `offer.segments`). Il ne
-    # couvre ici que les offres de test qui omettent `segments`.
+    # C'est `enrich_offer_async` (Task 10) qui garantit le tout-ou-rien : elle
+    # n'appelle `apply_panels` qu'avec autant de panneaux que de billets, et
+    # garde le prix affiché dès qu'un seul billet manque. `tickets_for_offer`,
+    # elle, ne connaît même pas `panels`. Le repli ci-dessous suppose alors un
+    # aller-retour (2 directions) — hypothèse qui ne devrait jamais s'exercer
+    # en production, puisqu'un appelant correct ne va chercher des panneaux
+    # que pour une offre dont `tickets_for_offer` a déjà réussi (cf.
+    # l'invariant documenté sur `offer.segments`). Il ne couvre ici que les
+    # offres de test qui omettent `segments`.
     directions = [t.directions for t in tickets] or [2] * len(panels)
 
     bookable = sum(panel.cheapest.price for panel in panels)
@@ -183,3 +189,168 @@ def apply_panels(
             baggage_penalty=penalty,
         ),
     )
+
+
+async def enrich_offer_async(
+    offer: FlightOffer, *, locale: str, requirement: str,
+    fetch=fetch_html_async,
+) -> tuple[FlightOffer, tuple[str, ...]]:
+    """Lit tous les billets d'une offre, ou aucun.
+
+    Tout-ou-rien : sommer une partie des billets rendrait `prix_reservable`
+    artificiellement bas et ferait remonter l'offre à tort. L'offre ne porte
+    que son prix total, donc il n'existe aucun moyen de compléter proprement.
+    """
+    tickets = tickets_for_offer(offer)
+    if not tickets:
+        return (
+            replace(offer, prix_reservable=offer.prix_billet),
+            (f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
+             f" {offer.depart_date}",),
+        )
+
+    panels, warnings = [], []
+    for ticket in tickets:
+        legs = ticket.legs
+        # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
+        if ticket.trip == "round-trip" and not legs[-1].segments:
+            segments = await resolve_return_segments_async(
+                legs, locale=locale, fetch=fetch
+            )
+            if segments is None:
+                warnings.append(
+                    f"return-segments:empty {offer.from_airport}→"
+                    f"{offer.to_airport} {offer.depart_date}"
+                )
+                continue
+            legs = legs[:-1] + (replace(legs[-1], segments=segments),)
+
+        result = await fetch_panel_async(
+            legs, trip=ticket.trip, locale=locale, fetch=fetch
+        )
+        if result.panel is None:
+            warnings.append(
+                f"{result.stage} {offer.from_airport}→{offer.to_airport} "
+                f"{offer.depart_date}"
+            )
+            continue
+        panels.append(result.panel)
+
+    if len(panels) != len(tickets):
+        warnings.append(
+            f"partial:{len(panels)}/{len(tickets)} billets lus — prix affiché "
+            f"conservé pour {offer.from_airport}→{offer.to_airport} "
+            f"{offer.depart_date}"
+        )
+        return replace(offer, prix_reservable=offer.prix_billet), tuple(warnings)
+
+    enriched = apply_panels(offer, panels, requirement)
+    for warning in (baggage_unknown_warning(enriched, panels),
+                    price_divergence_warning(enriched)):
+        if warning is not None:
+            warnings.append(warning)
+    return enriched, tuple(warnings)
+
+
+def baggage_unknown_warning(
+    offer: FlightOffer, panels: Sequence[BookingPanel],
+) -> str | None:
+    """Signale une franchise non déterminée, EN CITANT LE TEXTE BRUT.
+
+    `parse_baggage` est pure et ne journalise rien : c'est donc ici que le
+    signal doit sortir. Sans le texte brut, un changement de formulation côté
+    Google rendrait la pénalité de soute silencieusement inopérante — et c'est
+    exactement le genre de panne qu'on ne découvrirait jamais.
+    """
+    from scrapers.booking_panel import BAGGAGE_UNKNOWN
+
+    unknown = [
+        panel.baggage for panel in panels
+        if BAGGAGE_UNKNOWN in (panel.baggage.carry_on, panel.baggage.checked)
+    ]
+    if not unknown:
+        return None
+    return (
+        f"baggage-unknown {offer.from_airport}→{offer.to_airport} "
+        f"{offer.depart_date} : franchise non reconnue, aucune pénalité "
+        f"appliquée. Texte brut : {unknown[0].raw!r}"
+    )
+
+
+def price_divergence_warning(offer: FlightOffer) -> str | None:
+    """Signale un prix réservable incompatible avec le prix affiché.
+
+    Le prix affiché par Google correspond, dans toutes les mesures, à la ligne
+    de la compagnie dans le panneau : le minimum lui est donc toujours
+    inférieur ou égal. Un dépassement est structurellement impossible et trahit
+    un AUTRE itinéraire. Une remise au-delà du seuil inspire le même doute :
+    les remises mesurées plafonnent à 15,5 %.
+
+    On avertit sans corriger — l'offre reste classée sur ce qui a été lu.
+    """
+    import config
+
+    if offer.prix_reservable <= 0 or offer.prix_billet <= 0:
+        return None
+    if offer.prix_reservable > offer.prix_billet:
+        return (
+            f"price-above-displayed {offer.from_airport}→{offer.to_airport} "
+            f"{offer.depart_date} : réservable {offer.prix_reservable:.0f} € > "
+            f"affiché {offer.prix_billet:.0f} € — Google a probablement rendu "
+            f"un autre itinéraire que celui classé"
+        )
+    discount = (offer.prix_billet - offer.prix_reservable) / offer.prix_billet
+    if discount > config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT:
+        return (
+            f"price-implausible {offer.from_airport}→{offer.to_airport} "
+            f"{offer.depart_date} : remise de {discount * 100:.0f} % "
+            f"({offer.prix_billet:.0f} € → {offer.prix_reservable:.0f} €), "
+            f"au-delà du seuil de "
+            f"{config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT * 100:.0f} % — "
+            f"itinéraire rendu douteux"
+        )
+    return None
+
+
+async def enrich_offers_async(
+    offers: Sequence[FlightOffer], *, top_n: int, locale: str,
+    requirement: str, fetch=fetch_html_async,
+) -> tuple[list[FlightOffer], list[str]]:
+    """Enrichit les finalistes et les reclasse sur le prix réservable.
+
+    Ne rend QUE les offres enrichies : mélanger des prix affichés et des prix
+    réservables dans un même tableau rendrait le classement malhonnête.
+    """
+    finalists, rest = select_finalists(offers, top_n)
+    semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
+    warnings: list[str] = []
+
+    async def one(offer: FlightOffer):
+        async with semaphore:
+            # Même temporisation que les autres scrapers : « plus = risque
+            # blocage Google », confirmé pendant la mesure.
+            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
+            return await enrich_offer_async(
+                offer, locale=locale, requirement=requirement, fetch=fetch
+            )
+
+    results = await asyncio.gather(*(one(offer) for offer in finalists))
+    enriched = []
+    for offer, offer_warnings in results:
+        warnings.extend(offer_warnings)
+        if offer.vendeur:
+            enriched.append(offer)
+
+    discount = max_observed_discount(enriched)
+    excluded = cut_may_have_excluded(enriched, rest, discount)
+    if excluded is not None:
+        warnings.append(
+            f"coupe-top-{top_n} : {excluded.compagnies} "
+            f"({excluded.prix_billet:.0f} € affichés, "
+            f"{excluded.depart_date}) aurait pu entrer au classement avec la "
+            f"remise maximale observée de {discount * 100:.1f} % — "
+            f"élargir BOOKING_PANEL_TOP_N pour en être sûr"
+        )
+
+    enriched.sort(key=lambda o: o.score)
+    return enriched, warnings
