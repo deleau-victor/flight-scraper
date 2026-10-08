@@ -14,8 +14,8 @@ TRIP_DURATIONS = [21, 22, 23, 24, 25, 26, 27]
 # 4=vendredi
 # 5=samedi
 # 6=dimanche
-ALLOWED_DEPARTURE_WEEKDAYS = [3, 4, 5]
-ALLOWED_RETURN_WEEKDAYS = [5, 6, 0]
+ALLOWED_DEPARTURE_WEEKDAYS = [2, 3, 4, 5]  # mer, jeu, ven, sam
+ALLOWED_RETURN_WEEKDAYS = [4, 5, 6, 0]  # ven, sam, dim, lun
 
 # ============ AÉROPORTS ============
 DEPARTURE_AIRPORTS = ["CDG", "ORY", "BVA", "CRL", "BRU"]
