@@ -317,13 +317,25 @@ def parse_segment_chains(
         first = segments[0]
         key = (first.from_iata, first.to_iata, first.carrier, first.number)
         if key in index:
-            # Mesuré : zéro collision aujourd'hui (10 clés distinctes pour 10
-            # chaînes sur la fixture, 19/19 en capture réelle) — durcissement,
-            # pas une correction de bug observé. Garder la PREMIÈRE plutôt que
-            # d'écraser en silence : la seconde pourrait attacher la mauvaise
-            # continuation à une ligne affichée, sans qu'`is_pinnable` puisse
-            # s'en apercevoir (l'intrus est un itinéraire Google réel, donc
-            # auto-cohérent).
+            # MESURÉ EN PRODUCTION : les collisions arrivent, et les variantes
+            # ne sont pas équivalentes. Deux captures CDG→LIM, deux clés
+            # touchées — `('CDG','BOG','AV','55')` lors d'un run complet, et
+            # `('CDG','BCN','VY','8061')` dont les deux variantes sont
+            # `BCN-LIM LL2611` et `BCN-LIM IB2611` (jumelles code-share).
+            #
+            # Cette clé N'IDENTIFIE DONC PAS un itinéraire : deux itinéraires
+            # distincts partageant leur premier segment s'y confondent. Garder
+            # la première vaut mieux qu'écraser en silence, mais ça reste un
+            # tirage au sort dès que les variantes diffèrent vraiment — la
+            # mauvaise continuation serait attachée à une ligne affichée sans
+            # qu'`is_pinnable` puisse s'en apercevoir (l'intrus est un
+            # itinéraire Google réel, donc auto-cohérent).
+            #
+            # Le désambiguïsateur existe des deux côtés et n'est pas utilisé :
+            # la suite des IATA d'escale. Le blob la porte (segments 2..n), et
+            # la ligne affichée aussi (`extract_layovers_from_html`, au même
+            # endroit que la recherche dans l'index). Voir le registre de
+            # suivi.
             if not _chain_collision_warned:
                 _chain_collision_warned = True
                 print(

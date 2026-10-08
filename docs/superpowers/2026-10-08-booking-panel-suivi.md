@@ -40,12 +40,36 @@ correction et un run à blanc live.
   opérateur d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`), et
   `sg[22]` porte le vol tel qu'il le nomme lui-même. `sg[15]`, la liste des
   numéros code-share, est ignorée.
-- **Jamais obtenu : un run `main.py` ininterrompu rendant un prix d'agence sur
-  une correspondance.** Les pièces sont vérifiées séparément (chaînes extraites
-  par le scraper réel, `tfs` multi-segments acceptée par Google), jamais bout en
-  bout en une seule exécution — un `Timeout 12000ms` intermittent au rendu
-  coupait le run, alors qu'un appel isolé rendait ses 83 vols aussitôt après.
-  C'est la vérification qui manque, pas une panne identifiée.
+- **Le run ininterrompu a eu lieu, et il dit non.** CDG→LIM, fenêtre
+  2027-04-28 → 2027-05-21, 3 combinaisons, 9 offres, aucune interruption.
+  Zéro offre enrichie : `return-segments:mismatch` sur les trois, puis
+  « aucun panneau de réservation lisible ».
+  Le `Timeout 12000ms` qui coupait les runs venait de `fast_flights_patch`
+  (`GOTO_TIMEOUT_MS` / `WAIT_FOR_TIMEOUT_MS`, posés à l'import), **pas** de
+  `config.CALENDAR_*_TIMEOUT_MS` que j'avais relevés d'abord. À 35 s, chaque
+  combinaison rend en ~5 s.
+- **L'épinglage ne marche qu'à l'ALLER** — c'est le vrai état, et la §10 de la
+  spec le dit maintenant. `resolve_return_segments_async` lit le segment retour
+  par `parse_itinerary_rows`, donc par l'attribut DOM à un seul segment ; il
+  n'appelle pas `parse_segment_chains`. Un retour via Bogotá rend
+  `LIM→BOG AV52`, qu'`is_pinnable` rejette à raison. La page de retours étant
+  aussi une page `/travel/flights/search`, elle porte en principe le même blob
+  `ds:1` : même extension que celle déjà faite pour l'aller. **Non faite, et
+  c'est elle qui débloque la valeur de la fonctionnalité.**
+- **La clé de l'index est insuffisante, mesuré.** `parse_segment_chains` indexe
+  par le premier segment seul. Deux captures CDG→LIM, deux clés en collision :
+  `('CDG','BOG','AV','55')` pendant le run, et `('CDG','BCN','VY','8061')`
+  portant `BCN-LIM LL2611` contre `BCN-LIM IB2611`. Le commentaire de code qui
+  affirmait « zéro collision aujourd'hui, durcissement et pas correction d'un
+  bug observé » était donc faux dès la première page réelle — corrigé.
+  Garder la première variante n'est juste que si les variantes sont
+  équivalentes (jumelles code-share ici) ; rien ne le garantit — `AV49` et
+  `AV51` au départ de Bogotá partent à des heures différentes, donc attacher
+  l'une à la ligne de l'autre fausserait la durée et le prix d'agence.
+  Le désambiguïsateur est disponible des deux côtés et inutilisé : **la suite
+  des IATA d'escale**. Le blob la porte (segments 2..n) et la ligne affichée
+  aussi — `extract_layovers_from_html` tourne déjà au même endroit que la
+  recherche dans l'index (`fast_flights_patch.extract_segments_from_html`).
 - **Conséquence mesurée sur CDG→LIM** : le seul direct est AF500, qui classe
   9e au score (1137 € contre 898 €) et que `TOP_FLIGHTS_PER_COMBO = 3` coupe ;
   les retours passent par Bogotá ou Montréal. Les correspondances étant

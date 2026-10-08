@@ -512,10 +512,31 @@ conventions d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`
 sur le même itinéraire). C'est le vol **tel que Google le nomme pour
 le `tfs`** — donc exactement ce qu'il faut lui renvoyer.
 
-Ce qui reste hors de portée : un tronçon dont la chaîne n'apparaît pas dans
-le blob garde `segments` vide, `is_pinnable` rend faux, et l'offre n'est
-pas enrichie — comptée et annoncée, jamais enrichie au prix affiché en
-silence.
+**La limite n'est levée qu'à l'ALLER.** Mesuré sur un run complet CDG→LIM
+(2027-04-28 → 2027-05-21, 3 combinaisons) : aucune offre n'a été enrichie,
+avec `return-segments:mismatch` sur les trois. `resolve_return_segments_async`
+lit le segment retour par `parse_itinerary_rows`, donc par l'attribut DOM qui
+ne porte que le premier segment — il ne passe pas par
+`parse_segment_chains`. Un retour LIM→CDG via Bogotá rend `LIM→BOG AV52`,
+que `is_pinnable` rejette à juste titre comme ne couvrant pas le tronçon.
+
+La page de retours étant elle aussi une page `/travel/flights/search`, elle
+porte en principe le même blob `ds:1` : l'extension est la même que celle
+déjà faite pour l'aller. Non faite.
+
+**La clé de l'index ne suffit pas.** `parse_segment_chains` indexe par le
+PREMIER segment `(départ, arrivée, compagnie, numéro)`, et deux itinéraires
+distincts peuvent le partager — observé deux fois sur CDG→LIM :
+`('CDG','BOG','AV','55')` et `('CDG','BCN','VY','8061')`, cette dernière
+portant `BCN-LIM LL2611` contre `BCN-LIM IB2611`. La garde conserve la
+première variante en avertissant une fois, ce qui n'est juste que si les
+variantes sont équivalentes. Le désambiguïsateur est disponible des deux
+côtés et inutilisé : la suite des IATA d'escale.
+
+Ce qui reste hors de portée par construction : un tronçon dont la chaîne
+n'apparaît pas dans le blob garde `segments` vide, `is_pinnable` rend faux,
+et l'offre n'est pas enrichie — comptée et annoncée, jamais enrichie au prix
+affiché en silence.
 
 **La formulation « pas de soute incluse » a été observée** sur CDG→BCN, Air
 France, tarif de base (2026-12-08) : `« 1st checked bag available for a fee »`
