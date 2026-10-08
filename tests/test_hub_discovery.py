@@ -217,24 +217,30 @@ def test_rank_candidates_drops_gateways_without_leg1_price():
     ) == []
 
 
-def test_rank_candidates_orders_by_observed_layovers_then_price():
-    # Ordre d'insertion délibérément différent de l'ordre attendu (LIS, BCN,
-    # MAD au lieu de MAD, BCN, LIS) : si l'insertion et le résultat correct
-    # coïncidaient, un bug « pas de tri, ordre d'insertion rendu tel quel »
-    # passerait le test sans être détecté.
+def test_rank_candidates_orders_by_price_then_observed_layovers():
+    """Le prix décide D'ABORD, le bucket du signal B ne départage qu'à prix
+    égal — correction de l'erreur de priorité (I9, deuxième passe) : border
+    la plage de B à {0,1} ne suffisait pas tant que B restait le premier
+    critère de tri, puisque -1 < 0 fait toujours gagner un bucket=1 sur un
+    bucket=0 quel que soit le prix.
+
+    MAD (12 escales observées, le prix le plus élevé) ne doit PAS passer
+    devant BCN ou LIS : c'est exactement MAD/Plus Ultra que la spec cite
+    comme hub que le signal B ne doit jamais faire gagner. BCN et LIS sont à
+    prix égal : c'est alors le bucket qui les départage, LIS (au moins une
+    escale observée) devant BCN (aucune).
+    """
     gap = [
         _route("C", "LIS"), _route("B", "BCN"), _route("A", "MAD"),
     ]
     ranking = rank_candidates(
         gap,
-        layover_counts={"MAD": 12, "BCN": 0, "LIS": 0},
+        layover_counts={"MAD": 12, "BCN": 0, "LIS": 5},
         leg1_prices={"MAD": (80.0, "ORY"), "BCN": (40.0, "CDG"),
-                     "LIS": (90.0, "ORY")},
+                     "LIS": (40.0, "ORY")},
         max_leg1_price=150, max_hubs=6,
     )
-    # MAD d'abord (12 escales observées), puis BCN et LIS à égalité sur les
-    # escales, départagés par le prix du leg-1
-    assert [c.gateway for c in ranking] == ["MAD", "BCN", "LIS"]
+    assert [c.gateway for c in ranking] == ["LIS", "BCN", "MAD"]
 
 
 def test_rank_candidates_applies_cap():
@@ -267,20 +273,11 @@ def test_rank_candidates_groups_carriers_by_gateway():
     assert by_gateway["MAD"].best_leg1_from == "ORY"
 
 
-def test_rank_candidates_bucketed_signal_b_does_not_let_high_count_beat_cheap_price():
-    """I9 : un signal B brut (valeur non bornée) dominerait le tri même pour
-    un petit écart de comptage, exactement l'inverse de ce que cherche la
-    fonction — la spec note que B vaut structurellement 0 pour les hubs que
-    la découverte cible (BCN/Level, MAD/Plus Ultra n'apparaissent jamais en
-    escale puisqu'ils ne sont pas vendables en interline) et grand pour les
-    hubs d'interline de Google.
-
-    Avec le bucket `min(count, 1)`, 1 et 50 escales observées sont la même
-    affirmation (« une connexion existe ») : c'est alors le prix qui décide,
-    et la passerelle bon marché (1 escale observée) doit l'emporter sur la
-    chère (50 escales observées) — pas l'inverse, que rendrait un tri sur la
-    valeur brute de B.
-    """
+def test_rank_candidates_price_decides_regardless_of_signal_b_magnitude():
+    """Le prix décide, quelle que soit l'ampleur de l'écart sur B : une
+    passerelle bon marché (1 escale observée) l'emporte sur une chère (50
+    escales observées) — pas parce que B « tie-break » ici (les prix ne
+    sont pas égaux), mais parce que B n'est JAMAIS le premier critère."""
     gap = [_route("Cheap Air", "CHP"), _route("Pricey Air", "EXP")]
     ranking = rank_candidates(
         gap,
@@ -291,10 +288,12 @@ def test_rank_candidates_bucketed_signal_b_does_not_let_high_count_beat_cheap_pr
     assert [c.gateway for c in ranking] == ["CHP", "EXP"]
 
 
-def test_rank_candidates_bucket_still_separates_zero_from_nonzero():
-    """Le bucket reste à deux niveaux (0 / ≥1), il ne devient pas un simple
-    alias du prix : une passerelle jamais vue en escale reste départagée
-    après celles qui l'ont été au moins une fois, à prix égal."""
+def test_rank_candidates_bucket_only_separates_equal_price():
+    """Le bucket ne décide qu'à prix strictement égal : une passerelle jamais
+    vue en escale reste départagée après celles qui l'ont été au moins une
+    fois, mais seulement parce que leurs prix sont ici identiques (40.0 pour
+    les deux) — ce n'est pas B qui promeut ONE, c'est le prix qui ne
+    pouvant pas décider, laisse B le faire."""
     gap = [_route("A", "ZER"), _route("B", "ONE")]
     ranking = rank_candidates(
         gap,
@@ -303,6 +302,31 @@ def test_rank_candidates_bucket_still_separates_zero_from_nonzero():
         max_leg1_price=150, max_hubs=6,
     )
     assert [c.gateway for c in ranking] == ["ONE", "ZER"]
+
+
+def test_rank_candidates_cap_does_not_evict_cheap_gap_hubs_for_an_expensive_interline_hub():
+    """L'assertion qui aurait attrapé l'erreur initiale de la review (I9,
+    deuxième passe) : avec B en premier critère de tri — même borné à
+    {0,1} — un hub d'interline cher (AMS, B=1, Google le vend déjà en
+    billet unique) évince au cap les deux hubs non-interline bon marché
+    (BCN/Level, MAD/Plus Ultra, B=0) que toute la fonctionnalité existe pour
+    trouver. Un test qui ne vérifie que l'ORDRE relatif sans jamais serrer
+    le cap ne verrait rien : avec 3 candidats et max_hubs=6, personne n'est
+    évincé quel que soit l'ordre — c'est précisément pourquoi l'erreur a
+    survécu aux deux tests d'ordre ci-dessus lors de la première passe.
+    """
+    gap = [
+        _route("Level", "BCN"), _route("Plus Ultra", "MAD"), _route("KLM", "AMS"),
+    ]
+    ranking = rank_candidates(
+        gap,
+        layover_counts={"BCN": 0, "MAD": 0, "AMS": 1},
+        leg1_prices={"BCN": (51.0, "CDG"), "MAD": (54.0, "ORY"),
+                     "AMS": (85.0, "CDG")},
+        max_leg1_price=150, max_hubs=2,
+    )
+    assert [c.gateway for c in ranking] == ["BCN", "MAD"]
+    assert "AMS" not in [c.gateway for c in ranking]
 
 
 def test_count_observed_layovers_aggregates_cache(tmp_path, monkeypatch):

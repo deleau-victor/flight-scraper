@@ -149,8 +149,10 @@ Le signal A a besoin des compagnies déjà observées en billet unique. Les reli
 Pas de `w1·a + w2·b + w3·c` : les poids seraient arbitraires et intestables. À la place :
 
 - **Filtre (éliminatoire)** : le candidat doit avoir ≥ 1 compagnie en direct vers la destination, **et** un leg-1 sous `HUB_MAX_LEG1_PRICE` depuis au moins un aéroport de départ.
-- **Tri (priorité lexicographique)** : d'abord les candidats porteurs de compagnies de l'écart, puis par fréquence d'escale observée (signal B), puis par leg-1 le moins cher.
+- **Tri (priorité lexicographique)** : par leg-1 le moins cher **d'abord** ; le signal B (bucketé à {0, 1} : au moins une escale observée ou aucune) ne départage qu'à prix strictement égal, en dernier recours avant le nom de la passerelle.
 - **Cap** : `MAX_DISCOVERED_HUBS` (défaut 6).
+
+Correction (revue finale de branche, finding I9) : une première version mettait B en premier critère (même bucketé). C'est l'inverse de ce que B signifie : un B élevé veut dire que Google vend **déjà** cette escale sur un billet unique (c'est exactement ce que lit `count_observed_layovers`, dans nos propres résultats round-trip), donc que le self-transfer n'y ajoute rien. B = 0 est au contraire la signature d'une compagnie non-interline — le profil même que l'écart existe pour trouver. B en premier critère fait donc évincer BCN/Level et MAD/Plus Ultra au profit des hubs d'interline de Google dès que `MAX_DISCOVERED_HUBS` serre, exactement ce que la fonctionnalité existe pour empêcher. D'où le prix en premier critère, B en pur départage d'égalité.
 
 Lisible, tunable, et chaque étape se teste séparément.
 

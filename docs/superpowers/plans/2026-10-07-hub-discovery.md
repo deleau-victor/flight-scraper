@@ -1439,8 +1439,17 @@ def rank_candidates(
     """Filtre dur puis tri lexicographique, pas de somme pondérée.
 
     Filtre : la passerelle doit avoir un leg-1 sondé avec succès et sous
-    `max_leg1_price`. Tri : escales observées décroissantes (signal B), puis
-    prix du leg-1 croissant. Cap à `max_hubs`.
+    `max_leg1_price`. Tri : prix du leg-1 croissant d'abord, puis bucket du
+    signal B décroissant (0 ou 1) en départage d'égalité de prix seulement.
+    Cap à `max_hubs`.
+
+    [Corrigé en revue finale de branche (I9, deuxième passe) : la version
+    livrée par cette tâche mettait B en premier critère, même après l'avoir
+    borné à {0,1} — ça fait toujours gagner un bucket=1 sur un bucket=0 quel
+    que soit le prix, donc évincer BCN/Level et MAD/Plus Ultra (B=0, les
+    hubs que la découverte existe pour trouver) au profit des hubs
+    d'interline de Google (B>0) dès que `max_hubs` serre. Voir le spec et
+    `scrapers/hub_discovery.py::rank_candidates` pour la version livrée.]
 
     Pas de poids arbitraires : chaque critère est vérifiable séparément.
     """

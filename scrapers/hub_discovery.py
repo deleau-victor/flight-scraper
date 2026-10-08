@@ -198,8 +198,13 @@ def _layover_bucket(observed_layovers: int) -> int:
     connexion existe opérationnellement (Google l'a déjà montrée en escale
     au moins une fois) — il n'y a pas plus de sens à préférer une passerelle
     vue 40 fois à une vue 1 fois qu'à en préférer une vue 2 fois à une vue 1
-    fois, les deux affirment la même chose. Pas de paliers intermédiaires :
-    au-delà de ce seuil booléen, c'est au prix de décider (cf. `rank_candidates`).
+    fois, les deux affirment la même chose. Pas de paliers intermédiaires.
+
+    Borner B à {0, 1} n'empêche pas B de dominer le prix si B reste le
+    premier critère de tri (une erreur corrigée dans `rank_candidates` :
+    border la plage ne suffit pas, il faut aussi border son POIDS dans le
+    tri). B ne doit jamais promouvoir une passerelle, seulement départager
+    deux passerelles à prix égal — cf. `rank_candidates`.
     """
     return min(observed_layovers, 1)
 
@@ -215,17 +220,25 @@ def rank_candidates(
     """Filtre dur puis tri lexicographique, pas de somme pondérée.
 
     Filtre : la passerelle doit avoir un leg-1 sondé avec succès et sous
-    `max_leg1_price`. Tri : bucket du signal B décroissant (0 ou 1 — B valide
-    qu'une connexion existe opérationnellement, il ne quantifie rien de plus),
-    puis prix du leg-1 croissant — au-delà du seuil booléen de B, c'est le prix
-    qui décide entre deux passerelles également validées. Cap à `max_hubs`.
+    `max_leg1_price`. Tri : prix du leg-1 croissant D'ABORD, puis bucket du
+    signal B décroissant (0 ou 1), puis gateway. Cap à `max_hubs`.
 
-    Signal B non borné en premier critère ferait exactement l'inverse de ce
-    que cherche la fonction : la spec elle-même note que B vaut
-    systématiquement 0 pour les hubs que la découverte vise (BCN/Level,
-    MAD/Plus Ultra n'apparaissent jamais en escale Google puisqu'ils ne sont
-    justement pas vendables en interline) et vaut grand pour les hubs
-    d'interline de Google — un signal brut les aurait fait dominer.
+    B NE PROMEUT PAS — il ne fait que départager deux passerelles à prix
+    égal. Le sens de B est à l'opposé de ce qu'on pourrait croire : un B
+    élevé signifie que Google vend déjà cette escale sur un billet unique
+    (c'est littéralement ce que compte `count_observed_layovers` — des
+    escales lues dans *nos propres résultats* round-trip), donc que le
+    self-transfer n'y ajoute rien. B = 0 est au contraire la signature d'une
+    compagnie non-interline — exactement le profil que l'écart existe pour
+    trouver (la spec note que B ne verra **jamais** BCN/Level ni MAD/Plus
+    Ultra, puisque le non-interlining est la cause même de leur absence des
+    itinéraires Google). Mettre B en premier critère — même borné à {0,1} —
+    ferait donc évincer les deux hubs que toute la fonctionnalité existe
+    pour trouver au profit des hubs d'interline de Google dès que le cap
+    `max_hubs` serre : border la PLAGE de B ne suffit pas tant que son POIDS
+    dans le tri reste premier. D'où le prix en premier critère : B ne sert
+    plus qu'à départager une égalité de prix, où "Google a déjà démontré que
+    cette connexion existe" est un vrai critère de fiabilité.
 
     Pas de poids arbitraires : chaque critère est vérifiable séparément.
     """
@@ -251,7 +264,7 @@ def rank_candidates(
 
     candidates.sort(
         key=lambda c: (
-            -_layover_bucket(c.observed_layovers), c.best_leg1_price, c.gateway,
+            c.best_leg1_price, -_layover_bucket(c.observed_layovers), c.gateway,
         )
     )
     return candidates[:max_hubs]
