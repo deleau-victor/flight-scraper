@@ -265,3 +265,48 @@ def test_self_transfer_builds_segments_in_travel_order():
     assert [t[0].date for t in tickets] == [
         "2026-11-20", "2026-11-20", "2026-12-13", "2026-12-13",
     ]
+
+
+# ============ comportement interne de enrich_with_booking_panels ============
+
+def test_enrich_with_booking_panels_short_circuits_when_disabled(monkeypatch):
+    """USE_BOOKING_PANEL=False : aucun import réseau, le classement affiché
+    repart inchangé. Mutation visée : dropping le `if not USE_BOOKING_PANEL:
+    return final` — la fonction tenterait alors d'enrichir une liste de
+    chaînes et planterait au lieu de rendre `final` tel quel."""
+    import main
+
+    monkeypatch.setattr(main, "USE_BOOKING_PANEL", False)
+    assert main.enrich_with_booking_panels(["untouched"]) == ["untouched"]
+
+
+def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
+    monkeypatch, capsys,
+):
+    """Revue de Task 10 : un `*:exception:` (vrai bug de code attrapé par les
+    deux couches de garde de l'enrichissement) ne doit pas se perdre dans le
+    même seau que les avertissements de routine (baggage-unknown,
+    price-implausible, …). Mutation visée : un marqueur identique pour les
+    deux catégories."""
+    import main
+    from scrapers import booking_enrichment
+
+    async def fake_enrich_offers_async(offers, **kwargs):
+        return [], [
+            "offer:exception:RuntimeError MAD→LIM 2027-04-28",
+            "baggage-unknown MAD→LIM 2027-04-28 : franchise non reconnue",
+        ]
+
+    monkeypatch.setattr(main, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(
+        booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
+    )
+
+    main.enrich_with_booking_panels(["offer"])
+
+    out = capsys.readouterr().out
+    assert "❌ offer:exception:RuntimeError" in out
+    assert "⚠️  baggage-unknown" in out
+    # Le marqueur d'exception ne doit jamais précéder un avertissement ordinaire.
+    assert "❌ baggage-unknown" not in out
+    assert "⚠️  offer:exception" not in out
