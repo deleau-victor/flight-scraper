@@ -25,8 +25,11 @@ n'épinglant que l'aller.
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from selectolax.lexbor import LexborHTMLParser
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,44 @@ class SegmentRef:
     carrier: str
     number: str
     date: str                      # ISO, « 2027-04-28 »
+
+
+# « …/lookup/flight?itinerary=MAD-LIM-PU-301-20270428 »
+# Le code compagnie peut contenir un chiffre (« U2 », « 4Y ») : [A-Z0-9]{2}.
+_ITINERARY_RE = re.compile(
+    r"itinerary=([A-Z]{3})-([A-Z]{3})-([A-Z0-9]{2})-(\d{1,4})-(\d{8})"
+)
+
+
+def parse_segment_refs(row_html: str) -> tuple[SegmentRef, ...]:
+    """Segments d'UN itinéraire, lus dans ses attributs d'émissions carbone.
+
+    Google répète l'attribut plusieurs fois par ligne avec la même valeur : on
+    déduplique en préservant l'ordre, qui est celui du voyage.
+
+    Seul le premier segment de chaque tronçon est exposé par Google. Une ligne
+    à escale est donc incomplète — limite assumée de la v1, et c'est au
+    consommateur de la détecter (cf. `is_pinnable`).
+    """
+    parser = LexborHTMLParser(row_html)
+    seen: dict[tuple[str, ...], SegmentRef] = {}
+    for node in parser.css("[data-travelimpactmodelwebsiteurl]"):
+        url = node.attributes.get("data-travelimpactmodelwebsiteurl") or ""
+        match = _ITINERARY_RE.search(url)
+        if match is None:
+            continue
+        frm, to, carrier, number, yyyymmdd = match.groups()
+        key = match.groups()
+        if key in seen:
+            continue
+        seen[key] = SegmentRef(
+            from_iata=frm,
+            to_iata=to,
+            carrier=carrier,
+            number=number,
+            date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
+        )
+    return tuple(seen.values())
 
 
 @dataclass(frozen=True)

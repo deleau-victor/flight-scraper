@@ -1,0 +1,98 @@
+"""Parseurs du panneau et des segments, sur fixtures réelles."""
+from pathlib import Path
+
+from selectolax.lexbor import LexborHTMLParser
+
+from scrapers.booking_panel import SegmentRef, parse_segment_refs
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _rows(name):
+    html = (FIXTURES / name).read_text(encoding="utf-8")
+    return [n.html or "" for n in LexborHTMLParser(html).css("li.pIav2d")]
+
+
+def test_parse_segment_refs_reads_a_nonstop_itinerary():
+    """La 3e ligne de la fixture est « Nonstop » : son segment est complet."""
+    rows = _rows("google_flights_segments.html")
+    assert parse_segment_refs(rows[2]) == (
+        SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                   number="500", date="2026-11-20"),
+    )
+
+
+def test_parse_segment_refs_deduplicates_the_repeated_attribute():
+    """L'attribut apparaît 3 fois par ligne avec la même valeur."""
+    rows = _rows("google_flights_segments.html")
+    row = rows[0]
+    assert row.count("data-travelimpactmodelwebsiteurl") >= 3
+    assert len(parse_segment_refs(row)) == 1
+
+
+def test_parse_segment_refs_exposes_only_the_first_leg_of_a_connection():
+    """Limite assumée v1 : une ligne à escale est incomplète par construction.
+
+    La ligne 0 est un CDG→LIM via AMS ; seul CDG→AMS est exposé.
+    """
+    rows = _rows("google_flights_segments.html")
+    segs = parse_segment_refs(rows[0])
+    assert segs == (
+        SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                   number="1340", date="2026-11-20"),
+    )
+    assert segs[0].to_iata != "LIM"
+
+
+def test_parse_segment_refs_converts_the_date_to_iso():
+    rows = _rows("google_flights_segments.html")
+    assert parse_segment_refs(rows[2])[0].date == "2026-11-20"
+
+
+def test_parse_segment_refs_returns_empty_without_the_attribute():
+    assert parse_segment_refs("<li class='pIav2d'><div>pas d attribut</div></li>") == ()
+
+
+def test_parse_segment_refs_reads_a_return_leg():
+    """La fixture de retours porte le segment découvert par l'épinglage."""
+    rows = _rows("booking_return_options.html")
+    assert parse_segment_refs(rows[0]) == (
+        SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
+                   number="302", date="2027-05-21"),
+    )
+
+
+from fast_flights_patch import extract_segments_from_html
+
+
+def test_extract_segments_follows_parse_response_iteration():
+    """Même itération que parse_response : sinon les segments se désalignent
+    des vols, et on attribuerait le vol d'un itinéraire à un autre."""
+    html = (FIXTURES / "google_flights_segments.html").read_text(encoding="utf-8")
+    per_flight = extract_segments_from_html(html)
+    assert len(per_flight) == 3
+    assert per_flight[2] == (
+        SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                   number="500", date="2026-11-20"),
+    )
+
+
+def test_extract_segments_truncates_sections_after_the_first():
+    """parse_response tronque la dernière ligne de toute section après la
+    première.
+
+    La fixture des escales a 2 sections de 3 `li` : la section 0 est gardée
+    entière (3), la section 1 perd sa dernière ligne (2). Total 5, et non 6.
+    Un parseur qui ne tronquerait pas renverrait 6 et désalignerait tout.
+    """
+    html = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+    assert len(extract_segments_from_html(html)) == 5
+
+
+def test_extract_segments_yields_empty_tuples_without_the_attribute():
+    """La fixture des escales ne porte pas d'attribut d'émissions : on doit
+    obtenir une entrée par vol, chacune vide — pas une liste vide."""
+    html = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+    per_flight = extract_segments_from_html(html)
+    assert len(per_flight) == 5
+    assert all(segs == () for segs in per_flight)
