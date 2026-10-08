@@ -321,13 +321,19 @@ def extract_segments_from_html(html: str) -> list[tuple]:
     `extract_layovers_from_html` : toute divergence d'ordre attribuerait le vol
     d'un itinéraire à un autre.
 
-    La logique d'extraction elle-même vit dans `booking_panel.parse_segment_refs`
-    et n'est pas dupliquée ici.
+    Chaque ligne rend sa chaîne COMPLÈTE quand le blob `ds:1` de la page en
+    porte une qui correspond à son premier segment (lu par
+    `booking_panel.parse_segment_refs`, qui sert ici de clé) ; sinon elle
+    garde ce seul premier segment — comportement d'avant, toujours correct
+    pour un vol direct. L'index des chaînes (`parse_segment_chains`) est
+    construit UNE SEULE FOIS pour toute la page, avant la boucle : il décrit
+    la page entière, pas une ligne en particulier.
     """
     from selectolax.lexbor import LexborHTMLParser
 
-    from scrapers.booking_panel import parse_segment_refs
+    from scrapers.booking_panel import parse_segment_chains, parse_segment_refs
 
+    chains = parse_segment_chains(html)
     parser = LexborHTMLParser(html)
     out: list[tuple] = []
     for i, section in enumerate(
@@ -337,7 +343,13 @@ def extract_segments_from_html(html: str) -> list[tuple]:
         if i != 0:
             items = items[:-1]
         for item in items:
-            out.append(parse_segment_refs(item.html or ""))
+            first_segments = parse_segment_refs(item.html or "")
+            if not first_segments:
+                out.append(first_segments)
+                continue
+            first = first_segments[0]
+            key = (first.from_iata, first.to_iata, first.carrier, first.number)
+            out.append(chains.get(key, first_segments))
     return out
 
 

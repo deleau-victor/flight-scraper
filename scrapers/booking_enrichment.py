@@ -38,28 +38,33 @@ def outbound_segments_field(leg: TfsLeg) -> str:
     """Sérialise l'aller d'une offre aller-retour, ou rend `""`.
 
     La vérification a lieu ICI parce que c'est le dernier endroit où les vrais
-    points extrêmes du tronçon sont connus. Google n'expose que le premier
-    segment : un CDG→LIM via AMS ne livre que `CDG-AMS`. Une fois sérialisé,
-    ce segment décrirait un tronçon CDG→AMS parfaitement cohérent, et
-    `is_pinnable` le validerait à tort.
+    points extrêmes du tronçon sont connus. Si `leg.segments` ne couvre pas
+    le tronçon de bout en bout (ex. un CDG→LIM via AMS dont la chaîne n'a pu
+    être retrouvée que jusqu'à `CDG-AMS`), le sérialiser décrirait un
+    tronçon DIFFÉRENT, et `is_pinnable` le validerait à tort plus tard.
+
+    Tous les segments du tronçon sont désormais sérialisés — plus seulement
+    le premier : `leg.segments` peut porter la chaîne complète d'une
+    correspondance (cf. `fast_flights_patch.extract_segments_from_html`).
 
     Le retour n'est pas sérialisé : il n'est pas encore connu. Une page de
     résultats n'expose que les segments de l'aller.
     """
     if not is_pinnable(leg):
         return ""
-    return format_segment_refs([[leg.segments[0]]])
+    return format_segment_refs([[leg]])
 
 
 def self_transfer_segments_field(legs: Sequence[TfsLeg]) -> str:
     """Sérialise les tronçons d'une offre self-transfer : un billet chacun.
 
     Tout ou rien : enrichir une partie seulement donnerait un prix qui ne
-    correspond à aucun voyage réel.
+    correspond à aucun voyage réel. Chaque tronçon garde TOUS ses segments,
+    pour la même raison qu'`outbound_segments_field`.
     """
     if not all(is_pinnable(leg) for leg in legs):
         return ""
-    return format_segment_refs([[leg.segments[0]] for leg in legs])
+    return format_segment_refs([[leg] for leg in legs])
 
 
 def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
@@ -71,21 +76,27 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     Pour un aller-retour classique, le tronçon retour est construit depuis les
     champs de l'offre et laissé **non épinglé** : son numéro de vol n'est pas
     encore connu, et c'est l'étape d'épinglage de Task 10 qui le découvrira.
+
+    Chaque tronçon est reconstruit avec TOUS ses segments (une correspondance
+    peut en porter plusieurs) ; ses points extrêmes se déduisent du premier
+    et du dernier segment — `segments[0].from_iata` et `segments[-1].to_iata`
+    — jamais des champs globaux de l'offre, qui décrivent le VOYAGE entier et
+    non ce tronçon précis.
     """
     per_ticket = parse_segment_refs_field(offer.segments)
     if not per_ticket:
         return ()
 
-    def leg_of(segment: SegmentRef) -> TfsLeg:
+    def leg_of(segments: tuple[SegmentRef, ...]) -> TfsLeg:
         return TfsLeg(
-            date=segment.date, from_iata=segment.from_iata,
-            to_iata=segment.to_iata, segments=(segment,),
+            date=segments[0].date, from_iata=segments[0].from_iata,
+            to_iata=segments[-1].to_iata, segments=segments,
         )
 
     if offer.self_transfer:
         return tuple(
-            Ticket(legs=(leg_of(segments[0]),), trip="one-way", directions=1)
-            for segments in per_ticket
+            Ticket(legs=(leg_of(legs[0]),), trip="one-way", directions=1)
+            for legs in per_ticket
         )
 
     outbound = leg_of(per_ticket[0][0])

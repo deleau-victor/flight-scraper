@@ -82,9 +82,17 @@ class CachedFlightObj:
         # .get() : rétrocompatible avec les caches antérieurs au champ
         from scrapers.booking_panel import parse_segment_refs_field
 
+        # `raw_segments` porte TOUS les segments d'UN SEUL tronçon (`f.segments`
+        # est l'attribut d'un seul vol, posé par `patch_fast_flights_segments`)
+        # — jamais plusieurs tronçons. Les joindre par « , » (le séparateur de
+        # TRONÇON) les relirait comme autant de tronçons à un seul segment ;
+        # « + » (le séparateur de SEGMENT au sein d'un même tronçon, cf.
+        # `scrapers/booking_panel.py`) les relit comme la chaîne complète d'un
+        # unique tronçon. `[0][0]` : premier (et seul) billet, premier (et
+        # seul) tronçon de ce billet.
         raw_segments = data.get("segments", [])
         self.segments = (
-            parse_segment_refs_field(",".join(raw_segments))[0]
+            parse_segment_refs_field("+".join(raw_segments))[0][0]
             if raw_segments else ()
         )
 

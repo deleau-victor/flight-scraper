@@ -276,12 +276,16 @@ def test_self_transfer_builds_segments_in_travel_order():
     offers = combine_offers([combo], ["MAD"], legs)
     assert len(offers) == 1
 
+    # `parse_segment_refs_field` rend des billets de TRONÇONS de segments
+    # (3 niveaux) : `t[0]` est le premier tronçon du billet `t`, `t[0][0]`
+    # son premier segment. Chaque billet self-transfer ici n'a qu'un tronçon
+    # à un seul segment.
     tickets = parse_segment_refs_field(offers[0].segments)
-    assert [t[0].number for t in tickets] == ["1", "2", "3", "4"]
-    assert [(t[0].from_iata, t[0].to_iata) for t in tickets] == [
+    assert [t[0][0].number for t in tickets] == ["1", "2", "3", "4"]
+    assert [(t[0][0].from_iata, t[0][0].to_iata) for t in tickets] == [
         ("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"),
     ]
-    assert [t[0].date for t in tickets] == [
+    assert [t[0][0].date for t in tickets] == [
         "2026-11-20", "2026-11-20", "2026-12-13", "2026-12-13",
     ]
 

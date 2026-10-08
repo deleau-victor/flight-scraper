@@ -25,6 +25,7 @@ n'épinglant que l'aller.
 from __future__ import annotations
 
 import base64
+import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -78,6 +79,149 @@ def parse_segment_refs(row_html: str) -> tuple[SegmentRef, ...]:
             date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
         )
     return tuple(seen.values())
+
+
+# « key: 'ds:1' » identifie, parmi les blobs `AF_initDataCallback` d'une page
+# de résultats, celui qui porte les chaînes de vol complètes. Guillemets
+# simples mesurés en capture ; la classe `['"]` tolère aussi des doubles,
+# jamais observés mais pas plus coûteux à accepter.
+_DS1_KEY_RE = re.compile(r"key:\s*['\"]ds:1['\"]")
+
+# Mêmes 3 lettres qu'`_ITINERARY_RE`, mais ici sur les champs sg[3]/sg[6] du
+# blob JS — un alphabet distinct, donc une regex distincte plutôt qu'un
+# partage qui coulerait deux intentions dans un seul motif.
+_CHAIN_IATA_RE = re.compile(r"^[A-Z]{3}$")
+
+
+def _find_matching_bracket(text: str, start: int) -> int:
+    """Index du « ] » qui referme le « [ » en `start`, hors chaînes JSON.
+
+    Un décompte naïf planterait sur un nom de ville ou une URL d'image du
+    blob qui contiendrait littéralement un crochet : on ignore donc tout
+    crochet rencontré entre guillemets doubles non échappés.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    for i in range(start, len(text)):
+        c = text[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                in_string = False
+            continue
+        if c == '"':
+            in_string = True
+        elif c == "[":
+            depth += 1
+        elif c == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+    raise ValueError("crochets non équilibrés")
+
+
+def _extract_ds1_payload(html: str) -> object:
+    """Isole et décode le tableau `data:[...]` du blob identifié par
+    `key: 'ds:1'`. Peut lever (regex absente, crochets déséquilibrés, JSON
+    invalide) : c'est `parse_segment_chains`, l'unique appelant, qui avale
+    — cette fonction reste honnête sur ses échecs plutôt que de les maquiller
+    en `None`.
+    """
+    key_match = _DS1_KEY_RE.search(html)
+    if key_match is None:
+        raise ValueError("blob ds:1 absent")
+    data_idx = html.find("data:", key_match.end())
+    if data_idx == -1:
+        raise ValueError("champ data: absent après key: 'ds:1'")
+    bracket_start = html.find("[", data_idx)
+    if bracket_start == -1:
+        raise ValueError("tableau data absent")
+    bracket_end = _find_matching_bracket(html, bracket_start)
+    return json.loads(html[bracket_start:bracket_end + 1])
+
+
+def _is_chain_segment(node: object) -> bool:
+    """Règle mesurée (cf. en-tête de `tests/fixtures/google_flights_chains.html`) :
+    un segment de chaîne est une liste de plus de 22 éléments, un IATA en
+    [3] et en [6], et une liste d'au moins 2 éléments en [22] — le vol tel
+    que GOOGLE LE NOMME pour le `tfs`, jamais l'opérateur réel : sur un
+    code-share, [22] porte tour à tour le numéro commercial et le numéro
+    opérateur selon le segment (cf. `_segment_from_chain_node`).
+    """
+    return (
+        isinstance(node, list) and len(node) > 22
+        and isinstance(node[3], str) and bool(_CHAIN_IATA_RE.match(node[3]))
+        and isinstance(node[6], str) and bool(_CHAIN_IATA_RE.match(node[6]))
+        and isinstance(node[22], list) and len(node[22]) >= 2
+    )
+
+
+def _is_chain(node: object) -> bool:
+    return (
+        isinstance(node, list) and len(node) > 0
+        and all(_is_chain_segment(seg) for seg in node)
+    )
+
+
+def _walk_chains(node: object) -> list[list]:
+    """Descend tout l'arbre JSON et collecte chaque liste qui satisfait
+    `_is_chain`. Une chaîne ne contient jamais elle-même de sous-chaîne (ses
+    segments ont trop peu d'éléments pour satisfaire `_is_chain_segment`),
+    donc la récursion ne produit pas de doublons par imbrication — mesuré :
+    exactement 10 chaînes sur la fixture, aucune de plus."""
+    chains: list[list] = []
+    if isinstance(node, list):
+        if _is_chain(node):
+            chains.append(node)
+        for child in node:
+            chains.extend(_walk_chains(child))
+    return chains
+
+
+def _segment_from_chain_node(node: list) -> SegmentRef:
+    year, month, day = node[20]
+    carrier, number = node[22][0], node[22][1]
+    return SegmentRef(
+        from_iata=node[3], to_iata=node[6], carrier=carrier, number=str(number),
+        date=f"{year:04d}-{month:02d}-{day:02d}",
+    )
+
+
+def parse_segment_chains(
+    html: str,
+) -> dict[tuple[str, str, str, str], tuple[SegmentRef, ...]]:
+    """Chaînes de vol complètes, lues dans le blob `AF_initDataCallback`
+    (`key: 'ds:1'`) d'une page de résultats.
+
+    Complète `parse_segment_refs` plutôt que la remplacer : celle-ci reste le
+    lecteur par ligne, qui n'expose que le PREMIER segment d'un tronçon. Le
+    blob `ds:1`, lui, porte la chaîne ENTIÈRE de chaque itinéraire que Google
+    a évalué — y compris des itinéraires qui ne correspondent à AUCUNE ligne
+    affichée (mesuré : 10 chaînes dans le blob pour 4 lignes affichées sur la
+    fixture). On indexe donc par le premier segment de chaque chaîne ; c'est
+    à l'appelant (`extract_segments_from_html`) de n'en garder que les clés
+    qui correspondent à une ligne réellement affichée.
+
+    Rend un dict VIDE — jamais une exception — si le blob est absent,
+    illisible, ou de forme inattendue : l'appelant retombe alors sur le
+    segment unique déjà lu par `parse_segment_refs`, comportement déjà
+    correct pour un vol direct.
+    """
+    try:
+        chains = _walk_chains(_extract_ds1_payload(html))
+        index: dict[tuple[str, str, str, str], tuple[SegmentRef, ...]] = {}
+        for chain in chains:
+            segments = tuple(_segment_from_chain_node(seg) for seg in chain)
+            first = segments[0]
+            key = (first.from_iata, first.to_iata, first.carrier, first.number)
+            index[key] = segments
+        return index
+    except Exception:
+        return {}
 
 
 @dataclass(frozen=True)
@@ -328,42 +472,70 @@ def parse_booking_options_field(raw: str) -> tuple[tuple[BookingOption, ...], ..
 
 
 _LEG_SEP = ","
+# Troisième niveau, sous les tronçons : les segments d'UN MÊME tronçon à
+# escale (ex. CDG-AMS-AF-1340 + AMS-LIM-KL-743). Introduit avec les
+# correspondances épinglables — avant, un tronçon ne portait jamais plus d'un
+# segment, donc ce niveau n'existait pas. Rétrocompatible par construction :
+# un ancien champ sans « + » relit chacun de ses « , » comme un tronçon à un
+# seul segment, exactement comme avant (cf. test de rétrocompatibilité).
+_SEGMENT_SEP = "+"
 
 
-def format_segment_refs(tickets: Sequence[Sequence[SegmentRef]]) -> str:
-    """Sérialise les segments en reprenant le format de Google.
+def format_segment_refs(tickets: Sequence[Sequence[TfsLeg]]) -> str:
+    """Sérialise des billets de tronçons en reprenant le format de Google.
 
-    Un tronçon porte exactement UN segment : la v1 ne traite que les vols
-    directs. Deux segments dans un même tronçon se reliraient comme deux
-    tronçons, et l'enrichissement compterait les bagages de travers.
+    Trois niveaux de séparateur, du plus large au plus fin : billets
+    (" | "), tronçons d'un même billet (","), segments d'un même tronçon
+    ("+") — ce dernier niveau n'apparaît que sur un tronçon à escale. La
+    signature prend des `TfsLeg` (pas des `SegmentRef` nus) pour que
+    l'imbrication billets→tronçons→segments soit visible à l'appel, et
+    sérialise TOUS les segments de chaque tronçon — plus seulement le
+    premier, limite d'avant les correspondances épinglables.
     """
-    return _TICKET_SEP.join(
-        _LEG_SEP.join(
+    def one_segment(s: SegmentRef) -> str:
+        return (
             f"{s.from_iata}-{s.to_iata}-{s.carrier}-{s.number}"
             f"-{s.date.replace('-', '')}"
-            for s in ticket
+        )
+
+    return _TICKET_SEP.join(
+        _LEG_SEP.join(
+            _SEGMENT_SEP.join(one_segment(s) for s in leg.segments)
+            for leg in ticket
         )
         for ticket in tickets
     )
 
 
-def parse_segment_refs_field(raw: str) -> tuple[tuple[SegmentRef, ...], ...]:
-    """Inverse de `format_segment_refs`. Testé en round-trip."""
+def parse_segment_refs_field(
+    raw: str,
+) -> tuple[tuple[tuple[SegmentRef, ...], ...], ...]:
+    """Inverse de `format_segment_refs` : billets de tronçons de segments.
+
+    Rétrocompatible sans effort particulier : un champ écrit avant le niveau
+    « + » n'en porte aucun, donc chacun de ses « , » se relit comme un
+    tronçon à un seul segment — exactement le comportement d'avant (cf.
+    `test_the_old_two_level_format_still_reads_as_single_segment_legs`).
+    Testé en round-trip.
+    """
     if not raw:
         return ()
 
-    tickets: list[tuple[SegmentRef, ...]] = []
-    for chunk in raw.split(_TICKET_SEP):
-        segments: list[SegmentRef] = []
-        for item in chunk.split(_LEG_SEP):
-            if not item:
+    tickets: list[tuple[tuple[SegmentRef, ...], ...]] = []
+    for ticket_chunk in raw.split(_TICKET_SEP):
+        legs: list[tuple[SegmentRef, ...]] = []
+        for leg_chunk in ticket_chunk.split(_LEG_SEP):
+            if not leg_chunk:
                 continue
-            frm, to, carrier, number, yyyymmdd = item.split("-")
-            segments.append(SegmentRef(
-                from_iata=frm, to_iata=to, carrier=carrier, number=number,
-                date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
-            ))
-        tickets.append(tuple(segments))
+            segments: list[SegmentRef] = []
+            for item in leg_chunk.split(_SEGMENT_SEP):
+                frm, to, carrier, number, yyyymmdd = item.split("-")
+                segments.append(SegmentRef(
+                    from_iata=frm, to_iata=to, carrier=carrier, number=number,
+                    date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
+                ))
+            legs.append(tuple(segments))
+        tickets.append(tuple(legs))
     return tuple(tickets)
 
 

@@ -118,6 +118,52 @@ def test_tickets_for_offer_is_empty_without_segments():
     assert tickets_for_offer(offer(segments="")) == ()
 
 
+def test_tickets_for_offer_rebuilds_a_connecting_outbound_leg():
+    """Un aller à 2 segments (CDG-AMS-AF-1340 puis AMS-LIM-KL-743) doit
+    redevenir UN SEUL tronçon CDG→LIM à 2 segments — pas un tronçon coupé à
+    CDG→AMS, et pas deux billets distincts. Les points extrêmes du tronçon
+    se déduisent de `segments[0].from_iata`/`segments[-1].to_iata`, pas des
+    champs globaux de l'offre."""
+    chain_leg = TfsLeg(
+        date=D1, from_iata="CDG", to_iata="LIM",
+        segments=(
+            SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                       number="1340", date=D1),
+            SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                       number="743", date=D1),
+        ),
+    )
+    field = outbound_segments_field(chain_leg)
+    tickets = tickets_for_offer(
+        offer(segments=field, from_airport="CDG", to_airport="LIM")
+    )
+    assert len(tickets) == 1
+    outbound = tickets[0].legs[0]
+    assert (outbound.from_iata, outbound.to_iata) == ("CDG", "LIM")
+    assert [s.number for s in outbound.segments] == ["1340", "743"]
+
+
+def test_tickets_for_offer_rebuilds_a_connecting_self_transfer_leg():
+    """Même reconstruction côté self-transfer : un tronçon self-transfer à
+    escale (VY_OUT direct, puis un CDG-AMS-AF-1340+AMS-LIM-KL-743) doit
+    rendre un billet dont le premier tronçon porte les 2 segments."""
+    chain_leg = TfsLeg(
+        date=D1, from_iata="CDG", to_iata="LIM",
+        segments=(
+            SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                       number="1340", date=D1),
+            SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                       number="743", date=D1),
+        ),
+    )
+    field = self_transfer_segments_field([chain_leg, RET_LEG])
+    tickets = tickets_for_offer(offer(segments=field, self_transfer=True))
+    assert len(tickets) == 2
+    first = tickets[0].legs[0]
+    assert (first.from_iata, first.to_iata) == ("CDG", "LIM")
+    assert [s.number for s in first.segments] == ["1340", "743"]
+
+
 # ─── coupe au top-N ───
 
 def test_select_finalists_cuts_on_score():

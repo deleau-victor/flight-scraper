@@ -7,11 +7,13 @@ from scrapers.booking_panel import (
     BaggageAllowance,
     BookingOption,
     SegmentRef,
+    TfsLeg,
     format_booking_options,
     format_segment_refs,
     parse_baggage,
     parse_booking_options,
     parse_booking_options_field,
+    parse_segment_chains,
     parse_segment_refs,
     parse_segment_refs_field,
 )
@@ -107,6 +109,145 @@ def test_extract_segments_yields_empty_tuples_without_the_attribute():
     per_flight = extract_segments_from_html(html)
     assert len(per_flight) == 5
     assert all(segs == () for segs in per_flight)
+
+
+# ─── correspondances épinglables : chaîne complète via le blob ds:1 ───
+
+def _chains_html():
+    return (FIXTURES / "google_flights_chains.html").read_text(encoding="utf-8")
+
+
+def test_extract_segments_yields_the_full_chain_for_a_connecting_row():
+    """La ligne 0 (CDG-AMS-AF-1340) doit rendre LES DEUX segments de sa
+    chaîne — pas seulement le premier, exposé par
+    data-travelimpactmodelwebsiteurl. C'est le piège mesuré : AF1340 porte
+    le numéro COMMERCIAL au 1er segment, KL743 (pas AF) au 2e — la preuve
+    que sg[15] (codeshares) a bien été ignoré au profit de sg[22]."""
+    per_flight = extract_segments_from_html(_chains_html())
+    assert len(per_flight) == 4
+    assert per_flight[0] == (
+        SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                   number="1340", date="2026-11-20"),
+        SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                   number="743", date="2026-11-20"),
+    )
+
+
+def test_extract_segments_keeps_a_nonstop_row_as_a_single_segment():
+    """La ligne 1 (CDG-LIM-AF-500) est un vol direct : sa chaîne dans le blob
+    n'a qu'un segment, et doit le rester — pas de régression sur le cas déjà
+    couvert avant les correspondances épinglables."""
+    per_flight = extract_segments_from_html(_chains_html())
+    assert per_flight[1] == (
+        SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                   number="500", date="2026-11-20"),
+    )
+
+
+def test_extract_segments_handles_every_row_of_the_chains_fixture():
+    """Les 4 lignes de la fixture, chacune avec le nombre de segments
+    attendu (2, 1, 2, 2) — mesuré 19/19 sur la capture complète, 4/4 ici."""
+    per_flight = extract_segments_from_html(_chains_html())
+    assert [len(segs) for segs in per_flight] == [2, 1, 2, 2]
+
+
+def test_extract_segments_falls_back_to_the_single_segment_without_a_chain_index():
+    """`google_flights_segments.html` ne porte aucun blob ds:1 : l'index des
+    chaînes est donc vide, et chaque ligne garde le comportement d'avant
+    (premier segment seul) — y compris pour une ligne à escale, dont le
+    premier segment (CDG-AMS) ne couvre pas tout le tronçon (CDG-LIM)."""
+    html = (FIXTURES / "google_flights_segments.html").read_text(encoding="utf-8")
+    per_flight = extract_segments_from_html(html)
+    assert per_flight[0] == (
+        SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                   number="1340", date="2026-11-20"),
+    )
+
+
+# ─── parse_segment_chains : lecture directe du blob ds:1 ───
+
+def test_parse_segment_chains_keeps_both_conventions_of_a_codeshare():
+    """Le piège mesuré : AF1340 au 1er segment (numéro commercial AF), KL743
+    au 2e (numéro OPÉRATEUR KL, pas AF) — sg[22] pris tel quel segment par
+    segment, jamais substitué par sg[15] (codeshares commerciaux)."""
+    chains = parse_segment_chains(_chains_html())
+    key = ("CDG", "AMS", "AF", "1340")
+    assert chains[key] == (
+        SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                   number="1340", date="2026-11-20"),
+        SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                   number="743", date="2026-11-20"),
+    )
+
+
+def test_parse_segment_chains_keeps_a_nonstop_as_a_single_segment_chain():
+    chains = parse_segment_chains(_chains_html())
+    key = ("CDG", "LIM", "AF", "500")
+    assert chains[key] == (
+        SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                   number="500", date="2026-11-20"),
+    )
+
+
+def test_parse_segment_chains_finds_every_chain_of_the_blob_not_just_the_rows():
+    """Mesuré : 10 chaînes dans le blob trimmé, pour 4 lignes affichées — les
+    6 autres ne correspondent à aucune ligne, et c'est normal (cf. en-tête de
+    la fixture) : ce n'est pas une fuite à filtrer ici, mais au niveau de
+    `extract_segments_from_html`, qui n'en garde que les clés utiles.
+
+    La capture complète porte une chaîne à 3 segments (CDG-YUL-YYZ-LIM) ;
+    LA FIXTURE TRIMMÉE NE L'A PAS GARDÉE — mesuré ici : aucune chaîne du
+    blob trimmé ne dépasse 2 segments. `test_parse_segment_chains_handles_a_three_segment_chain`,
+    plus bas, couvre la capacité du code à en lire une plus longue, sur un
+    blob synthétique puisque la fixture n'en offre pas l'occasion.
+    """
+    chains = parse_segment_chains(_chains_html())
+    assert len(chains) == 10
+    assert max(len(segs) for segs in chains.values()) == 2
+
+
+def test_parse_segment_chains_returns_empty_without_the_blob():
+    assert parse_segment_chains("<div>rien ici</div>") == {}
+
+
+def test_parse_segment_chains_returns_empty_on_an_unparsable_blob():
+    """Le JSON est tronqué : `json.loads` lève, et la fonction avale plutôt
+    que de laisser l'exception remonter jusqu'à `extract_segments_from_html`."""
+    html = "AF_initDataCallback({key: 'ds:1', hash: '1', data:[NOT JSON});"
+    assert parse_segment_chains(html) == {}
+
+
+def test_parse_segment_chains_returns_empty_on_unbalanced_brackets():
+    html = "AF_initDataCallback({key: 'ds:1', data:[[1,2,3"
+    assert parse_segment_chains(html) == {}
+
+
+def test_parse_segment_chains_handles_a_three_segment_chain():
+    """La fixture n'en porte pas (mesuré ci-dessus) : ce test construit un
+    blob synthétique pour prouver que le détecteur n'est pas plafonné à 2
+    segments — sans quoi une correspondance à deux escales resterait
+    partiellement épinglée sans qu'aucun test ne le voie."""
+    import json
+
+    def seg(frm, to, carrier, number, ymd):
+        node = [None] * 23
+        node[3], node[6] = frm, to
+        node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
+        node[22] = [carrier, number, None, carrier]
+        return node
+
+    chain = [
+        seg("CDG", "YUL", "AC", "871", "20261120"),
+        seg("YUL", "YYZ", "AC", "90", "20261120"),
+        seg("YYZ", "LIM", "AC", "88", "20261120"),
+    ]
+    html = (
+        "AF_initDataCallback({key: 'ds:1', hash: '1', data:"
+        f"{json.dumps(chain)}, sideChannel: {{}}}});"
+    )
+    chains = parse_segment_chains(html)
+    key = ("CDG", "YUL", "AC", "871")
+    assert [s.number for s in chains[key]] == ["871", "90", "88"]
 
 
 def _panel_html():
@@ -308,32 +449,83 @@ RET_SEG = SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
 VY_SEG = SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
                     number="8472", date="2027-04-28")
 
+# `format_segment_refs` prend des `TfsLeg`, pas des `SegmentRef` nus : un
+# tronçon à un seul segment s'enveloppe donc dans un `TfsLeg` dont les points
+# extrêmes sont ceux de son unique segment.
+OUT_LEG = TfsLeg(date=OUT_SEG.date, from_iata=OUT_SEG.from_iata,
+                 to_iata=OUT_SEG.to_iata, segments=(OUT_SEG,))
+RET_LEG = TfsLeg(date=RET_SEG.date, from_iata=RET_SEG.from_iata,
+                 to_iata=RET_SEG.to_iata, segments=(RET_SEG,))
+VY_LEG = TfsLeg(date=VY_SEG.date, from_iata=VY_SEG.from_iata,
+                to_iata=VY_SEG.to_iata, segments=(VY_SEG,))
+
+# Un tronçon à escale : AF1340 (CDG→AMS) puis KL743 (AMS→LIM), même piège
+# code-share que sur la fixture — deux segments d'UN SEUL tronçon.
+CDG_AMS = SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                     number="1340", date="2026-11-20")
+AMS_LIM = SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                     number="743", date="2026-11-20")
+CONNECTING_LEG = TfsLeg(date="2026-11-20", from_iata="CDG", to_iata="LIM",
+                        segments=(CDG_AMS, AMS_LIM))
+
 
 def test_format_segment_refs_uses_google_own_format():
     # Reutiliser le format de Google evite d inventer une grammaire de plus.
-    assert format_segment_refs([(OUT_SEG, RET_SEG)]) == (
+    assert format_segment_refs([[OUT_LEG, RET_LEG]]) == (
         "MAD-LIM-PU-301-20270428,LIM-MAD-PU-302-20270521"
     )
 
 
 def test_format_segment_refs_separates_distinct_tickets():
     # Une offre self-transfer porte un billet par troncon.
-    assert format_segment_refs([(VY_SEG,), (OUT_SEG,)]) == (
+    assert format_segment_refs([[VY_LEG], [OUT_LEG]]) == (
         "CDG-MAD-VY-8472-20270428 | MAD-LIM-PU-301-20270428"
     )
 
 
+def test_format_segment_refs_joins_a_connecting_leg_s_segments_with_plus():
+    """Troisième niveau : les segments d'UN MÊME tronçon à escale se
+    séparent par « + », pas par « , » (qui séparerait des TRONÇONS)."""
+    assert format_segment_refs([[CONNECTING_LEG]]) == (
+        "CDG-AMS-AF-1340-20261120+AMS-LIM-KL-743-20261120"
+    )
+
+
 def test_segment_refs_field_round_trips():
-    tickets = ((OUT_SEG, RET_SEG),)
-    assert parse_segment_refs_field(format_segment_refs(tickets)) == tickets
+    tickets = [[OUT_LEG, RET_LEG]]
+    assert parse_segment_refs_field(format_segment_refs(tickets)) == (
+        ((OUT_SEG,), (RET_SEG,)),
+    )
+
+
+def test_segment_refs_field_round_trips_a_connecting_leg():
+    """Round-trip sur un tronçon à 2 segments : il doit relire comme UN SEUL
+    tronçon de 2 segments, pas comme 2 tronçons d'1 segment chacun — sans
+    quoi l'enrichissement pénaliserait un bagage deux fois sur un vol qui
+    n'a qu'une seule franchise."""
+    tickets = [[CONNECTING_LEG, RET_LEG]]
+    restored = parse_segment_refs_field(format_segment_refs(tickets))
+    assert restored == (((CDG_AMS, AMS_LIM), (RET_SEG,)),)
+
+
+def test_the_old_two_level_format_still_reads_as_single_segment_legs():
+    """Rétrocompatibilité (mesurée, pas supposée) : un champ écrit AVANT le
+    niveau « + » n'en porte aucun — chacune de ses « , » se relit donc comme
+    un tronçon à UN SEUL segment, exactement le comportement d'avant. Sans
+    cette garantie, tout champ `segments` déjà écrit en cache ou en CSV
+    deviendrait illisible au prochain déploiement."""
+    old_field = "MAD-LIM-PU-301-20270428,LIM-MAD-PU-302-20270521"
+    assert parse_segment_refs_field(old_field) == (
+        ((OUT_SEG,), (RET_SEG,)),
+    )
 
 
 def test_two_tickets_do_not_collapse_into_one():
     # L ambiguite qui compte : 2 segments peuvent etre « 1 billet, 2 troncons »
     # ou « 2 billets ». Sans separateur distinct, l enrichissement compterait
     # un seul bagage la ou il y en a deux a payer.
-    one = parse_segment_refs_field(format_segment_refs([(VY_SEG, OUT_SEG)]))
-    two = parse_segment_refs_field(format_segment_refs([(VY_SEG,), (OUT_SEG,)]))
+    one = parse_segment_refs_field(format_segment_refs([[VY_LEG, OUT_LEG]]))
+    two = parse_segment_refs_field(format_segment_refs([[VY_LEG], [OUT_LEG]]))
     assert len(one) == 1
     assert len(two) == 2
 
