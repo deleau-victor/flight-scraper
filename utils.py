@@ -124,25 +124,81 @@ def get_arrival_transport_cost(arrival_airport: str) -> int:
     return ARRIVAL_AIRPORTS_TRANSPORT_COST.get(arrival_airport, 0)
 
 
+#: Ce que chaque valeur de BAGGAGE_REQUIREMENT implique d'emporter.
+#: « checked » inclut le cabine : personne ne voyage avec une soute et rien en
+#: cabine. L'hypothèse est ici explicite plutôt que tacite.
+_BAGGAGE_REQUIREMENTS = {
+    "cabin": frozenset({"cabin"}),
+    "checked": frozenset({"cabin", "checked"}),
+}
+
+
+def compute_baggage_penalty(allowances, requirement: str) -> float:
+    """Coût du bagage manquant, sommé sur les directions de l'offre.
+
+    `allowances` associe à chaque billet le nombre de directions qu'il couvre :
+    2 pour un aller-retour, 1 pour un one-way. Une offre self-transfer en
+    compte quatre — si la soute manque sur plusieurs billets, elle se paie
+    plusieurs fois.
+
+    Une franchise inconnue (`BAGGAGE_UNKNOWN`, soit `-1`) ne coûte rien, et
+    c'est une conséquence directe des comparaisons ci-dessous : on ne pénalise
+    que sur l'égalité à `0`, c'est-à-dire sur une exclusion POSITIVEMENT
+    reconnue. `-1` n'étant pas `0`, l'inconnu ne contribue rien sans qu'aucune
+    branche n'ait à le dire. Ne pas remplacer ces `== 0` par des `!= 1` ou des
+    tests de fausseté : `-1` deviendrait pénalisable, et une donnée manquante
+    se déguiserait en donnée défavorable.
+
+    Les coûts sont lus dans `config` À L'APPEL, et non liés à l'import : sans
+    ça, `monkeypatch.setattr(config, ...)` n'aurait aucun effet.
+    """
+    import config
+
+    needed = _BAGGAGE_REQUIREMENTS.get(requirement)
+    if needed is None:
+        raise ValueError(
+            f"BAGGAGE_REQUIREMENT inconnu : {requirement!r} "
+            f"(attendu l'un de {sorted(_BAGGAGE_REQUIREMENTS)})"
+        )
+
+    total = 0.0
+    for allowance, directions in allowances:
+        if "cabin" in needed and allowance.carry_on == 0:
+            total += directions * config.BAGGAGE_CABIN_COST_ONE_WAY
+        if "checked" in needed and allowance.checked == 0:
+            total += directions * config.BAGGAGE_CHECKED_COST_ONE_WAY
+    return total
+
+
 def calculate_score(
-    prix: float, duree_min: int, escales: int, 
+    prix: float, duree_min: int, escales: int,
     dep_airport: str, arrival_airport: str = None,
     self_transfer: bool = False,
+    baggage_penalty: float = 0.0,
 ) -> float:
+    """Coût généralisé, tout en euros.
+
+    `prix` reçoit le prix RÉSERVABLE dès qu'un panneau a été lu, sinon le prix
+    affiché par Google. `baggage_penalty` est déjà sommée sur les directions de
+    l'offre par `compute_baggage_penalty` — ici c'est un coût de plus, au même
+    titre que `transport_cost`. Sa valeur par défaut neutre est ce qui permet
+    aux sites d'appel antérieurs à Phase 4 de rester inchangés.
+    """
     if prix == float('inf'):
         return float('inf')
-    
+
     duree_h = duree_min / 60
-    
+
     duree_penalty = max(0, (duree_h - DURATION_REFERENCE_HOURS) * COST_PER_HOUR_OVER_REF)
     escale_penalty = max(0, escales - 1) * COST_PER_EXTRA_STOP
     transport_cost = get_transport_cost(dep_airport)
     arrival_cost = get_arrival_transport_cost(arrival_airport) if arrival_airport else 0
     self_transfer_pen = SELF_TRANSFER_PENALTY if self_transfer else 0
-    
+
     return (
-        prix + duree_penalty + escale_penalty + 
-        transport_cost + arrival_cost + self_transfer_pen
+        prix + duree_penalty + escale_penalty +
+        transport_cost + arrival_cost + self_transfer_pen +
+        baggage_penalty
     )
 
 

@@ -128,8 +128,8 @@ Deux pièges de parsing, constatés sur les fixtures :
 
 - `div.AovMJd` rend `"Book with Plus UltraAirline"` — le préfixe de locale et le
   tag `Airline` sont dans le même nœud texte, sans séparateur. Le nom du vendeur
-  s'obtient par `^Book with (.+?)(?:Airline)?$`, et la présence du suffixe est
-  ce qui renseigne `is_airline`.
+  s'obtient par `^Book with (.+?)(Airline)?$` — groupe **capturant**, car c'est
+  `match.group(2) is not None` qui renseigne `is_airline`.
 - La ligne 0 du panneau est la compagnie, et c'est **la plus chère** (676 €
   contre 571 € pour lastminute). Un parseur qui prendrait la première ligne
   passerait tous les tests de structure en donnant un prix faux. La fixture est
@@ -475,9 +475,7 @@ minimaux annotés, selon la convention de `google_flights_layovers.html` :
 | `booking_panel_vendors.html` | 4 vendeurs en-US + bloc bagage ; ligne 0 = compagnie, la plus chère |
 | `google_flights_segments.html` | 3 itinéraires, dont 1 direct complet (`CDG-LIM-AF-500`) et 2 à escale incomplets ; attribut répété 3× par ligne, donc déduplication requise |
 | `booking_return_options.html` | liste de retours à aller épinglé, segment `LIM-MAD-PU-302-20270521` |
-
-Une quatrième reste **à capturer** : une page de réservation **sans** soute
-incluse (voir §10). Elle conditionne le parsing de `checked == 0`.
+| `booking_panel_no_checked_bag.html` | panneau CDG→BCN, Air France, tarif de base ; conditionne `checked == 0` (voir §10) |
 
 Tests d'encodage : `build_tfs` doit reproduire une URL réelle octet pour octet.
 C'est le test le plus précieux du lot, parce qu'une erreur d'un seul octet dans
@@ -500,11 +498,22 @@ résultats contient la chaîne complète des vols (les tronçons BOG→LIM `AV 4
 projet sait déjà parser le JSON RPC de Google — `calendar_picker_scraper.py`
 contient `strip_xssi_prefix`. C'est une extension, pas une refonte.
 
-**La formulation « pas de soute incluse » n'a pas été observée.** Tous les cas
-mesurés incluent une soute. Le parseur ne doit donc pas inventer de motif : ce
-qu'il ne reconnaît pas devient `-1` avec un avertissement citant le texte brut.
-La première tâche d'implémentation capture une fixture sur un itinéraire qui
-facture la soute.
+**La formulation « pas de soute incluse » a été observée** sur CDG→BCN, Air
+France, tarif de base (2026-12-08) : `« 1st checked bag available for a fee »`
+— capturée dans `booking_panel_no_checked_bag.html`. Elle est reconnue par un
+motif distinct de celui d'inclusion (`_NO_CHECKED_RE`), qui rend `checked == 0`
+plutôt que `-1` : c'est ce qui active la pénalité de soute en pratique.
+
+**La formulation d'exclusion du cabine a été capturée sur la même page** :
+`« 1 carry-on bag available for a fee »`. Elle est désormais reconnue elle
+aussi (`_NO_CARRY_ON_RE`), avec la même priorité de l'inclusion sur
+l'exclusion qu'en soute — un bloc qui mentionne un bagage gratuit ET un
+bagage payant (p. ex. 1er gratuit, 2e payant) vaut le compte gratuit, pas
+`0`. Les trois états sont désormais couverts et mesurés sur fixtures
+réelles : inclus → `carry_on=1, checked=1` (`booking_panel_vendors.html`),
+exclu → `carry_on=0, checked=0` (`booking_panel_no_checked_bag.html`),
+formulation non reconnue → `carry_on=-1, checked=-1`. Un texte encore non
+reconnu produit toujours `-1` avec un avertissement citant le texte brut.
 
 **La liste de vendeurs dépend de la session.** Une session anonyme en rend 4,
 une session connectée 13. Le minimum a coïncidé deux fois sur deux (571/571 et

@@ -1,0 +1,516 @@
+"""Décisions de l'enrichissement : quoi enrichir, et qu'en conclure.
+
+`booking_panel.py` acquiert et analyse ; ce module décide. Même séparation que
+`wiki_network.py` (acquisition) et `hub_discovery.py` (décision).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import traceback
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
+
+from config import PARALLEL_WORKERS
+from models import FlightOffer
+from scrapers.booking_panel import (
+    BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
+    format_booking_options, format_segment_refs, is_pinnable,
+    parse_segment_refs_field, resolve_return_segments_async,
+)
+from utils import calculate_score, compute_baggage_penalty
+
+
+@dataclass(frozen=True)
+class Ticket:
+    """Un billet : ce qui s'achète d'un bloc, avec UNE franchise bagage.
+
+    `directions` est le nombre de trajets simples couverts — 2 pour un
+    aller-retour, 1 pour un one-way. C'est l'unité de facturation du bagage.
+    """
+    legs: tuple[TfsLeg, ...]
+    trip: str
+    directions: int
+
+
+def outbound_segments_field(leg: TfsLeg) -> str:
+    """Sérialise l'aller d'une offre aller-retour, ou rend `""`.
+
+    La vérification a lieu ICI parce que c'est le dernier endroit où les vrais
+    points extrêmes du tronçon sont connus. Google n'expose que le premier
+    segment : un CDG→LIM via AMS ne livre que `CDG-AMS`. Une fois sérialisé,
+    ce segment décrirait un tronçon CDG→AMS parfaitement cohérent, et
+    `is_pinnable` le validerait à tort.
+
+    Le retour n'est pas sérialisé : il n'est pas encore connu. Une page de
+    résultats n'expose que les segments de l'aller.
+    """
+    if not is_pinnable(leg):
+        return ""
+    return format_segment_refs([[leg.segments[0]]])
+
+
+def self_transfer_segments_field(legs: Sequence[TfsLeg]) -> str:
+    """Sérialise les tronçons d'une offre self-transfer : un billet chacun.
+
+    Tout ou rien : enrichir une partie seulement donnerait un prix qui ne
+    correspond à aucun voyage réel.
+    """
+    if not all(is_pinnable(leg) for leg in legs):
+        return ""
+    return format_segment_refs([[leg.segments[0]] for leg in legs])
+
+
+def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
+    """Décompose une offre en billets.
+
+    `offer.segments` vide signifie « non enrichissable » — la garde a été posée
+    à la sérialisation, il n'y a rien à revalider.
+
+    Pour un aller-retour classique, le tronçon retour est construit depuis les
+    champs de l'offre et laissé **non épinglé** : son numéro de vol n'est pas
+    encore connu, et c'est l'étape d'épinglage de Task 10 qui le découvrira.
+    """
+    per_ticket = parse_segment_refs_field(offer.segments)
+    if not per_ticket:
+        return ()
+
+    def leg_of(segment: SegmentRef) -> TfsLeg:
+        return TfsLeg(
+            date=segment.date, from_iata=segment.from_iata,
+            to_iata=segment.to_iata, segments=(segment,),
+        )
+
+    if offer.self_transfer:
+        return tuple(
+            Ticket(legs=(leg_of(segments[0]),), trip="one-way", directions=1)
+            for segments in per_ticket
+        )
+
+    outbound = leg_of(per_ticket[0][0])
+    bare_return = TfsLeg(
+        date=offer.retour_date,
+        from_iata=offer.to_airport,
+        to_iata=offer.from_airport,
+    )
+    return (Ticket(legs=(outbound, bare_return), trip="round-trip", directions=2),)
+
+
+def select_finalists(
+    offers: Sequence[FlightOffer], top_n: int,
+) -> tuple[list[FlightOffer], list[FlightOffer]]:
+    """Coupe au top-N sur le score affiché. Rend (finalistes, reste)."""
+    ordered = sorted(offers, key=lambda o: o.score)
+    return ordered[:top_n], ordered[top_n:]
+
+
+def max_observed_discount(offers: Sequence[FlightOffer]) -> float:
+    """Plus forte remise effectivement constatée dans ce run.
+
+    Mesurée, jamais câblée. `prix_reservable == 0` signifie « aucun panneau
+    lu », pas « gratuit » : ces offres sont écartées du calcul.
+    """
+    ratios = [
+        (o.prix_billet - o.prix_reservable) / o.prix_billet
+        for o in offers
+        if o.prix_reservable > 0 and o.prix_billet > 0
+    ]
+    return max([r for r in ratios if r > 0], default=0.0)
+
+
+def cut_may_have_excluded(
+    finalists: Sequence[FlightOffer],
+    rest: Sequence[FlightOffer],
+    discount: float,
+) -> FlightOffer | None:
+    """L'offre la mieux classée hors coupe aurait-elle pu gagner ?
+
+    La coupe se fait sur le prix affiché, l'ordre final sur le prix
+    réservable : une offre juste sous la coupe pourrait remonter. On le
+    signale, on ne corrige pas — élargir la coupe est une décision de
+    l'utilisateur, pas un effet de bord silencieux.
+    """
+    if not rest or not finalists:
+        return None
+    best = min(o.score for o in finalists)
+    candidate = min(rest, key=lambda o: o.score)
+    if candidate.score - candidate.prix_billet * discount < best:
+        return candidate
+    return None
+
+
+def apply_panels(
+    offer: FlightOffer,
+    panels: Sequence[BookingPanel],
+    requirement: str,
+) -> FlightOffer:
+    """Applique les panneaux lus à une offre, et la reclasse.
+
+    Sans aucun panneau, l'offre garde son prix affiché et ne reçoit aucune
+    pénalité : une lecture manquée ne doit pas dégrader une offre.
+    """
+    if not panels:
+        return replace(offer, prix_reservable=offer.prix_billet)
+
+    tickets = tickets_for_offer(offer)
+    # C'est `enrich_offer_async` (Task 10) qui garantit le tout-ou-rien : elle
+    # n'appelle `apply_panels` qu'avec autant de panneaux que de billets, et
+    # garde le prix affiché dès qu'un seul billet manque. `tickets_for_offer`,
+    # elle, ne connaît même pas `panels`. Le repli ci-dessous suppose alors un
+    # aller-retour (2 directions) — hypothèse qui ne devrait jamais s'exercer
+    # en production, puisqu'un appelant correct ne va chercher des panneaux
+    # que pour une offre dont `tickets_for_offer` a déjà réussi (cf.
+    # l'invariant documenté sur `offer.segments`). Il ne couvre ici que les
+    # offres de test qui omettent `segments`.
+    directions = [t.directions for t in tickets] or [2] * len(panels)
+    # Même repli que `directions` ci-dessus, pour la même raison : les offres
+    # de test qui omettent `segments` n'ont pas de billets pour nommer leurs
+    # tronçons, donc on retombe sur la route globale de l'offre.
+    routes = (
+        [f"{t.legs[0].from_iata}→{t.legs[0].to_iata}" for t in tickets]
+        or [f"{offer.from_airport}→{offer.to_airport}"] * len(panels)
+    )
+
+    bookable = sum(panel.cheapest.price for panel in panels)
+    vendors = " + ".join(panel.cheapest.vendor for panel in panels)
+    penalty = compute_baggage_penalty(
+        [(panel.baggage, directions[i]) for i, panel in enumerate(panels)],
+        requirement,
+    )
+    # Préfixé par la route (spec §6) : sur une offre à 4 billets self-transfer,
+    # sans lui on ne peut même pas savoir QUEL tronçon n'est pas couvert.
+    detail = " | ".join(
+        f"{routes[i]}:cabine={panel.baggage.carry_on},soute={panel.baggage.checked}"
+        for i, panel in enumerate(panels)
+    )
+
+    return replace(
+        offer,
+        prix_reservable=bookable,
+        vendeur=vendors,
+        booking_options=format_booking_options([p.options for p in panels]),
+        baggage_penalty=penalty,
+        baggage_detail=detail,
+        # Recalculé depuis le prix RÉSERVABLE, comme `score` juste en dessous —
+        # sans cette ligne, `prix_total` reste périmé sur le prix affiché alors
+        # que le classement a déjà basculé sur le réservable (c'est le bug
+        # C1 de la revue de branche : le bandeau « Meilleur prix total » de
+        # reporting.py se remet alors à trier sur le prix qu'on ne veut plus
+        # trier). RENVERSER CE CHOIX revient à retirer cette seule ligne et à
+        # réintroduire `prix_total=offer.prix_total` (ou à l'omettre du
+        # `replace`, ce qui le laisserait inchangé) — décision du propriétaire
+        # du projet, pas un détail d'implémentation à redécouvrir.
+        prix_total=bookable + offer.transport_cost + offer.arrival_transport_cost,
+        score=calculate_score(
+            bookable, offer.duree_min, offer.nb_escales,
+            offer.from_airport, offer.to_airport,
+            self_transfer=offer.self_transfer,
+            baggage_penalty=penalty,
+        ),
+    )
+
+
+async def _real_throttle() -> None:
+    """Temporisation entre deux requêtes vers Google.
+
+    Les constantes sont lues PAR ATTRIBUT à l'appel (`config.THROTTLE_MIN`),
+    non liées à l'import : `from config import THROTTLE_MIN` gèlerait le nom
+    et rendrait tout monkeypatch inopérant.
+    """
+    import config
+
+    await asyncio.sleep(
+        random.uniform(config.THROTTLE_MIN, config.THROTTLE_MAX)
+    )
+
+
+Throttle = Callable[[], Awaitable[None]]
+
+
+async def enrich_offer_async(
+    offer: FlightOffer, *, locale: str, requirement: str,
+    fetch=fetch_html_async, throttle: Throttle = _real_throttle,
+) -> tuple[FlightOffer, tuple[str, ...]]:
+    """Lit tous les billets d'une offre, ou aucun.
+
+    Tout-ou-rien : sommer une partie des billets rendrait `prix_reservable`
+    artificiellement bas et ferait remonter l'offre à tort. L'offre ne porte
+    que son prix total, donc il n'existe aucun moyen de compléter proprement.
+
+    `throttle` est attendu AVANT CHAQUE fetch, pas une fois par offre : un
+    aller-retour en émet 2 (épinglage puis panneau), un self-transfer jusqu'à
+    4, coup sur coup sans lui. La docstring de `_real_throttle` dit
+    « entre deux requêtes », et les deux autres scrapers du projet dorment
+    avant chaque fetch réseau — le risque de grappe a été confirmé pendant
+    la mesure (spec §11).
+    """
+    tickets = tickets_for_offer(offer)
+    if not tickets:
+        return (
+            replace(offer, prix_reservable=offer.prix_billet),
+            (f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
+             f" {offer.depart_date}",),
+        )
+
+    panels, warnings = [], []
+    for ticket in tickets:
+        legs = ticket.legs
+        # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
+        if ticket.trip == "round-trip" and not legs[-1].segments:
+            await throttle()
+            try:
+                segments = await resolve_return_segments_async(
+                    legs, locale=locale, fetch=fetch
+                )
+            except Exception as e:
+                # Même traitement que `fetch_panel_async`, qui attrape déjà ses
+                # exceptions en `panel:exception:<Type>`. Sans cette garde, un
+                # échec réseau transitoire sur l'épinglage remontait jusqu'à
+                # `asyncio.gather` et emportait TOUT le lot de finalistes.
+                warnings.append(
+                    f"pin:exception:{type(e).__name__}: {e} "
+                    f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
+                )
+                continue
+            if segments is None:
+                warnings.append(
+                    f"return-segments:empty {offer.from_airport}→"
+                    f"{offer.to_airport} {offer.depart_date}"
+                )
+                continue
+            # Google n'expose que le PREMIER segment d'un tronçon (cf.
+            # `parse_segment_refs`) : sur un retour à escale, la ligne
+            # découverte ne couvre que son premier bond (ex. LIM→BOG pour un
+            # vrai retour LIM→CDG via Bogotá). Assigner ce segment partiel
+            # produirait un `FlightData` dont les points extrêmes déclarés
+            # (`legs[-1].from_iata`/`to_iata`) contredisent le `Segment`
+            # pinné : Google rend alors une page de réservation VIDE, qui ne
+            # timeout que 30 s plus tard sous `panel:exception:TimeoutError`
+            # — une cause réseau, alors que la cause réelle est une requête
+            # contradictoire construite ICI. `is_pinnable` encode déjà
+            # exactement ce prédicat (même garde que `outbound_segments_field`
+            # pour l'aller) : on le réutilise plutôt que de le dupliquer, et
+            # on échoue AVANT le fetch panneau plutôt qu'après.
+            if not is_pinnable(replace(legs[-1], segments=segments)):
+                first, last = segments[0], segments[-1]
+                warnings.append(
+                    f"return-segments:mismatch {legs[-1].from_iata}→"
+                    f"{legs[-1].to_iata} {legs[-1].date} : segment reçu "
+                    f"{first.from_iata}→{last.to_iata} "
+                    f"({first.carrier}{first.number}) — Google n'expose que "
+                    f"le premier segment d'un tronçon, donc un retour avec "
+                    f"escale n'est pas épinglable"
+                )
+                continue
+            legs = legs[:-1] + (replace(legs[-1], segments=segments),)
+
+        await throttle()
+        result = await fetch_panel_async(
+            legs, trip=ticket.trip, locale=locale, fetch=fetch
+        )
+        if result.panel is None:
+            warnings.append(
+                f"{result.stage} {offer.from_airport}→{offer.to_airport} "
+                f"{offer.depart_date}"
+            )
+            continue
+        if result.stage != "ok":
+            # Le panneau reste exploitable (`result.panel` n'est pas None),
+            # mais une ligne vendeur a été perdue en silence par
+            # `parse_booking_options` (C2) — si c'était la moins chère,
+            # `prix_reservable` revient trop haut sans que rien ne le dise.
+            warnings.append(
+                f"{result.stage} {offer.from_airport}→{offer.to_airport} "
+                f"{offer.depart_date}"
+            )
+        panels.append(result.panel)
+
+    if len(panels) != len(tickets):
+        warnings.append(
+            f"partial:{len(panels)}/{len(tickets)} billets lus — prix affiché "
+            f"conservé pour {offer.from_airport}→{offer.to_airport} "
+            f"{offer.depart_date}"
+        )
+        return replace(offer, prix_reservable=offer.prix_billet), tuple(warnings)
+
+    enriched = apply_panels(offer, panels, requirement)
+    for warning in (baggage_unknown_warning(enriched, panels),
+                    price_divergence_warning(enriched)):
+        if warning is not None:
+            warnings.append(warning)
+    return enriched, tuple(warnings)
+
+
+def baggage_unknown_warning(
+    offer: FlightOffer, panels: Sequence[BookingPanel],
+) -> str | None:
+    """Signale une franchise non déterminée, EN CITANT LE TEXTE BRUT.
+
+    `parse_baggage` est pure et ne journalise rien : c'est donc ici que le
+    signal doit sortir. Sans le texte brut, un changement de formulation côté
+    Google rendrait la pénalité de soute silencieusement inopérante — et c'est
+    exactement le genre de panne qu'on ne découvrirait jamais.
+    """
+    from scrapers.booking_panel import BAGGAGE_UNKNOWN
+
+    unknown = [
+        panel.baggage for panel in panels
+        if BAGGAGE_UNKNOWN in (panel.baggage.carry_on, panel.baggage.checked)
+    ]
+    if not unknown:
+        return None
+    return (
+        f"baggage-unknown {offer.from_airport}→{offer.to_airport} "
+        f"{offer.depart_date} : franchise non reconnue, aucune pénalité "
+        f"appliquée. Texte brut : {unknown[0].raw!r}"
+    )
+
+
+def price_divergence_warning(offer: FlightOffer) -> str | None:
+    """Signale un prix réservable incompatible avec le prix affiché.
+
+    Le prix affiché par Google correspond, dans toutes les mesures, à la ligne
+    de la compagnie dans le panneau : le minimum lui est donc toujours
+    inférieur ou égal — À CONDITION que les deux prix soient contemporains.
+    Un `prix_reservable` au-dessus du `prix_billet` a donc DEUX causes
+    plausibles, pas une seule : soit Google a rendu un autre itinéraire que
+    celui classé (même run, même instant), soit `prix_billet` vient d'un CSV
+    rechargé et a eu le temps de dériver avant que le panneau ne soit lu
+    (`main_google_only` et `main_self_transfer_only` rechargent chacun une
+    moitié de l'offre depuis un CSV ; ce projet a mesuré +12 % de dérive en
+    2h). Le message nomme délibérément les deux plutôt que d'en deviner une —
+    distinguer laquelle s'est produite demanderait de savoir QUAND le CSV a
+    été écrit, donnée que cette fonction n'a pas.
+
+    Une remise au-delà du seuil inspire un doute voisin sur l'identité de
+    l'itinéraire (les remises mesurées plafonnent à 15,5 %), mais ce
+    raisonnement suppose lui aussi des prix contemporains : sur un chemin où
+    `prix_billet` vient d'un CSV périmé, une remise qui semble énorme peut
+    n'être qu'une hausse de prix depuis l'écriture du CSV lue à l'envers —
+    exactement le même défaut de fausse certitude que pour la branche
+    précédente. Un commentaire ne corrige pas un message lu par
+    l'utilisateur : cette branche nomme donc elle aussi ses deux causes
+    plausibles, au lieu de n'en affirmer qu'une.
+
+    On avertit sans corriger — l'offre reste classée sur ce qui a été lu.
+    """
+    import config
+
+    if offer.prix_reservable <= 0 or offer.prix_billet <= 0:
+        return None
+    if offer.prix_reservable > offer.prix_billet:
+        return (
+            f"price-above-displayed {offer.from_airport}→{offer.to_airport} "
+            f"{offer.depart_date} : réservable {offer.prix_reservable:.0f} € > "
+            f"affiché {offer.prix_billet:.0f} € — soit Google a rendu un autre "
+            f"itinéraire que celui classé, soit le prix affiché vient d'un CSV "
+            f"et n'est plus contemporain du panneau"
+        )
+    discount = (offer.prix_billet - offer.prix_reservable) / offer.prix_billet
+    if discount > config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT:
+        return (
+            f"price-implausible {offer.from_airport}→{offer.to_airport} "
+            f"{offer.depart_date} : remise de {discount * 100:.0f} % "
+            f"({offer.prix_billet:.0f} € → {offer.prix_reservable:.0f} €), "
+            f"au-delà du seuil de "
+            f"{config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT * 100:.0f} % — soit "
+            f"l'itinéraire rendu est douteux, soit le prix affiché vient d'un "
+            f"CSV et n'est plus contemporain du panneau"
+        )
+    return None
+
+
+#: Seul format que les parseurs de `booking_panel.py` comprennent (virgule des
+#: milliers, ordinaux anglais) — cf. le commentaire de `config.BOOKING_PANEL_LOCALE`.
+_SUPPORTED_LOCALE = "en-US"
+
+
+def _validate_before_spending_network(requirement: str, locale: str) -> None:
+    """Échoue avant le premier fetch, pas après ~50 (I2).
+
+    `requirement` et `BOOKING_PANEL_LOCALE` sont fixes pour tout le run : une
+    faute de frappe dans l'un ou l'autre ne se découvrirait sinon qu'après
+    avoir déjà payé le réseau pour chaque finaliste, un par un, avec le même
+    message répété `BOOKING_PANEL_TOP_N` fois.
+
+    `compute_baggage_penalty` porte déjà la liste des valeurs admises pour
+    `requirement` et lève un `ValueError` diagnostique — on la déclenche ici
+    sur une liste vide plutôt que de dupliquer cette liste. La locale n'a pas
+    cette fonction à réutiliser : ses parseurs supposent silencieusement le
+    format en-US, donc on la fige ici explicitement.
+    """
+    compute_baggage_penalty([], requirement)
+    if locale != _SUPPORTED_LOCALE:
+        raise ValueError(
+            f"BOOKING_PANEL_LOCALE inconnu : {locale!r} (attendu "
+            f"{_SUPPORTED_LOCALE!r} — les parseurs de booking_panel.py ne "
+            f"comprennent que ce format)"
+        )
+
+
+async def enrich_offers_async(
+    offers: Sequence[FlightOffer], *, top_n: int, locale: str,
+    requirement: str, fetch=fetch_html_async, throttle: Throttle = _real_throttle,
+) -> tuple[list[FlightOffer], list[str]]:
+    """Enrichit les finalistes et les reclasse sur le prix réservable.
+
+    Ne rend QUE les offres enrichies : mélanger des prix affichés et des prix
+    réservables dans un même tableau rendrait le classement malhonnête.
+    """
+    _validate_before_spending_network(requirement, locale)
+    finalists, rest = select_finalists(offers, top_n)
+    semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
+    warnings: list[str] = []
+
+    async def one(offer: FlightOffer):
+        async with semaphore:
+            # La temporisation elle-même est désormais dans
+            # `enrich_offer_async`, AVANT CHAQUE fetch (I3) — un aller-retour
+            # en émet 2, un self-transfer jusqu'à 4, et une seule pause par
+            # offre les laissait partir coup sur coup.
+            return await enrich_offer_async(
+                offer, locale=locale, requirement=requirement, fetch=fetch,
+                throttle=throttle,
+            )
+
+    # `asyncio.gather` préserve l'ordre des coroutines passées en entrée :
+    # c'est ce qui rend ce `zip` valide, `results[i]` correspond bien à
+    # `finalists[i]`.
+    results = await asyncio.gather(
+        *(one(offer) for offer in finalists), return_exceptions=True
+    )
+    enriched = []
+    for offer, result in zip(finalists, results):
+        if isinstance(result, BaseException):
+            # Un finaliste qui lève ne doit pas emporter les autres. Cause
+            # distincte de pin:/panel: — ici c'est l'enrichissement lui-même
+            # qui a échoué, pas une étape réseau nommée : c'est le SEUL tag
+            # qui signifie « bug de code » plutôt que « réseau », donc le
+            # seul où le traceback complet (pas seulement le type) vaut la
+            # place qu'il prend — sans lui, BOOKING_PANEL_TOP_N lignes
+            # identiques ne pointent vers rien (I2).
+            tb = "".join(traceback.format_exception(result)).rstrip()
+            warnings.append(
+                f"offer:exception:{type(result).__name__}: {result} "
+                f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}\n{tb}"
+            )
+            continue
+        enriched_offer, offer_warnings = result
+        warnings.extend(offer_warnings)
+        if enriched_offer.vendeur:
+            enriched.append(enriched_offer)
+
+    discount = max_observed_discount(enriched)
+    excluded = cut_may_have_excluded(enriched, rest, discount)
+    if excluded is not None:
+        warnings.append(
+            f"coupe-top-{top_n} : {excluded.compagnies} "
+            f"({excluded.prix_billet:.0f} € affichés, "
+            f"{excluded.depart_date}) aurait pu entrer au classement avec la "
+            f"remise maximale observée de {discount * 100:.1f} % — "
+            f"élargir BOOKING_PANEL_TOP_N pour en être sûr"
+        )
+
+    enriched.sort(key=lambda o: o.score)
+    return enriched, warnings

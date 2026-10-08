@@ -35,6 +35,62 @@ def resolve_hubs() -> list[str]:
     return discover_hubs(list(ARRIVAL_AIRPORTS))
 
 
+def enrich_with_booking_panels(final: list) -> list:
+    """Reclasse les finalistes sur le prix réservable.
+
+    Rend `final` inchangé si la passe est désactivée, n'a rien enrichi, ou si
+    sa validation de configuration échoue (I2) : mieux vaut un classement sur
+    les prix affichés qu'un run qui plante.
+
+    Les 4 constantes sont lues PAR ATTRIBUT (`config.XXX`), jamais gelées par
+    `from config import ...` : un `from config import USE_BOOKING_PANEL` au
+    sommet du module figerait le nom à l'import et rendrait tout
+    `monkeypatch.setattr(config, "USE_BOOKING_PANEL", ...)` inopérant — même
+    distinction que Task 5 et Task 10 sur ce dépôt.
+    """
+    import asyncio
+
+    import config
+    from scrapers.booking_enrichment import enrich_offers_async
+
+    if not config.USE_BOOKING_PANEL:
+        return final
+
+    try:
+        enriched, warnings = asyncio.run(enrich_offers_async(
+            final,
+            top_n=config.BOOKING_PANEL_TOP_N,
+            locale=config.BOOKING_PANEL_LOCALE,
+            requirement=config.BAGGAGE_REQUIREMENT,
+        ))
+    except ValueError as e:
+        # I2 — `_validate_before_spending_network` échoue AVANT le premier
+        # fetch, mais ce point d'appel arrive APRÈS Phase 1/2 et le
+        # self-transfer : des heures de scraping sont déjà payées. Sans ce
+        # garde-fou, le ValueError remontait par `asyncio.run` jusqu'à
+        # `main()`, qui mourait avant d'écrire FINAL_RANKING_CSV ni d'appeler
+        # `print_final_report` — en contradiction directe avec la docstring
+        # ci-dessus. Le message est diagnostique (il nomme la valeur fautive
+        # et les valeurs admises) : on l'imprime et on repart sur les prix
+        # affichés, comme pour une passe désactivée ou vide.
+        print(f"⚠️  {e} — classement sur les prix affichés.")
+        return final
+    for warning in warnings:
+        # Un `*:exception:` peut venir d'un hoquet réseau OU d'un vrai bug de
+        # code, que les deux couches de garde de l'enrichissement attrapent
+        # désormais au lieu de le laisser planter. Le marquer différemment
+        # évite qu'il se perde parmi les avertissements de routine.
+        marker = "❌" if ":exception:" in warning else "⚠️ "
+        print(f"{marker} {warning}")
+    if not enriched:
+        print("⚠️  Aucun panneau de réservation lisible → classement sur les "
+              "prix affichés par Google (remise OTA non appliquée).")
+        return final
+    print(f"💳 {len(enriched)}/{min(len(final), config.BOOKING_PANEL_TOP_N)} offres "
+          f"enrichies du prix réservable")
+    return enriched
+
+
 def _run_phase1_then_phase2() -> list:
     """Phase 1 (calendar matrix) → filter → top-N → Phase 2 (fast-flights ciblé)."""
     from prefilter import prefilter_routes_async
@@ -84,6 +140,7 @@ def main():
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
@@ -101,6 +158,7 @@ def main_legacy():
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 
@@ -159,6 +217,7 @@ def main_google_only():
         print("ℹ️  Pas de self-transfer.csv, ranking basé uniquement sur Google Flights")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
     print_final_report(final)
@@ -181,6 +240,7 @@ def main_self_transfer_only():
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    final = enrich_with_booking_panels(final)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 
@@ -201,6 +261,14 @@ def main_from_csv():
         print(f"🔪 {dropped} offres filtrées hors config (date range / durée / weekday / prix)")
 
     final = aggregate_and_rank(google_results, self_transfer_results)
+    # Pas d'enrichissement ici : les deux côtés viennent du CSV, donc tous les
+    # `prix_billet` sont périmés. Un `prix_reservable` lu maintenant contre un
+    # prix affiché d'il y a plusieurs heures rendrait `max_observed_discount`
+    # et le garde-fou de la coupe dénués de sens — ce projet a mesuré +12 % de
+    # dérive en deux heures. Le classement reste donc sur les prix affichés.
+    print("ℹ️  Rechargement CSV : classement sur les prix affichés, sans "
+          "enrichissement — les prix du CSV ne sont plus contemporains d'un "
+          "panneau lu maintenant.")
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 

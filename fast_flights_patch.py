@@ -310,7 +310,90 @@ def patch_fast_flights_layovers():
     print("⚙️  fast-flights patché : Flight.layover_codes (escales réelles capturées)")
 
 
+# ============ Patch segments : numéros de vol pour construire le tfs ============
+
+def extract_segments_from_html(html: str) -> list[tuple]:
+    """Segments par vol, dans l'ordre exact où `parse_response` les produit.
+
+    Réplique volontairement l'itération de `fast_flights.core.parse_response`
+    (sections `IWWDBc`/`YdtKid`, `ul.Rk10dc li`, troncature de la dernière
+    ligne hors première section), pour la même raison que
+    `extract_layovers_from_html` : toute divergence d'ordre attribuerait le vol
+    d'un itinéraire à un autre.
+
+    La logique d'extraction elle-même vit dans `booking_panel.parse_segment_refs`
+    et n'est pas dupliquée ici.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    from scrapers.booking_panel import parse_segment_refs
+
+    parser = LexborHTMLParser(html)
+    out: list[tuple] = []
+    for i, section in enumerate(
+        parser.css('div[jsname="IWWDBc"], div[jsname="YdtKid"]')
+    ):
+        items = section.css("ul.Rk10dc li")
+        if i != 0:
+            items = items[:-1]
+        for item in items:
+            out.append(parse_segment_refs(item.html or ""))
+    return out
+
+
+# Drapeaux propres à ce patch : un avertissement de segments ne doit jamais
+# consommer celui des escales, et réciproquement.
+_segment_exception_warned = False
+_segment_mismatch_warned = False
+
+
+def patch_fast_flights_segments():
+    """Ajoute `Flight.segments: tuple[SegmentRef, ...]`.
+
+    Strictement additif. En cas de divergence de comptage, on attache des
+    tuples vides : mieux vaut perdre la capacité d'épingler le vol que
+    d'épingler le mauvais.
+    """
+    import fast_flights.core as fl_core
+
+    _previous_parse_response = fl_core.parse_response
+
+    def parse_response_patched(r, **kwargs):
+        global _segment_exception_warned, _segment_mismatch_warned
+        result = _previous_parse_response(r, **kwargs)
+        try:
+            segments = extract_segments_from_html(r.text)
+        except Exception as e:
+            segments = [() for _ in result.flights]
+            if not _segment_exception_warned:
+                _segment_exception_warned = True
+                print(
+                    f"⚠️  extract_segments_from_html a levé une exception "
+                    f"({type(e).__name__}: {e}) : segments non capturés, "
+                    f"segments=() pour tous les vols — le panneau de "
+                    f"réservation sera inaccessible (avertissement unique par process)."
+                )
+        else:
+            if len(segments) != len(result.flights):
+                if not _segment_mismatch_warned:
+                    _segment_mismatch_warned = True
+                    print(
+                        f"⚠️  Décompte de segments ({len(segments)}) ≠ nombre de "
+                        f"vols ({len(result.flights)}) : le DOM Google a "
+                        f"probablement changé — segments=() pour tous les vols "
+                        f"de cette réponse (avertissement unique par process)."
+                    )
+                segments = [() for _ in result.flights]
+        for flight, segs in zip(result.flights, segments):
+            object.__setattr__(flight, "segments", segs)
+        return result
+
+    fl_core.parse_response = parse_response_patched
+    print("⚙️  fast-flights patché : Flight.segments (numéros de vol capturés)")
+
+
 # Application au moment de l'import
 patch_fast_flights_timeout()
 patch_fast_flights_protobuf()
 patch_fast_flights_layovers()
+patch_fast_flights_segments()

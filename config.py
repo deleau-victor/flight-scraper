@@ -3,8 +3,8 @@
 from datetime import date
 
 # ============ DATES & DURÉES ============
-START_DATE = date(2026, 8, 17)
-END_DATE = date(2026, 9, 20)
+START_DATE = date(2027, 4, 28)
+END_DATE = date(2027, 5, 21)
 TRIP_DURATIONS = [21, 22, 23, 24, 25, 26, 27]
 
 # 0=lundi
@@ -14,8 +14,8 @@ TRIP_DURATIONS = [21, 22, 23, 24, 25, 26, 27]
 # 4=vendredi
 # 5=samedi
 # 6=dimanche
-ALLOWED_DEPARTURE_WEEKDAYS = [3, 4, 5]
-ALLOWED_RETURN_WEEKDAYS = [5, 6, 0]
+ALLOWED_DEPARTURE_WEEKDAYS = [2, 3, 4, 5]  # mer, jeu, ven, sam
+ALLOWED_RETURN_WEEKDAYS = [4, 5, 6, 0]  # ven, sam, dim, lun
 
 # ============ AÉROPORTS ============
 DEPARTURE_AIRPORTS = ["CDG", "ORY", "BVA", "CRL", "BRU"]
@@ -85,6 +85,25 @@ COST_PER_HOUR_OVER_REF = 30
 DURATION_REFERENCE_HOURS = 16
 COST_PER_EXTRA_STOP = 100
 SELF_TRANSFER_PENALTY = 80
+
+# ─── Bagages : comparer à franchise équivalente ───
+# Ce que l'utilisateur emporte. En "cabin", la soute cesse de compter dans les
+# deux sens : ni crédit quand elle est incluse, ni pénalité quand elle manque.
+BAGGAGE_REQUIREMENT = "checked"      # "cabin" | "checked"
+# Coûts PAR TRAJET SIMPLE : les compagnies facturent par direction, et une
+# offre self-transfer regroupe quatre billets one-way.
+BAGGAGE_CABIN_COST_ONE_WAY = 20
+BAGGAGE_CHECKED_COST_ONE_WAY = 35
+
+# ─── Panneau de réservation (Phase 4) ───
+USE_BOOKING_PANEL = True
+BOOKING_PANEL_TOP_N = 25          # aligné sur TOP_COMBOS_PHASE2
+BOOKING_PANEL_LOCALE = "en-US"    # figée : les parseurs ne gèrent que l'en-US,
+                                  # et le patch force déjà cette locale pour
+                                  # éviter les variations régionales de format
+# Au-delà de ce seuil, on doute de l'identité de l'itinéraire rendu plutôt
+# que de croire à l'aubaine : les remises mesurées plafonnent à 15,5 %.
+BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT = 0.40
 
 # ============ FICHIERS ============
 DATA_DIR = "data"

@@ -22,6 +22,13 @@
 - `BOOKING_PANEL_LOCALE = "en-US"` est figée. Les parseurs ne gèrent **que** les libellés en-US.
 - Concurrence : réutiliser `PARALLEL_WORKERS = 4` et le délai aléatoire `THROTTLE_MIN`/`THROTTLE_MAX`. Ne pas introduire de nouvelle constante de parallélisme.
 - Python 3.14 : utiliser `X | None`, jamais `Optional[X]`.
+- **Test de mutation : committer d'abord, muter ensuite.** Les étapes de
+  vérification emploient `git checkout <fichier>` pour annuler la mutation —
+  ce qui ne marche que sur un fichier déjà suivi par git. Quand la tâche
+  **crée** le fichier à muter, faire le commit avant de muter, puis
+  `git checkout` restaure proprement. Si une commande `sed` ne correspond pas
+  au texte exact, faire l'édition équivalente à la main : c'est l'échec des
+  tests qui est la preuve attendue, pas la commande.
 
 ---
 
@@ -696,8 +703,8 @@ git commit -m "feat(booking): capture des numéros de vol depuis la page de rés
 
 1. `div.AovMJd` rend `"Book with Plus UltraAirline"` — le préfixe de locale et
    le tag `Airline` sont **dans le même nœud texte, sans séparateur**. Le nom du
-   vendeur s'obtient par `^Book with (.+?)(?:Airline)?$`, et la présence du
-   suffixe est précisément ce qui renseigne `is_airline`.
+   vendeur s'obtient par `^Book with (.+?)(Airline)?$` — groupe **capturant**,
+   car c'est `match.group(2) is not None` qui renseigne `is_airline`.
 2. **La ligne 0 est la compagnie, et c'est la plus chère** (676 € contre 571 €
    pour lastminute). Un parseur qui renverrait la première ligne au lieu du
    minimum passerait tous les tests de structure en donnant un prix faux. La
@@ -1056,11 +1063,17 @@ self-transfer est composée de **quatre** billets one-way (`leg1`…`leg4`) : si
 soute manque sur trois d'entre eux, elle se paie trois fois. C'est le biais que
 le modèle initial manquait.
 
-**Lecture de la configuration.** Les constantes sont importées **dans le corps
-de la fonction**, pas au niveau du module. `from config import X` lie le nom à
-l'import : importé en tête, `monkeypatch.setattr(config, "X", ...)` n'aurait
-aucun effet et les tests seraient inertes. C'est le motif déjà employé par
-`main.resolve_hubs`.
+**Lecture de la configuration.** Ce qui rend la constante monkeypatchable est
+l'**accès par attribut** `config.X`, et non l'emplacement de l'import :
+`config.BAGGAGE_X` est résolu à chaque appel, que `import config` soit en tête
+du module ou dans le corps. Le motif à fuir est `from config import X`, qui lie
+le nom **une fois** à l'import — avec lui,
+`monkeypatch.setattr(config, "X", ...)` n'aurait aucun effet et le test serait
+inerte alors qu'il semblerait passer.
+
+L'import reste dans le corps de la fonction pour une autre raison : `utils.py`
+est importé par `config`-dépendants et un import circulaire guette. C'est le
+motif déjà employé par `main.resolve_hubs`.
 
 - [ ] **Step 1: Écrire les tests qui échouent**
 

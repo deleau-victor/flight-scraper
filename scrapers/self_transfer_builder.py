@@ -268,7 +268,23 @@ def build_offer_from_legs(
             f"+ {nuit_retour}{layover_retour//60}h{layover_retour%60:02d} escale "
             f"+ leg4 ({date_retour_leg4.isoformat()}): {hub}→{dep} ({leg4.name}, €{parse_price(leg4.price):.0f})"
         )
-        
+
+        # Quatre billets one-way : chacun porte sa propre franchise bagage, et
+        # chacun décroche sa propre remise OTA.
+        from scrapers.booking_enrichment import self_transfer_segments_field
+        from scrapers.booking_panel import TfsLeg
+
+        segments_field = self_transfer_segments_field([
+            TfsLeg(date=leg_date.isoformat(), from_iata=frm, to_iata=to,
+                   segments=tuple(getattr(leg, "segments", ()) or ()))
+            for leg, leg_date, frm, to in (
+                (leg1, date_aller_leg1, dep, hub),
+                (leg2, date_aller_leg2, hub, arrival),
+                (leg3, date_retour_leg3, arrival, hub),
+                (leg4, date_retour_leg4, hub, dep),
+            )
+        ])
+
         return FlightOffer(
             source="self_transfer_built",
             depart_date=date_aller_leg1.isoformat(),
@@ -296,6 +312,7 @@ def build_offer_from_legs(
             booking_url="",
             tendance="",
             legs_detail=legs_detail,
+            segments=segments_field,
             score=calculate_score(
                 prix_total_billet, duree_aller_min, nb_escales, 
                 dep, arrival, self_transfer=True

@@ -55,6 +55,13 @@ def _flight_obj_to_dict(f) -> dict:
         "delay": getattr(f, "delay", ""),
         "is_best": getattr(f, "is_best", False),
         "layover_codes": list(getattr(f, "layover_codes", []) or []),
+        # Format de Google, le même que dans `FlightOffer.segments` : une
+        # grammaire de moins à maintenir.
+        "segments": [
+            f"{s.from_iata}-{s.to_iata}-{s.carrier}-{s.number}"
+            f"-{s.date.replace('-', '')}"
+            for s in (getattr(f, "segments", ()) or ())
+        ],
     }
 
 
@@ -72,6 +79,14 @@ class CachedFlightObj:
         self.is_best = data.get("is_best", False)
         # .get() : rétrocompatible avec les fichiers de cache antérieurs au champ
         self.layover_codes = data.get("layover_codes", [])
+        # .get() : rétrocompatible avec les caches antérieurs au champ
+        from scrapers.booking_panel import parse_segment_refs_field
+
+        raw_segments = data.get("segments", [])
+        self.segments = (
+            parse_segment_refs_field(",".join(raw_segments))[0]
+            if raw_segments else ()
+        )
 
 
 class CachedResultObj:

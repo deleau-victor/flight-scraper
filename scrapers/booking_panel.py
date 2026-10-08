@@ -1,0 +1,661 @@
+"""Panneau de réservation Google Flights : prix réservable et franchise bagage.
+
+Acquisition et analyse uniquement — aucune décision de classement. Le module
+de décision est `scrapers/booking_enrichment.py`, comme `hub_discovery.py`
+décide sur ce que `wiki_network.py` acquiert.
+
+Le schéma protobuf du paramètre `tfs` n'est pas documenté par Google. Il a été
+reconstitué en décodant une URL de réservation réelle, puis validé en la
+réencodant octet pour octet :
+
+    Info {  1: varint = 28          2: varint = 2
+            3: repeated FlightData  8: repeated Passenger (1 = adulte)
+            9: Seat (1 = economy)  14: varint = 1
+           16: { 1: varint = -1 }  19: Trip (1 = A/R, 2 = one-way) }
+
+    FlightData {  2: date  4: repeated Segment  13: Airport from  14: Airport to }
+    Segment    {  1: from  2: date  3: to  5: carrier  6: flight_number }
+    Airport    {  1: type (1 = IATA)  2: code }
+
+Un `FlightData` sans `Segment` décrit une recherche ; avec, il épingle un vol
+précis. C'est ce qui permet de découvrir le numéro de vol du retour en
+n'épinglant que l'aller.
+"""
+
+from __future__ import annotations
+
+import base64
+import re
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+
+from selectolax.lexbor import LexborHTMLParser
+
+
+@dataclass(frozen=True)
+class SegmentRef:
+    """Un vol nommé. `number` est une chaîne : un zéro de tête est signifiant."""
+    from_iata: str
+    to_iata: str
+    carrier: str
+    number: str
+    date: str                      # ISO, « 2027-04-28 »
+
+
+# « …/lookup/flight?itinerary=MAD-LIM-PU-301-20270428 »
+# Le code compagnie peut contenir un chiffre (« U2 », « 4Y ») : [A-Z0-9]{2}.
+_ITINERARY_RE = re.compile(
+    r"itinerary=([A-Z]{3})-([A-Z]{3})-([A-Z0-9]{2})-(\d{1,4})-(\d{8})"
+)
+
+
+def parse_segment_refs(row_html: str) -> tuple[SegmentRef, ...]:
+    """Segments d'UN itinéraire, lus dans ses attributs d'émissions carbone.
+
+    Google répète l'attribut plusieurs fois par ligne avec la même valeur : on
+    déduplique en préservant l'ordre, qui est celui du voyage.
+
+    Seul le premier segment de chaque tronçon est exposé par Google. Une ligne
+    à escale est donc incomplète — limite assumée de la v1, et c'est au
+    consommateur de la détecter (cf. `is_pinnable`).
+    """
+    parser = LexborHTMLParser(row_html)
+    seen: dict[tuple[str, ...], SegmentRef] = {}
+    for node in parser.css("[data-travelimpactmodelwebsiteurl]"):
+        url = node.attributes.get("data-travelimpactmodelwebsiteurl") or ""
+        match = _ITINERARY_RE.search(url)
+        if match is None:
+            continue
+        frm, to, carrier, number, yyyymmdd = match.groups()
+        key = match.groups()
+        if key in seen:
+            continue
+        seen[key] = SegmentRef(
+            from_iata=frm,
+            to_iata=to,
+            carrier=carrier,
+            number=number,
+            date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
+        )
+    return tuple(seen.values())
+
+
+@dataclass(frozen=True)
+class TfsLeg:
+    """Un tronçon. `segments` vide = tronçon non épinglé (recherche)."""
+    date: str
+    from_iata: str
+    to_iata: str
+    segments: tuple[SegmentRef, ...] = ()
+
+
+_TRIP_CODES = {"round-trip": 1, "one-way": 2}
+
+# « Pas de prix maximum » : -1 signé sur 64 bits. Encodé sur 9 octets (int64
+# max) au lieu de 10, la page de réservation se charge, reste VIDE, et ne dit
+# rien. Cf. test_no_max_price_varint_is_ten_bytes.
+_NO_MAX_PRICE = (1 << 64) - 1
+
+
+def _varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = n & 0x7F
+        n >>= 7
+        out.append(byte | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _tag(field: int, wire: int) -> bytes:
+    return _varint((field << 3) | wire)
+
+
+def _vfield(field: int, value: int) -> bytes:
+    return _tag(field, 0) + _varint(value)
+
+
+def _sfield(field: int, payload: bytes | str) -> bytes:
+    raw = payload.encode() if isinstance(payload, str) else payload
+    return _tag(field, 2) + _varint(len(raw)) + raw
+
+
+def _encode_segment(seg: SegmentRef) -> bytes:
+    return (
+        _sfield(1, seg.from_iata)
+        + _sfield(2, seg.date)
+        + _sfield(3, seg.to_iata)
+        + _sfield(5, seg.carrier)
+        + _sfield(6, seg.number)
+    )
+
+
+def _encode_airport(iata: str) -> bytes:
+    # type=1 : code IATA. type=2 attendrait un identifiant Knowledge-Graph
+    # (« /m/056_y »), qui désigne la VILLE et non l'aéroport — inutilisable ici.
+    return _vfield(1, 1) + _sfield(2, iata)
+
+
+def _encode_leg(leg: TfsLeg) -> bytes:
+    out = _sfield(2, leg.date)
+    for seg in leg.segments:
+        out += _sfield(4, _encode_segment(seg))
+    return (
+        out
+        + _sfield(13, _encode_airport(leg.from_iata))
+        + _sfield(14, _encode_airport(leg.to_iata))
+    )
+
+
+@dataclass(frozen=True)
+class BookingOption:
+    """Une ligne du panneau : qui vend, à quel prix."""
+    vendor: str
+    price: float
+    is_airline: bool
+
+
+# `div.AovMJd` colle le préfixe de locale, le nom et le tag « Airline » dans un
+# seul nœud texte : « Book with Plus UltraAirline ». Le `.+?` non gourmand
+# laisse le groupe optionnel capter le tag quand il est là.
+_VENDOR_LABEL_RE = re.compile(r"^Book with (.+?)(Airline)?$")
+
+# Les prix en-US portent une virgule de milliers : « €1,036 ».
+_PRICE_RE = re.compile(r"€\s?([\d,]+)")
+
+
+def _collapse(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def parse_booking_options(html: str) -> tuple[BookingOption, ...]:
+    """Les vendeurs du panneau, dans l'ordre où Google les classe.
+
+    L'ordre est conservé parce qu'il porte une information (Google le
+    documente sous « How options are ranked »), mais le prix retenu par le
+    classement est le MINIMUM, pas le premier : la première ligne est la
+    compagnie, et c'est généralement la plus chère.
+    """
+    container = LexborHTMLParser(html).css_first("div.UUyzUc")
+    if container is None:
+        return ()
+
+    options: list[BookingOption] = []
+    for row in container.css("div.gN1nAc"):
+        label_node = row.css_first("div.AovMJd")
+        if label_node is None:
+            continue
+        label = _collapse(label_node.text())
+        match = _VENDOR_LABEL_RE.match(label)
+        if match is None:
+            continue
+        price_match = _PRICE_RE.search(_collapse(row.text()))
+        if price_match is None:
+            continue
+        options.append(BookingOption(
+            vendor=match.group(1).strip(),
+            price=float(price_match.group(1).replace(",", "")),
+            is_airline=match.group(2) is not None,
+        ))
+    return tuple(options)
+
+
+#: Valeur d'une franchise non déterminée. Distincte de 0, qui signifie
+#: « explicitement exclu » et donc pénalisable.
+BAGGAGE_UNKNOWN = -1
+
+
+@dataclass(frozen=True)
+class BaggageAllowance:
+    """Franchise de l'ITINÉRAIRE — Google écrit « valables pour tout le voyage ».
+
+    `-1` (BAGGAGE_UNKNOWN) = non déterminé, et donc jamais pénalisé.
+    """
+    carry_on: int
+    checked: int
+    raw: str
+
+
+# « 1 free carry-on » : un cardinal.
+_CARRY_ON_RE = re.compile(r"(\d+) free carry-on", re.IGNORECASE)
+# « 1st checked bag free » : un ordinal. `.search()` rend le PREMIER motif
+# trouvé dans le texte, PAS le plus haut ordinal déclaré gratuit — un tarif
+# qui écrirait « 1st checked bag free, 2nd checked bag free » (deux soutes
+# gratuites) lirait ici `checked=1`, pas 2.
+# NE PAS « corriger » en balayant tous les motifs pour en prendre le max()
+# sans décision explicite du propriétaire : c'est un changement de sens sur
+# une donnée déjà persistée (`baggage_detail`, CSV), pas une correction de
+# bug. Aujourd'hui il serait d'ailleurs sans effet observable — aucun
+# appelant ne distingue 1 de 2 soutes gratuites, ni `compute_baggage_penalty`
+# (ne teste que `checked == 0`) ni le badge bagage de reporting.py:183-188
+# (piloté sur `baggage_penalty`, pas sur la valeur exacte de `checked`).
+_CHECKED_RE = re.compile(r"(\d+)(?:st|nd|rd|th) checked bag free", re.IGNORECASE)
+# Motif d'EXCLUSION, capturé en direct sur CDG→BCN (Air France, tarif de
+# base — cf. booking_panel_no_checked_bag.html) : « 1st checked bag available
+# for a fee ». Distinct du motif d'inclusion ci-dessus (« free » n'y apparaît
+# jamais) : « 0 » se paie, « -1 » s'ignore, et les confondre reviendrait soit
+# à inventer un coût, soit à taire une donnée.
+_NO_CHECKED_RE = re.compile(r"checked bag available for a fee", re.IGNORECASE)
+# Motif d'EXCLUSION du cabine, capturé sur la même page que celui de la soute
+# (cf. booking_panel_no_checked_bag.html) : « 1 carry-on bag available for a
+# fee ». Distinct du motif d'inclusion `(\d+) free carry-on` — aucun
+# chevauchement lexical, donc aucune ambiguïté entre 0 et -1.
+_NO_CARRY_ON_RE = re.compile(r"carry-on bag available for a fee", re.IGNORECASE)
+
+
+def parse_baggage(html: str) -> BaggageAllowance:
+    """Franchise lue dans `div.DGndNd`.
+
+    Fonction pure : elle ne journalise rien. Quand elle rend `-1`, l'appelant
+    doit avertir en citant `raw` — sans quoi un changement de formulation côté
+    Google passerait inaperçu.
+    """
+    node = LexborHTMLParser(html).css_first("div.DGndNd")
+    if node is None:
+        return BaggageAllowance(
+            carry_on=BAGGAGE_UNKNOWN, checked=BAGGAGE_UNKNOWN, raw=""
+        )
+
+    raw = _collapse(node.text())
+    carry_on = _CARRY_ON_RE.search(raw)
+    checked = _CHECKED_RE.search(raw)
+    # L'inclusion prime sur l'exclusion : un bloc qui mentionne un bagage
+    # gratuit ET un bagage payant (p. ex. 1er gratuit, 2e payant) décrit une
+    # franchise réelle, pas une exclusion totale.
+    if carry_on:
+        carry_on_count = int(carry_on.group(1))
+    elif _NO_CARRY_ON_RE.search(raw):
+        carry_on_count = 0
+    else:
+        carry_on_count = BAGGAGE_UNKNOWN
+    if checked:
+        checked_count = int(checked.group(1))
+    elif _NO_CHECKED_RE.search(raw):
+        checked_count = 0
+    else:
+        checked_count = BAGGAGE_UNKNOWN
+    return BaggageAllowance(
+        carry_on=carry_on_count,
+        checked=checked_count,
+        raw=raw,
+    )
+
+
+#: Marque la ligne de la compagnie dans `booking_options`. Sans elle,
+#: `is_airline` se perdrait à la relecture et la compagnie passerait pour une OTA.
+_AIRLINE_MARK = "*"
+_VENDOR_SEP = ";"
+_TICKET_SEP = " | "
+
+
+def format_booking_options(tickets: Sequence[Sequence[BookingOption]]) -> str:
+    """Sérialise les vendeurs de plusieurs billets en un champ CSV.
+
+    Les prix du panneau sont des euros entiers (le parseur ne capte pas de
+    décimales), donc `:.0f` est sans perte.
+    """
+    def one(option: BookingOption) -> str:
+        mark = _AIRLINE_MARK if option.is_airline else ""
+        return f"{mark}{option.vendor}:{option.price:.0f}"
+
+    return _TICKET_SEP.join(
+        _VENDOR_SEP.join(one(option) for option in ticket) for ticket in tickets
+    )
+
+
+def parse_booking_options_field(raw: str) -> tuple[tuple[BookingOption, ...], ...]:
+    """Inverse de `format_booking_options`. Testé en round-trip."""
+    if not raw:
+        return ()
+
+    tickets: list[tuple[BookingOption, ...]] = []
+    for chunk in raw.split(_TICKET_SEP):
+        options: list[BookingOption] = []
+        for item in chunk.split(_VENDOR_SEP):
+            if not item:
+                continue
+            # rpartition : le prix est à droite, et un nom de vendeur pourrait
+            # théoriquement contenir « : ».
+            vendor, _, price = item.rpartition(":")
+            is_airline = vendor.startswith(_AIRLINE_MARK)
+            options.append(BookingOption(
+                vendor=vendor[len(_AIRLINE_MARK):] if is_airline else vendor,
+                price=float(price),
+                is_airline=is_airline,
+            ))
+        tickets.append(tuple(options))
+    return tuple(tickets)
+
+
+_LEG_SEP = ","
+
+
+def format_segment_refs(tickets: Sequence[Sequence[SegmentRef]]) -> str:
+    """Sérialise les segments en reprenant le format de Google.
+
+    Un tronçon porte exactement UN segment : la v1 ne traite que les vols
+    directs. Deux segments dans un même tronçon se reliraient comme deux
+    tronçons, et l'enrichissement compterait les bagages de travers.
+    """
+    return _TICKET_SEP.join(
+        _LEG_SEP.join(
+            f"{s.from_iata}-{s.to_iata}-{s.carrier}-{s.number}"
+            f"-{s.date.replace('-', '')}"
+            for s in ticket
+        )
+        for ticket in tickets
+    )
+
+
+def parse_segment_refs_field(raw: str) -> tuple[tuple[SegmentRef, ...], ...]:
+    """Inverse de `format_segment_refs`. Testé en round-trip."""
+    if not raw:
+        return ()
+
+    tickets: list[tuple[SegmentRef, ...]] = []
+    for chunk in raw.split(_TICKET_SEP):
+        segments: list[SegmentRef] = []
+        for item in chunk.split(_LEG_SEP):
+            if not item:
+                continue
+            frm, to, carrier, number, yyyymmdd = item.split("-")
+            segments.append(SegmentRef(
+                from_iata=frm, to_iata=to, carrier=carrier, number=number,
+                date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
+            ))
+        tickets.append(tuple(segments))
+    return tuple(tickets)
+
+
+def build_tfs(legs: Sequence[TfsLeg], *, trip: str) -> str:
+    """Encode le paramètre `tfs` d'une URL Google Flights (base64 URL-safe)."""
+    if trip not in _TRIP_CODES:
+        raise ValueError(
+            f"trip inconnu : {trip!r} (attendu l'un de {sorted(_TRIP_CODES)})"
+        )
+    if not legs:
+        raise ValueError("au moins un tronçon est requis")
+
+    out = _vfield(1, 28) + _vfield(2, 2)
+    for leg in legs:
+        out += _sfield(3, _encode_leg(leg))
+    out += _vfield(8, 1)                                # 1 adulte
+    out += _vfield(9, 1)                                # economy
+    out += _vfield(14, 1)
+    out += _sfield(16, _vfield(1, _NO_MAX_PRICE))
+    out += _vfield(19, _TRIP_CODES[trip])
+    return base64.urlsafe_b64encode(out).decode().rstrip("=")
+
+
+_BOOKING_ENDPOINT = "https://www.google.com/travel/flights/booking"
+_SEARCH_ENDPOINT = "https://www.google.com/travel/flights/search"
+
+#: Le panneau est peuplé quand au moins une ligne vendeur existe. Mesuré
+#: jusqu'à 12 s après l'arrivée sur /booking : attendre ce sélecteur plutôt
+#: que dormir est ce qui avait fait passer la fiabilité de 2/9 à 8/9.
+PANEL_READY = "div.UUyzUc div.gN1nAc"
+ROWS_READY = "li.pIav2d"
+
+
+def _url(endpoint: str, tfs: str, *, locale: str) -> str:
+    return f"{endpoint}?tfs={tfs}&hl={locale}&gl=FR&curr=EUR"
+
+
+def booking_url(tfs: str, *, locale: str) -> str:
+    return _url(_BOOKING_ENDPOINT, tfs, locale=locale)
+
+
+def search_url(tfs: str, *, locale: str) -> str:
+    return _url(_SEARCH_ENDPOINT, tfs, locale=locale)
+
+
+def is_pinnable(leg: TfsLeg) -> bool:
+    """Vrai si les segments couvrent le tronçon de bout en bout.
+
+    Google n'expose que le premier segment de chaque tronçon : un tronçon à
+    escale est donc décrit partiellement. L'épingler produirait un itinéraire
+    DIFFÉRENT de celui qu'on a classé, et donc un prix sans rapport. La v1
+    refuse ces offres plutôt que de les enrichir faussement.
+    """
+    if not leg.segments:
+        return False
+    return (
+        leg.segments[0].from_iata == leg.from_iata
+        and leg.segments[-1].to_iata == leg.to_iata
+    )
+
+
+@dataclass(frozen=True)
+class ItineraryRow:
+    """Une ligne de résultats : son prix affiché et ses segments connus.
+
+    `price` est `None` quand le texte du prix ne correspond pas au format
+    attendu — p.ex. une capture fr-FR (« 681 € ») face au motif en-US. C'est
+    une donnée absente, pas une donnée défavorable : `resolve_return_segments_async`
+    décide de son importance selon qu'il y a ou non un choix à faire.
+    """
+    price: float | None
+    segments: tuple[SegmentRef, ...]
+
+
+def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
+    """Lignes d'une page de résultats, avec prix et segments.
+
+    Sert à choisir le retour le moins cher après épinglage de l'aller.
+    """
+    rows: list[ItineraryRow] = []
+    for node in LexborHTMLParser(html).css("li.pIav2d"):
+        price_node = node.css_first(".YMlIz.FpEdX")
+        if price_node is None:
+            continue
+        match = _PRICE_RE.search(_collapse(price_node.text()))
+        # Une capture fr-FR écrit « 681 € » (chiffres avant le symbole) : le
+        # motif, calé sur l'en-US de Task 3, ne matche pas. On garde quand
+        # même la ligne — c'est ses SEGMENTS qu'on veut — avec `price=None` :
+        # une donnée absente ne doit pas se déguiser en donnée défavorable.
+        price = (
+            float(match.group(1).replace(",", ""))
+            if match is not None else None
+        )
+        rows.append(ItineraryRow(
+            price=price,
+            segments=parse_segment_refs(node.html or ""),
+        ))
+    return tuple(rows)
+
+
+@dataclass(frozen=True)
+class BookingPanel:
+    options: tuple[BookingOption, ...]
+    baggage: BaggageAllowance
+
+    @property
+    def cheapest(self) -> BookingOption:
+        """La ligne la moins chère — PAS la première, qui est la compagnie."""
+        return min(self.options, key=lambda option: option.price)
+
+
+@dataclass(frozen=True)
+class PanelResult:
+    """`stage` nomme l'étape atteinte : « ok » ou la cause de l'échec.
+
+    Un `None` muet rendrait un échec indiagnosticable — c'est exactement le
+    problème qu'avait le parcours par clics, qui échouait 1 fois sur 9 sans
+    jamais dire où.
+    """
+    panel: BookingPanel | None
+    stage: str
+
+
+Fetcher = Callable[[str, str], Awaitable[str]]
+
+#: Présent uniquement dans le HTML rendu par le mur de consentement RGPD de
+#: Google — jamais sur une page de résultats ou de panneau normale.
+_CONSENT_WALL_MARKER = "consent.google.com"
+
+
+def diagnose_timeout(html: str) -> str:
+    """Signal bon marché, capturé au moment d'un timeout d'attente de sélecteur.
+
+    `panel:exception:TimeoutError` recouvre trois pannes aux réponses
+    opposées : un blocage pour throttling (attendre), un rendu simplement
+    lent (allonger le timeout), une dérive du schéma `tfs` (changer
+    l'encodeur). Trois signaux bon marché — sans nouvelle requête — aident à
+    les distinguer : le `<title>` de la page obtenue, la présence de
+    `li.pIav2d` (une URL de réservation retombée sur une page de RÉSULTATS,
+    signe que `tfs` a été mal compris), et la présence du mur de consentement
+    RGPD (signe que les cookies injectés par `fetch_html_async` n'ont pas pris).
+    """
+    parser = LexborHTMLParser(html)
+    title_node = parser.css_first("title")
+    title = _collapse(title_node.text()) if title_node is not None else ""
+    fell_back_to_results = parser.css_first(ROWS_READY) is not None
+    consent_wall = _CONSENT_WALL_MARKER in html
+    return (
+        f"title={title!r} résultats={fell_back_to_results} "
+        f"consentement={consent_wall}"
+    )
+
+
+async def _enrich_timeout_diagnostic(
+    error: Exception, content: Callable[[], Awaitable[str]],
+) -> None:
+    """Enrichit `error` (un `TimeoutError`) d'un diagnostic, sans jamais le perdre.
+
+    `content` (en pratique `page.content`) peut échouer lui-même si la page
+    ou le contexte a déjà disparu au moment du timeout (I5) : avant cette
+    garde, cet échec remplaçait l'exception qu'on cherchait à enrichir, et
+    `type(e).__name__` changeait de valeur — exactement l'endroit où le
+    diagnostic était censé s'améliorer. On avale l'échec de `content` et on
+    laisse `error` repartir inchangé plutôt qu'enrichi.
+    """
+    try:
+        html = await content()
+    except Exception:
+        return
+    error.args = (f"{error} — {diagnose_timeout(html)}",)
+
+
+async def fetch_html_async(url: str, ready: str) -> str:
+    """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
+
+    Reprend la configuration anti-détection de `fast_flights_patch` : flag
+    AutomationControlled, playwright-stealth, cookies de consentement RGPD.
+    """
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+    from playwright.async_api import async_playwright
+    from playwright_stealth import Stealth
+
+    from fast_flights_patch import REALISTIC_UA
+
+    stealth = Stealth()
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        try:
+            context = await browser.new_context(
+                locale="en-US", timezone_id="Europe/Paris",
+                user_agent=REALISTIC_UA,
+            )
+            await stealth.apply_stealth_async(context)
+            await context.add_cookies([
+                {"name": "CONSENT",
+                 "value": "YES+cb.20210720-07-p0.en+FX+410",
+                 "domain": ".google.com", "path": "/"},
+                {"name": "SOCS",
+                 "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
+                 "domain": ".google.com", "path": "/"},
+            ])
+            page = await context.new_page()
+            await page.goto(url, timeout=45000)
+            try:
+                await page.locator(ready).first.wait_for(timeout=30000)
+            except PlaywrightTimeoutError as e:
+                # Même tag `panel:exception:TimeoutError` pour trois pannes
+                # différentes (cf. diagnose_timeout) : on enrichit le message
+                # de l'exception EXISTANTE plutôt que d'en lever une autre —
+                # `type(e).__name__` doit rester "TimeoutError" à l'identique.
+                # L'enrichissement lui-même peut échouer (I5, cf.
+                # _enrich_timeout_diagnostic) : il ne doit alors pas le faire
+                # à la place de `e`.
+                await _enrich_timeout_diagnostic(e, page.content)
+                raise
+            return await page.content()
+        finally:
+            await browser.close()
+
+
+async def resolve_return_segments_async(
+    legs: Sequence[TfsLeg], *, locale: str, fetch: Fetcher = fetch_html_async,
+) -> tuple[SegmentRef, ...] | None:
+    """Découvre les segments du retour en n'épinglant que l'aller.
+
+    Une page de résultats n'expose que les segments de l'aller. Un `tfs` dont
+    seul l'aller porte un `Segment` rend la liste des retours — c'est ainsi
+    qu'on obtient le numéro de vol du retour sans aucun clic.
+
+    Quand plusieurs retours existent, on retient le moins cher : c'est déjà
+    l'hypothèse du prix que Google affiche sur la ligne aller.
+    """
+    tfs = build_tfs(legs, trip="round-trip")
+    html = await fetch(search_url(tfs, locale=locale), ROWS_READY)
+    rows = [row for row in parse_itinerary_rows(html) if row.segments]
+    if not rows:
+        return None
+
+    # Un seul candidat : il n'y a aucun choix à faire, et un prix illisible est
+    # donc sans objet. C'est le cas de la fixture fr-FR, dont le prix
+    # « 681 € » ne correspond pas au format en-US.
+    if len(rows) == 1:
+        return rows[0].segments
+
+    # Plusieurs candidats : il faut des prix pour choisir. Si aucun n'est
+    # lisible, on ne choisit PAS arbitrairement — on échoue, et l'appelant
+    # verra `return-segments:empty`. Rendre la première ligne en la présentant
+    # comme la moins chère serait un résultat faux présenté avec confiance.
+    priced = [row for row in rows if row.price is not None]
+    if not priced:
+        return None
+    return min(priced, key=lambda row: row.price).segments
+
+
+async def fetch_panel_async(
+    legs: Sequence[TfsLeg], *, trip: str, locale: str,
+    fetch: Fetcher = fetch_html_async,
+) -> PanelResult:
+    """Lit le panneau de réservation d'un itinéraire entièrement épinglé."""
+    tfs = build_tfs(legs, trip=trip)
+    try:
+        html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
+    except Exception as e:
+        return PanelResult(panel=None, stage=f"panel:exception:{type(e).__name__}: {e}")
+
+    options = parse_booking_options(html)
+    if not options:
+        return PanelResult(panel=None, stage="panel:no-vendors")
+
+    # `parse_booking_options` saute une ligne EN SILENCE (libellé absent, regex
+    # non concordante, prix introuvable) : `panel:no-vendors` ne se déclenche
+    # que si TOUTES les lignes tombent. Une seule ligne perdue — surtout si
+    # c'était la moins chère — fait remonter `prix_reservable` à tort, sans
+    # qu'aucun avertissement ne le dise. On recompte ici les lignes brutes,
+    # dans l'appelant qui tient encore le HTML, et on nomme la perte au lieu
+    # de la taire ; le panneau reste exploitable avec les lignes lues.
+    #
+    # I4 — le recompte doit regarder le MÊME sous-arbre que
+    # `parse_booking_options` (`css_first("div.UUyzUc")`, un seul conteneur),
+    # pas `PANEL_READY` (« div.UUyzUc div.gN1nAc ») qui descend TOUT le
+    # document : un second conteneur `UUyzUc` ferait alors gonfler le
+    # dénominateur sans qu'aucune ligne du premier conteneur n'ait été
+    # perdue, et le message nommerait une perte qui n'existe pas.
+    container = LexborHTMLParser(html).css_first("div.UUyzUc")
+    total_rows = len(container.css("div.gN1nAc")) if container is not None else len(options)
+    stage = (
+        "ok" if total_rows == len(options)
+        else f"panel:rows-dropped:{len(options)}/{total_rows}"
+    )
+    return PanelResult(
+        panel=BookingPanel(options=options, baggage=parse_baggage(html)),
+        stage=stage,
+    )
