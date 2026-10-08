@@ -512,10 +512,41 @@ conventions d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`
 sur le même itinéraire). C'est le vol **tel que Google le nomme pour
 le `tfs`** — donc exactement ce qu'il faut lui renvoyer.
 
-Ce qui reste hors de portée : un tronçon dont la chaîne n'apparaît pas dans
-le blob garde `segments` vide, `is_pinnable` rend faux, et l'offre n'est
-pas enrichie — comptée et annoncée, jamais enrichie au prix affiché en
-silence.
+**Aller ET retour, vérifié bout en bout.** La limite n'était d'abord levée
+qu'à l'aller : un premier run CDG→LIM (2027-04-28 → 2027-05-21) n'enrichissait
+rien, avec `return-segments:mismatch` sur les trois offres, parce que
+`resolve_return_segments_async` lisait le segment retour par l'attribut DOM à
+un seul segment. `parse_itinerary_rows` cherche désormais la chaîne complète
+dans le blob `ds:1` de la page de retours, qui le porte bien — vérifié en
+direct : `LIM-BOG AV52 + BOG-CDG AV54` y figure en entier.
+
+Le même run rend maintenant **3 offres enrichies sur 3**, dont un prix
+d'agence sur une correspondance :
+
+| Chaîne aller | Réservable | Vendeur |
+|---|---|---|
+| `CDG-YUL AC871 + YUL-LIM AC88` | 733 € | Air Canada |
+| `CDG-BOG AV55 + BOG-LIM AV51` | 945 € | Justfly.com |
+
+**La clé de l'index, et ce qu'elle ne fait pas.** `parse_segment_chains`
+indexe par le premier segment ET la suite des IATA d'escale (`chain_key`).
+Cela sépare deux chaînes de même premier segment mais de nombre d'escales
+différent, ou divergeant sur un aéroport intermédiaire au-delà du premier.
+
+Cela ne sépare PAS la seule collision mesurée : `CDG-BCN VY8061` continuant
+en `BCN-LIM LL2611` ou `BCN-LIM IB2611` — des jumelles code-share, même
+chemin, même numéro, deux codes de compagnie. La garde conserve la première
+en avertissant une fois.
+
+Ce n'est pas un risque de correction, contrairement à ce qu'une version
+antérieure de cette section affirmait : une chaîne intruse qui ne couvre pas
+le tronçon déclaré est rejetée par `is_pinnable`. La garantie de correction
+est là. Une collision coûte un épinglage **perdu**, pas un épinglage faux.
+
+Ce qui reste hors de portée par construction : un tronçon dont la chaîne
+n'apparaît pas dans le blob garde `segments` vide, `is_pinnable` rend faux,
+et l'offre n'est pas enrichie — comptée et annoncée, jamais enrichie au prix
+affiché en silence.
 
 **La formulation « pas de soute incluse » a été observée** sur CDG→BCN, Air
 France, tarif de base (2026-12-08) : `« 1st checked bag available for a fee »`

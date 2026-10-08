@@ -40,12 +40,47 @@ correction et un run à blanc live.
   opérateur d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`), et
   `sg[22]` porte le vol tel qu'il le nomme lui-même. `sg[15]`, la liste des
   numéros code-share, est ignorée.
-- **Jamais obtenu : un run `main.py` ininterrompu rendant un prix d'agence sur
-  une correspondance.** Les pièces sont vérifiées séparément (chaînes extraites
-  par le scraper réel, `tfs` multi-segments acceptée par Google), jamais bout en
-  bout en une seule exécution — un `Timeout 12000ms` intermittent au rendu
-  coupait le run, alors qu'un appel isolé rendait ses 83 vols aussitôt après.
-  C'est la vérification qui manque, pas une panne identifiée.
+- **Le run ininterrompu a eu lieu, et il dit non.** CDG→LIM, fenêtre
+  2027-04-28 → 2027-05-21, 3 combinaisons, 9 offres, aucune interruption.
+  Zéro offre enrichie : `return-segments:mismatch` sur les trois, puis
+  « aucun panneau de réservation lisible ».
+  Le `Timeout 12000ms` qui coupait les runs venait de `fast_flights_patch`
+  (`GOTO_TIMEOUT_MS` / `WAIT_FOR_TIMEOUT_MS`, posés à l'import), **pas** de
+  `config.CALENDAR_*_TIMEOUT_MS` que j'avais relevés d'abord. À 35 s, chaque
+  combinaison rend en ~5 s.
+- **Le retour est chaîné, et le run rend 3 offres enrichies sur 3.** Le premier
+  run n'enrichissait rien : `resolve_return_segments_async` lisait le segment
+  retour par l'attribut DOM à un seul segment. `parse_itinerary_rows` cherche
+  maintenant la chaîne complète dans le blob de la page de retours, qui le
+  porte — `LIM-BOG AV52 + BOG-CDG AV54` vérifié en direct. Résultat :
+  `CDG-YUL AC871 + YUL-LIM AC88` à 733 € chez Air Canada, et
+  `CDG-BOG AV55 + BOG-LIM AV51` à 945 € chez **Justfly.com** — un prix
+  d'agence sur une correspondance, ce qui était l'objet de tout le chantier.
+- **Ce que la clé enrichie fait, et ce qu'elle ne fait pas.** Je l'avais
+  présentée comme la correction de la collision mesurée ; c'est faux. La seule
+  collision réelle sur deux captures est `CDG-BCN VY8061` continuant en
+  `BCN-LIM LL2611` ou `IB2611` : jumelles code-share, même chemin, même
+  numéro — la suite des escales ne les sépare pas et ne le peut pas. Ce
+  qu'elle sépare : un nombre d'escales différent, ou un aéroport intermédiaire
+  au-delà du premier. Gain de rappel, pas correction.
+  Et le risque n'était pas où je le plaçais : une chaîne intruse qui ne couvre
+  pas le tronçon déclaré est rejetée par `is_pinnable`. Une collision coûte un
+  épinglage **perdu**, pas un épinglage faux. Pour le récupérer il faudrait
+  indexer des VARIANTES et laisser `is_pinnable` choisir — non fait, et plus
+  invasif que le gain ne le justifie aujourd'hui.
+- **Deuxième formulation de bagage, trouvée par le run.** Le panneau Avianca
+  dit `'1 free carry-onNo checked bags…'`. Aucun motif ne couvrait
+  « No checked bags », donc `checked = -1` et aucune pénalité : en mode
+  « checked », une offre annonçant l'absence de soute se classait comme si
+  elle en incluait une. Corrigé, avec fixture. Leçon reportable : **les
+  formulations de bagage se découvrent en production, pas en relecture** —
+  deux motifs d'exclusion connus à ce jour, sans aucun mot commun, donc
+  probablement pas les deux derniers.
+- **Reste ouvert : `price-above-displayed` sur les deux offres Avianca**
+  (réservable 945 € > affiché 898 €). Les vols venaient du cache, donc le prix
+  affiché n'était pas contemporain du panneau — c'est la deuxième explication
+  que l'avertissement propose lui-même, et la plus probable. Non tranché : il
+  faudrait un run sans cache pour l'exclure.
 - **Conséquence mesurée sur CDG→LIM** : le seul direct est AF500, qui classe
   9e au score (1137 € contre 898 €) et que `TOP_FLIGHTS_PER_COMBO = 3` coupe ;
   les retours passent par Bogotá ou Montréal. Les correspondances étant

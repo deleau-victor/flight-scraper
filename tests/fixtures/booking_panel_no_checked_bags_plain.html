@@ -1,0 +1,22 @@
+<!--
+Deuxième formulation d'exclusion de la soute, capturée en direct.
+
+Route    : CDG→BOG→LIM (Avianca AV55 + AV51), aller du 2027-04-28
+Capturée : run `main.py` resserré du 2026-10-09
+Locale   : en-US
+
+Intérêt : la première fixture d'exclusion (booking_panel_no_checked_bag.html)
+porte « 1st checked bag available for a fee ». Celle-ci dit la même chose avec
+d'autres mots — « No checked bags » — et ne partage AUCUN mot avec elle.
+
+Le texte est volontairement reproduit COLLÉ, sans espace entre les mentions
+(« 1 free carry-onNo checked bags… »), parce que c'est ainsi que le DOM le
+rend : les noeuds sont adjacents et `_collapse` n'insère rien. Un motif qui
+s'appuierait sur `\b` après « bags » échouerait donc — « bagsFare » n'a pas
+de frontière de mot.
+
+Avant que ce motif existe, ce tarif rendait soute=-1 (inconnu), donc aucune
+pénalité : en mode « checked », une offre annonçant explicitement l'absence
+de soute se classait comme si elle en incluait une.
+-->
+<div class="DGndNd">1 free carry-on<span>No checked bags</span>Fare non-refundable, taxes may be refundable<span>Ticket changes for a fee</span>Baggage conditions apply to your entire trip. Bag fees may be higher at the airport. <a href="#">Avianca bag policy</a></div>
