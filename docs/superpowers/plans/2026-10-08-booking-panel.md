@@ -1063,11 +1063,17 @@ self-transfer est composée de **quatre** billets one-way (`leg1`…`leg4`) : si
 soute manque sur trois d'entre eux, elle se paie trois fois. C'est le biais que
 le modèle initial manquait.
 
-**Lecture de la configuration.** Les constantes sont importées **dans le corps
-de la fonction**, pas au niveau du module. `from config import X` lie le nom à
-l'import : importé en tête, `monkeypatch.setattr(config, "X", ...)` n'aurait
-aucun effet et les tests seraient inertes. C'est le motif déjà employé par
-`main.resolve_hubs`.
+**Lecture de la configuration.** Ce qui rend la constante monkeypatchable est
+l'**accès par attribut** `config.X`, et non l'emplacement de l'import :
+`config.BAGGAGE_X` est résolu à chaque appel, que `import config` soit en tête
+du module ou dans le corps. Le motif à fuir est `from config import X`, qui lie
+le nom **une fois** à l'import — avec lui,
+`monkeypatch.setattr(config, "X", ...)` n'aurait aucun effet et le test serait
+inerte alors qu'il semblerait passer.
+
+L'import reste dans le corps de la fonction pour une autre raison : `utils.py`
+est importé par `config`-dépendants et un import circulaire guette. C'est le
+motif déjà employé par `main.resolve_hubs`.
 
 - [ ] **Step 1: Écrire les tests qui échouent**
 
