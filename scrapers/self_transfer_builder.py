@@ -1,6 +1,7 @@
 """Self-transfer builder : combine 2 vols séparés (avec cache)"""
 
 import time
+import asyncio
 import random
 from datetime import date, timedelta
 from collections import defaultdict
@@ -13,6 +14,7 @@ from config import (
     SELF_TRANSFER_HUBS, MIN_LAYOVER_HOURS, MAX_LAYOVER_HOURS,
     SELF_TRANSFER_MAX_COMBOS, SELF_TRANSFER_LEGS_PER_SEARCH,
     SELF_TRANSFER_TEST_DAY_BEFORE, USE_CACHE,
+    PARALLEL_WORKERS,
 )
 from models import FlightOffer
 from utils import (
@@ -49,6 +51,40 @@ def collect_leg_queries(
                 queries.add((date_aller - timedelta(days=1), dep, hub))
                 queries.add((date_retour + timedelta(days=1), hub, dep))
     return queries
+
+
+async def fetch_legs_async(
+    queries: set[tuple[date, str, str]], *, search=None,
+) -> dict[tuple[date, str, str], list]:
+    """Résout chaque clé exactement une fois, en parallèle.
+
+    Deuxième passe. Le throttle et le cache disque restent ceux de
+    `search_one_way` ; ce qui change, c'est qu'une clé n'est demandée qu'une
+    fois et que les requêtes se recouvrent au lieu de s'enchaîner.
+
+    Un échec isolé donne une liste vide pour cette clé, jamais une exception
+    propagée : une combinaison manquante vaut mieux qu'un run perdu.
+    """
+    search = search or search_one_way
+    semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
+    results: dict[tuple[date, str, str], list] = {}
+    lock = asyncio.Lock()
+
+    async def resolve(key: tuple[date, str, str]):
+        date_dep, from_ap, to_ap = key
+        async with semaphore:
+            try:
+                flights = await asyncio.to_thread(
+                    search, date_dep, from_ap, to_ap, SELF_TRANSFER_LEGS_PER_SEARCH,
+                )
+            except Exception:
+                flights = []
+            await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
+        async with lock:
+            results[key] = flights or []
+
+    await asyncio.gather(*(resolve(key) for key in queries))
+    return results
 
 
 def search_one_way(date_dep: date, from_ap: str, to_ap: str, max_results: int) -> list:

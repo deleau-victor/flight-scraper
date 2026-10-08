@@ -2,11 +2,24 @@
 
 from datetime import date
 
-from scrapers.self_transfer_builder import collect_leg_queries
+from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async
 
 COMBO_A = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
 COMBO_B = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "CUZ")
 COMBO_C = (date(2026, 11, 27), date(2026, 12, 20), 23, "CDG", "LIM")
+
+
+class _Leg:
+    """Objet Flight-like minimal. Les formats de `departure`/`arrival` sont ceux
+    qu'attend `utils.parse_time_str` : '<h>:<m> <AM/PM> on <jour>, <mois> <j>'."""
+
+    def __init__(self, name, price, departure, arrival, duration="2 hr 0 min"):
+        self.name = name
+        self.price = price
+        self.departure = departure
+        self.arrival = arrival
+        self.duration = duration
+        self.stops = 0
 
 
 def test_six_queries_per_combo_and_hub():
@@ -61,3 +74,48 @@ def test_without_day_before_or_after(monkeypatch):
     assert len(queries) == 4
     assert (date(2026, 11, 19), "CDG", "MAD") not in queries
     assert (date(2026, 12, 14), "MAD", "CDG") not in queries
+
+
+async def test_fetch_legs_one_request_per_key():
+    calls = []
+
+    def search(date_dep, from_ap, to_ap, max_results):
+        calls.append((date_dep, from_ap, to_ap))
+        return [_Leg("Test", "€100", "", "")]
+
+    queries = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+
+    assert len(calls) == len(queries) == 8
+    assert len(set(calls)) == len(calls), "aucune clé ne doit être demandée deux fois"
+    assert set(legs) == queries
+
+
+async def test_fetch_legs_isolates_failures():
+    """Une recherche qui lève ne doit pas faire tomber les autres."""
+    def search(date_dep, from_ap, to_ap, max_results):
+        if to_ap == "MAD" and from_ap == "CDG":
+            raise RuntimeError("timeout simulé")
+        return [_Leg("Test", "€100", "", "")]
+
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+
+    assert legs[(date(2026, 11, 20), "CDG", "MAD")] == []
+    assert legs[(date(2026, 11, 20), "MAD", "LIM")] != []
+
+
+async def test_fetch_legs_empty_set():
+    async def _never_called(*a, **k):
+        raise AssertionError("ne doit pas être appelé")
+
+    assert await fetch_legs_async(set(), search=_never_called) == {}
+
+
+async def test_fetch_legs_normalises_none_to_empty_list():
+    def search(date_dep, from_ap, to_ap, max_results):
+        return None
+
+    queries = collect_leg_queries([COMBO_A], ["MAD"])
+    legs = await fetch_legs_async(queries, search=search)
+    assert all(v == [] for v in legs.values())
