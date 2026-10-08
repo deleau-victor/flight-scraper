@@ -20,6 +20,7 @@ import os
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from scrapers.wiki_network import DirectRoute
 
@@ -94,6 +95,36 @@ def seen_carriers_from_csv(path: str) -> set[str]:
     except (OSError, csv.Error):
         return set()
     return out
+
+
+def prune_domestic_gateways(
+    gap: list[DirectRoute], destination_countries: set[str],
+) -> tuple[list[DirectRoute], int]:
+    """Écarte les passerelles situées dans un pays de destination.
+
+    Un aéroport péruvien ne peut pas être un hub self-transfer vers le Pérou :
+    l'écart est dominé par le réseau intérieur de la destination (~52 des 63
+    passerelles mesurées pour LIM), et chacune coûterait une sonde Playwright
+    de ~10 s pour être éliminée par le filtre prix.
+
+    Rend `(écart élagué, nombre de passerelles distinctes écartées)` — le
+    compte porte sur les passerelles, pas sur les liaisons (une passerelle
+    écartée peut porter plusieurs compagnies de l'écart, donc plusieurs
+    `DirectRoute`) : c'est ce qui le rend comparable au nombre de passerelles
+    affiché par ailleurs. Élaguer est une perte d'information volontaire et
+    doit rester visible.
+
+    Plusieurs destinations pouvant être dans des pays différents, une passerelle
+    n'est écartée que si elle est dans l'un d'eux.
+
+    `destination_countries` vide (P17 absent partout) → aucun élagage : on
+    préfère sonder pour rien que risquer d'écarter une passerelle valide.
+    """
+    if not destination_countries:
+        return gap, 0
+    kept = [r for r in gap if r.country not in destination_countries]
+    dropped_gateways = {r.gateway for r in gap} - {r.gateway for r in kept}
+    return kept, len(dropped_gateways)
 
 
 @dataclass(frozen=True)
@@ -263,3 +294,184 @@ async def probe_leg1_prices_async(
             f"{', '.join(sorted(errors))}"
         )
     return best_by_gateway
+
+
+HUB_DISCOVERY_FILE = "data/hub_discovery.json"
+
+
+def _load_discovery(arrival_airports: list[str]) -> list[str] | None:
+    """Hubs en cache, ou None si absent / expiré / périmètre d'arrivées changé.
+
+    Même pattern que `prefilter._load_validity` : un fichier JSON dédié avec son
+    propre TTL, pas `cache.py` qui est câblé sur CACHE_TTL_HOURS (24 h).
+    """
+    from config import HUB_DISCOVERY_TTL_DAYS
+
+    if not os.path.exists(HUB_DISCOVERY_FILE):
+        return None
+    try:
+        with open(HUB_DISCOVERY_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if sorted(data.get("arrivals") or []) != sorted(arrival_airports):
+        return None
+    try:
+        age = datetime.now() - datetime.fromisoformat(data.get("checked_at", ""))
+    except (TypeError, ValueError):
+        return None
+    if age >= timedelta(days=HUB_DISCOVERY_TTL_DAYS):
+        return None
+    hubs = data.get("hubs")
+    return hubs if isinstance(hubs, list) else None
+
+
+def _save_discovery(hubs: list[str], arrival_airports: list[str]) -> None:
+    os.makedirs(os.path.dirname(HUB_DISCOVERY_FILE), exist_ok=True)
+    payload = {
+        "checked_at": datetime.now().isoformat(),
+        "arrivals": sorted(arrival_airports),
+        "hubs": hubs,
+    }
+    try:
+        with open(HUB_DISCOVERY_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        print(f"⚠️  Écriture de {HUB_DISCOVERY_FILE} impossible : {e}")
+
+
+def render_candidates_table(candidates: list[HubCandidate]):
+    """Tableau Rich des passerelles retenues et de ce qui les a motivées."""
+    from rich.table import Table
+
+    table = Table(
+        title="🛰️  Hubs découverts",
+        title_style="bold cyan", header_style="bold", padding=(0, 1),
+    )
+    table.add_column("Hub", style="bold")
+    table.add_column("Compagnies de l'écart")
+    table.add_column("Escales vues", justify="right")
+    table.add_column("Leg-1", justify="right")
+    for c in candidates:
+        table.add_row(
+            c.gateway,
+            ", ".join(c.gap_carriers)[:52],
+            str(c.observed_layovers),
+            f"{c.best_leg1_price:.0f} € depuis {c.best_leg1_from}",
+        )
+    return table
+
+
+async def discover_hubs_async(
+    arrival_airports: list[str], *, force_refresh: bool = False,
+) -> list[str]:
+    """Hubs self-transfer calculés pour ces aéroports d'arrivée.
+
+    Ordre : cache → réseau Wikipédia → écart → signal B → sonde leg-1 →
+    ranking → cache. Tout signal perdu est annoncé.
+    """
+    from datetime import timedelta as _timedelta
+
+    from rich.console import Console
+
+    from config import (
+        DEPARTURE_AIRPORTS, GOOGLE_FLIGHTS_CSV, HUB_MAX_LEG1_PRICE,
+        HUB_PROBE_DATE_OFFSET_DAYS, MAX_DISCOVERED_HUBS, START_DATE,
+        WIKIPEDIA_LANG,
+    )
+    from scrapers.wiki_network import fetch_destination_network
+
+    console = Console()
+    print("\n" + "═" * 80)
+    print(f"{'🛰️  PHASE 0 — DÉCOUVERTE DES HUBS':^80}")
+    print("═" * 80 + "\n")
+
+    if not force_refresh:
+        cached = _load_discovery(arrival_airports)
+        if cached is not None:
+            print(f"📦 Hubs en cache ({HUB_DISCOVERY_FILE}) : {cached}")
+            return cached
+
+    # 1. réseau de vols directs de chaque destination
+    network = []
+    total_unresolved = 0
+    destination_countries: set[str] = set()
+    for arrival in arrival_airports:
+        try:
+            routes, unresolved, country = await asyncio.to_thread(
+                fetch_destination_network, arrival, lang=WIKIPEDIA_LANG,
+            )
+        except Exception as e:
+            print(f"⚠️  Réseau Wikipédia indisponible pour {arrival} : "
+                  f"{type(e).__name__}. Signal A perdu pour cette destination.")
+            continue
+        if not routes:
+            print(f"⚠️  Aucune table de destinations exploitable pour {arrival}. "
+                  f"Signal A perdu pour cette destination.")
+        network.extend(routes)
+        total_unresolved += unresolved
+        if country:
+            destination_countries.add(country)
+        else:
+            print(f"⚠️  Pays inconnu pour {arrival} (P17 absent) : pas d'élagage "
+                  f"par pays pour cette destination.")
+    if total_unresolved:
+        print(f"⚠️  {total_unresolved} destination(s) non résolues en code IATA "
+              f"(ignorées)")
+    print(f"🌐 Réseau direct : {len(network)} liaisons, "
+          f"{len({r.gateway for r in network})} passerelles")
+
+    if not network:
+        print("❌ Aucun réseau obtenu → aucun hub calculable. Phase 3 sera sautée.")
+        return []
+
+    # 2. écart avec ce qu'on voit déjà en billet unique
+    seen = seen_carriers_from_csv(GOOGLE_FLIGHTS_CSV)
+    if not seen:
+        print(f"ℹ️  {GOOGLE_FLIGHTS_CSV} absent ou vide → aucune compagnie connue, "
+              f"tout le réseau est candidat (comportement du premier run)")
+    gap = compute_gap(network, seen)
+    print(f"🔍 Écart : {len(gap)} liaisons portées par des compagnies jamais "
+          f"vues en billet unique ({len(seen)} compagnies connues)")
+
+    gap, pruned = prune_domestic_gateways(gap, destination_countries)
+    if pruned:
+        print(f"🔪 {pruned} passerelle(s) écartée(s) : même pays que la "
+              f"destination, donc inutilisables comme hub self-transfer")
+
+    # 3. signal B
+    layovers = count_observed_layovers()
+    if not layovers:
+        print("ℹ️  Aucune escale en cache → signal B vide, le ranking repose "
+              "sur le prix du leg-1 (normal au premier run après la mise à jour)")
+
+    # 4. filtre C
+    probe_date = START_DATE + _timedelta(days=HUB_PROBE_DATE_OFFSET_DAYS)
+    gateways = sorted({r.gateway for r in gap})
+    print(f"💰 Sonde leg-1 vers {len(gateways)} passerelles "
+          f"depuis {len(DEPARTURE_AIRPORTS)} départs (date témoin {probe_date})")
+    leg1_prices = await probe_leg1_prices_async(
+        gateways, list(DEPARTURE_AIRPORTS), probe_date,
+    )
+
+    # 5. ranking
+    candidates = rank_candidates(
+        gap, layovers, leg1_prices,
+        max_leg1_price=HUB_MAX_LEG1_PRICE, max_hubs=MAX_DISCOVERED_HUBS,
+    )
+    if not candidates:
+        print(f"❌ Aucune passerelle sous {HUB_MAX_LEG1_PRICE} € de leg-1. "
+              f"Augmente HUB_MAX_LEG1_PRICE ou vérifie les sondes.")
+        return []
+
+    console.print(render_candidates_table(candidates))
+    hubs = [c.gateway for c in candidates]
+    _save_discovery(hubs, arrival_airports)
+    print(f"\n💾 {len(hubs)} hubs sauvés dans {HUB_DISCOVERY_FILE} : {hubs}")
+    return hubs
+
+
+def discover_hubs(arrival_airports: list[str], *, force_refresh: bool = False):
+    """Wrapper sync, comme `prefilter_routes` / `run_calendar_picker_scraper`."""
+    return asyncio.run(discover_hubs_async(arrival_airports,
+                                           force_refresh=force_refresh))

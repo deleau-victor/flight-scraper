@@ -60,7 +60,9 @@ CACHE_TTL_HOURS = 24
 ROUTE_VALIDITY_TTL_DAYS = 7
 
 # ============ SELF-TRANSFER ============
-SELF_TRANSFER_HUBS = ["YUL"]
+# None → hubs calculés par Phase 0. Liste non vide → override explicite, Phase 0
+# sautée (utile en debug ou pour reproduire un run passé).
+SELF_TRANSFER_HUBS = None
 MIN_LAYOVER_HOURS = 4
 MAX_LAYOVER_HOURS = 28
 SELF_TRANSFER_MAX_COMBOS = 30
@@ -68,8 +70,13 @@ SELF_TRANSFER_LEGS_PER_SEARCH = 8
 SELF_TRANSFER_TEST_DAY_BEFORE = True
 
 # ============ PHASE 0 — HUB DISCOVERY ============
-MAX_DISCOVERED_HUBS = 6     # au-delà, Phase 3 devient trop longue
-HUB_MAX_LEG1_PRICE = 150    # € A/R ; au-delà, la passerelle ne se rentabilise pas
+USE_HUB_DISCOVERY = True
+HUB_DISCOVERY_TTL_DAYS = 30   # un réseau aérien bouge en semaines, pas en heures
+MAX_DISCOVERED_HUBS = 6       # au-delà, Phase 3 devient trop longue
+HUB_MAX_LEG1_PRICE = 150      # € A/R ; au-delà, la passerelle ne se rentabilise pas
+HUB_PROBE_DATE_OFFSET_DAYS = 30   # date témoin leg-1 = START_DATE + cet offset,
+                                  # pour sonder en milieu de fenêtre, pas au bord
+WIKIPEDIA_LANG = "en"         # les tables EN sont les mieux tenues
 
 # ============ SCORING ============
 COST_PER_HOUR_OVER_REF = 30

@@ -50,6 +50,57 @@ def test_compute_gap_first_run_returns_whole_network():
     assert len(compute_gap(network, set())) == 2
 
 
+from scrapers.hub_discovery import prune_domestic_gateways
+
+
+def test_prune_domestic_gateways_drops_same_country():
+    """Les passerelles du pays de la destination sont écartées : un aéroport
+    péruvien n'est pas un hub self-transfer vers le Pérou.
+
+    CUZ porte deux compagnies de l'écart (deux `DirectRoute`) mais ne doit
+    compter que pour une passerelle écartée : le compte porte sur les
+    passerelles distinctes, pas sur les liaisons, sinon il ne serait plus
+    comparable au nombre de passerelles affiché ailleurs. Avec un compte par
+    liaison (bug corrigé), ce test verrait `pruned == 3`.
+    """
+    gap = [
+        DirectRoute(carrier="A", gateway="MAD", seasonal=False, country="Q29"),
+        DirectRoute(carrier="B", gateway="CUZ", seasonal=False, country="Q419"),
+        DirectRoute(carrier="C", gateway="CUZ", seasonal=False, country="Q419"),
+        DirectRoute(carrier="D", gateway="AQP", seasonal=False, country="Q419"),
+    ]
+    kept, pruned = prune_domestic_gateways(gap, {"Q419"})
+    assert [r.gateway for r in kept] == ["MAD"]
+    assert pruned == 2
+
+
+def test_prune_domestic_gateways_without_country_prunes_nothing():
+    """P17 absent → on préfère sonder pour rien que d'écarter à tort."""
+    gap = [DirectRoute(carrier="A", gateway="MAD", seasonal=False, country="")]
+    kept, pruned = prune_domestic_gateways(gap, set())
+    assert kept == gap
+    assert pruned == 0
+
+
+def test_prune_domestic_gateways_several_destination_countries():
+    """Plusieurs destinations peuvent être dans des pays différents ; une
+    passerelle n'est écartée que si elle est dans l'un d'eux.
+
+    GRU porte deux compagnies de l'écart mais ne doit compter que pour une
+    passerelle écartée (compte par passerelle, pas par liaison — cf.
+    `test_prune_domestic_gateways_drops_same_country`).
+    """
+    gap = [
+        DirectRoute(carrier="A", gateway="MAD", seasonal=False, country="Q29"),
+        DirectRoute(carrier="B", gateway="CUZ", seasonal=False, country="Q419"),
+        DirectRoute(carrier="C", gateway="GRU", seasonal=False, country="Q155"),
+        DirectRoute(carrier="D", gateway="GRU", seasonal=False, country="Q155"),
+    ]
+    kept, pruned = prune_domestic_gateways(gap, {"Q419", "Q155"})
+    assert [r.gateway for r in kept] == ["MAD"]
+    assert pruned == 2
+
+
 def test_seen_carriers_from_csv_reads_carriers_column(tmp_path):
     from scrapers.hub_discovery import seen_carriers_from_csv
 
@@ -345,3 +396,50 @@ async def test_probe_leg1_warns_on_exception_but_stays_silent_on_empty_result(
     assert "⚠️" in out
     assert "MAD" in out
     assert "BCN" not in out
+
+
+def test_discovery_cache_roundtrip(tmp_path, monkeypatch):
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+
+    hub_discovery._save_discovery(["MAD", "BCN"], ["LIM"])
+    assert hub_discovery._load_discovery(["LIM"]) == ["MAD", "BCN"]
+
+
+def test_discovery_cache_expires(tmp_path, monkeypatch):
+    import json
+    from datetime import datetime, timedelta
+
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    stale = (datetime.now() - timedelta(days=60)).isoformat()
+    path.write_text(json.dumps({
+        "checked_at": stale, "arrivals": ["LIM"], "hubs": ["MAD"],
+    }), encoding="utf-8")
+
+    assert hub_discovery._load_discovery(["LIM"]) is None
+
+
+def test_discovery_cache_invalid_when_arrivals_change(tmp_path, monkeypatch):
+    """Changer ARRIVAL_AIRPORTS change le réseau, donc les hubs."""
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    hub_discovery._save_discovery(["MAD"], ["LIM"])
+
+    assert hub_discovery._load_discovery(["LIM", "CUZ"]) is None
+
+
+def test_discovery_cache_corrupt_treated_as_miss(tmp_path, monkeypatch):
+    from scrapers import hub_discovery
+
+    path = tmp_path / "hub_discovery.json"
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE", str(path))
+    path.write_text("{ ceci n'est pas du json", encoding="utf-8")
+
+    assert hub_discovery._load_discovery(["LIM"]) is None

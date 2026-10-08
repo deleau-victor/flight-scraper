@@ -1008,7 +1008,7 @@ Run:
 ```bash
 uv run python -c "
 from scrapers.wiki_network import fetch_destination_network
-routes, unresolved = fetch_destination_network('LIM')
+routes, unresolved, _ = fetch_destination_network('LIM')
 gateways = sorted({r.gateway for r in routes})
 print(f'{len(routes)} routes, {len(gateways)} passerelles, {unresolved} non résolues')
 print('passerelles :', gateways)
@@ -1228,7 +1228,7 @@ from scrapers.wiki_network import fetch_destination_network
 
 seen = seen_carriers_from_csv('data/google_flights.csv')
 print(f'{len(seen)} compagnies vues : {sorted(seen)}')
-network, _ = fetch_destination_network('LIM')
+network, _, _ = fetch_destination_network('LIM')
 gap = compute_gap(network, seen)
 by_gateway = {}
 for r in gap:

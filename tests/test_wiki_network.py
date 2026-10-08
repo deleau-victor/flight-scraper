@@ -65,7 +65,7 @@ def test_missing_table_degrades_with_visible_warning(capsys):
     assert "⚠️" in capsys.readouterr().out
 
 
-def _fetch_factice(reponses):
+def _fake_fetch(reponses):
     """Transport factice : rend les réponses dans l'ordre et enregistre les appels."""
     calls = []
 
@@ -78,7 +78,7 @@ def _fetch_factice(reponses):
 
 
 def test_resolve_airport_article_chains_wikidata():
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"search": [{"title": "Q1142219"}]}},
         {"entities": {"Q1142219": {"sitelinks": {
             "enwiki": {"title": "Jorge Chávez International Airport"}}}}},
@@ -90,14 +90,14 @@ def test_resolve_airport_article_chains_wikidata():
 
 
 def test_resolve_airport_article_returns_none_when_not_found():
-    fetch = _fetch_factice([{"query": {"search": []}}])
+    fetch = _fake_fetch([{"query": {"search": []}}])
     assert resolve_airport_article("ZZZ", fetch=fetch) is None
 
 
 def test_resolve_titles_to_iata_requests_redirects():
     """Sans redirects=1, les deux variantes de titre de Madrid comptent pour
     deux passerelles distinctes et l'écart est faussé. Non négociable."""
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {
             "redirects": [
                 {"from": "Adolfo Suárez Madrid-Barajas Airport",
@@ -117,18 +117,49 @@ def test_resolve_titles_to_iata_requests_redirects():
     ], fetch=fetch)
     assert fetch.calls[0][1]["redirects"] == "1"
     assert result == {
-        "Adolfo Suárez Madrid-Barajas Airport": "MAD",
-        "Adolfo Suárez Madrid–Barajas Airport": "MAD",
+        "Adolfo Suárez Madrid-Barajas Airport": ("MAD", ""),
+        "Adolfo Suárez Madrid–Barajas Airport": ("MAD", ""),
     }
 
 
 def test_resolve_titles_to_iata_skips_entities_without_p238():
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"pages": [
             {"title": "Lima", "pageprops": {"wikibase_item": "Q2868"}}]}},
         {"entities": {"Q2868": {"claims": {}}}},
     ])
     assert resolve_titles_to_iata(["Lima"], fetch=fetch) == {}
+
+
+def test_resolve_titles_to_iata_returns_country():
+    """P17 vient de la même réponse que P238, sans requête supplémentaire."""
+    fetch = _fake_fetch([
+        {"query": {"pages": [
+            {"title": "Madrid Airport", "pageprops": {"wikibase_item": "Q1"}}]}},
+        {"entities": {"Q1": {"claims": {
+            "P238": [{"mainsnak": {"datavalue": {"value": "MAD"}}}],
+            "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q29"}}}}],
+        }}}},
+    ])
+    assert resolve_titles_to_iata(["Madrid Airport"], fetch=fetch) == {
+        "Madrid Airport": ("MAD", "Q29"),
+    }
+    # Un seul appel wbgetentities : le pays ne coûte aucune requête de plus.
+    assert sum(1 for h, p in fetch.calls
+               if p.get("action") == "wbgetentities") == 1
+
+
+def test_resolve_titles_to_iata_tolerates_missing_country():
+    """Une entité sans P17 rend un pays vide, pas une exception."""
+    fetch = _fake_fetch([
+        {"query": {"pages": [
+            {"title": "X Airport", "pageprops": {"wikibase_item": "Q1"}}]}},
+        {"entities": {"Q1": {"claims": {
+            "P238": [{"mainsnak": {"datavalue": {"value": "XXX"}}}]}}}},
+    ])
+    assert resolve_titles_to_iata(["X Airport"], fetch=fetch) == {
+        "X Airport": ("XXX", ""),
+    }
 
 
 def test_fetch_destination_network_composes_the_chain():
@@ -142,25 +173,39 @@ def test_fetch_destination_network_composes_the_chain():
         '<td><a href="/wiki/Barcelona_Airport">Barcelona</a></td></tr>'
         "</table>"
     )
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"search": [{"title": "Q1142219"}]}},
         {"entities": {"Q1142219": {"sitelinks": {"enwiki": {"title": "LIM Article"}}}}},
         {"parse": {"text": table}},
         {"query": {"pages": [
             {"title": "Madrid Airport", "pageprops": {"wikibase_item": "Q1"}},
             {"title": "Barcelona Airport", "pageprops": {"wikibase_item": "Q2"}},
+            {"title": "LIM Article", "pageprops": {"wikibase_item": "Q3"}},
         ]}},
         {"entities": {
-            "Q1": {"claims": {"P238": [{"mainsnak": {"datavalue": {"value": "MAD"}}}]}},
-            "Q2": {"claims": {"P238": [{"mainsnak": {"datavalue": {"value": "BCN"}}}]}},
+            "Q1": {"claims": {
+                "P238": [{"mainsnak": {"datavalue": {"value": "MAD"}}}],
+                "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q29"}}}}],
+            }},
+            "Q2": {"claims": {
+                "P238": [{"mainsnak": {"datavalue": {"value": "BCN"}}}],
+                "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q29"}}}}],
+            }},
+            "Q3": {"claims": {
+                "P238": [{"mainsnak": {"datavalue": {"value": "LIM"}}}],
+                "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q419"}}}}],
+            }},
         }},
     ])
-    routes, unresolved = fetch_destination_network("LIM", fetch=fetch)
+    routes, unresolved, destination_country = fetch_destination_network(
+        "LIM", fetch=fetch,
+    )
     assert unresolved == 0
-    assert {(r.carrier, r.gateway) for r in routes} == {
-        ("Plus Ultra Líneas Aéreas", "MAD"),
-        ("Level", "BCN"),
+    assert {(r.carrier, r.gateway, r.country) for r in routes} == {
+        ("Plus Ultra Líneas Aéreas", "MAD", "Q29"),
+        ("Level", "BCN", "Q29"),
     }
+    assert destination_country == "Q419"
 
 
 def test_fetch_destination_network_counts_unresolved():
@@ -170,25 +215,36 @@ def test_fetch_destination_network_counts_unresolved():
         '<tr><td>Test Air</td><td><a href="/wiki/Une_Ville">Ville</a></td></tr>'
         "</table>"
     )
-    fetch = _fetch_factice([
+    fetch = _fake_fetch([
         {"query": {"search": [{"title": "Q1"}]}},
         {"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "A"}}}}},
         {"parse": {"text": table}},
-        {"query": {"pages": [{"title": "Une Ville",
-                              "pageprops": {"wikibase_item": "Q9"}}]}},
-        {"entities": {"Q9": {"claims": {}}}},
+        {"query": {"pages": [
+            {"title": "Une Ville", "pageprops": {"wikibase_item": "Q9"}},
+            {"title": "A", "pageprops": {"wikibase_item": "Q10"}},
+        ]}},
+        {"entities": {
+            "Q9": {"claims": {}},
+            "Q10": {"claims": {
+                "P238": [{"mainsnak": {"datavalue": {"value": "LIM"}}}],
+                "P17": [{"mainsnak": {"datavalue": {"value": {"id": "Q419"}}}}],
+            }},
+        }},
     ])
-    routes, unresolved = fetch_destination_network("LIM", fetch=fetch)
+    routes, unresolved, destination_country = fetch_destination_network(
+        "LIM", fetch=fetch,
+    )
     assert routes == []
     assert unresolved == 1
+    assert destination_country == "Q419"
 
 
 def test_fetch_destination_network_article_not_found(capsys):
     """Un code IATA sans article résolu n'est pas un aéroport à zéro
-    destination : les deux rendent ([], 0), mais seul le premier est un
+    destination : les deux rendent ([], 0, ""), mais seul le premier est un
     signal perdu — il doit rester visible (pas de dégradation silencieuse)."""
-    fetch = _fetch_factice([{"query": {"search": []}}])
-    assert fetch_destination_network("ZZZ", fetch=fetch) == ([], 0)
+    fetch = _fake_fetch([{"query": {"search": []}}])
+    assert fetch_destination_network("ZZZ", fetch=fetch) == ([], 0, "")
     assert "⚠️" in capsys.readouterr().out
 
 

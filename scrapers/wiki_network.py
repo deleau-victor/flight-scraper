@@ -24,6 +24,7 @@ class DirectRoute:
     carrier: str        # "Plus Ultra Líneas Aéreas"
     gateway: str        # "MAD"
     seasonal: bool
+    country: str = ""   # QID Wikidata du pays de la passerelle, "" si inconnu
 
 
 # Le marqueur saisonnier est balisé <b>Seasonal:</b> dans le HTML de la cellule
@@ -128,13 +129,18 @@ def resolve_airport_article(iata: str, *, fetch=wiki_api_get) -> str | None:
 
 def resolve_titles_to_iata(
     titles: list[str], *, fetch=wiki_api_get, lang: str = "en",
-) -> dict[str, str]:
-    """`{titre d'origine: code IATA}` pour les titres qui résolvent.
+) -> dict[str, tuple[str, str]]:
+    """`{titre d'origine: (code IATA, QID du pays)}` pour les titres qui résolvent.
+
+    Le pays vient de la revendication `P17`, présente dans la même réponse
+    `wbgetentities` que `P238` — aucune requête supplémentaire. Il sert à écarter
+    les passerelles situées dans le pays de la destination, qui ne peuvent pas
+    être des hubs self-transfer.
 
     `redirects=1` est obligatoire : les variantes de titre (trait d'union vs
     tiret demi-cadratin pour Madrid-Barajas) doivent converger, sinon une même
     passerelle compte deux fois. Les titres sans P238 sont simplement absents
-    du résultat.
+    du résultat ; un P17 manquant donne `""`, pas une exception.
     """
     if not titles:
         return {}
@@ -159,48 +165,60 @@ def resolve_titles_to_iata(
             if qid:
                 canonical_to_qid[page["title"]] = qid
 
-    qid_to_iata: dict[str, str] = {}
+    qid_to_iata: dict[str, tuple[str, str]] = {}
     for batch in _batches(sorted(set(canonical_to_qid.values()))):
         response = fetch(_WIKIDATA_HOST, {
             "action": "wbgetentities", "ids": "|".join(batch), "props": "claims",
         })
         for qid, entity in (response.get("entities") or {}).items():
-            claims = (entity.get("claims") or {}).get("P238") or []
-            if not claims:
+            claims = (entity.get("claims") or {})
+            iata_claims = claims.get("P238") or []
+            if not iata_claims:
                 continue
             try:
-                qid_to_iata[qid] = claims[0]["mainsnak"]["datavalue"]["value"]
+                iata = iata_claims[0]["mainsnak"]["datavalue"]["value"]
             except (KeyError, TypeError):
                 continue
+            # P17 est optionnel : une entité sans pays rend "" plutôt que de lever.
+            country = ""
+            country_claims = claims.get("P17") or []
+            if country_claims:
+                try:
+                    country = country_claims[0]["mainsnak"]["datavalue"]["value"]["id"]
+                except (KeyError, TypeError):
+                    country = ""
+            qid_to_iata[qid] = (iata, country)
 
-    out: dict[str, str] = {}
+    out: dict[str, tuple[str, str]] = {}
     for title in unique:
         # Suivre la chaîne normalized → redirects (2 sauts suffisent en pratique)
         canonical = title
         for _ in range(2):
             canonical = aliases.get(canonical, canonical)
-        iata = qid_to_iata.get(canonical_to_qid.get(canonical, ""))
-        if iata:
-            out[title] = iata
+        resolved = qid_to_iata.get(canonical_to_qid.get(canonical, ""))
+        if resolved:
+            out[title] = resolved
     return out
 
 
 def fetch_destination_network(
     iata: str, *, fetch=wiki_api_get, lang: str = "en",
-) -> tuple[list[DirectRoute], int]:
-    """`(routes directes vers `iata`, nombre de destinations non résolues)`.
+) -> tuple[list[DirectRoute], int, str]:
+    """`(routes directes vers `iata`, nombre de destinations non résolues,
+    QID du pays de la destination)`.
 
-    Le second membre alimente l'affichage : une destination non résolue est un
-    signal perdu, il doit être visible.
+    Le deuxième membre alimente l'affichage : une destination non résolue est un
+    signal perdu, il doit être visible. Le troisième permet d'écarter les
+    passerelles du même pays que la destination.
     """
     article = resolve_airport_article(iata, fetch=fetch)
     if article is None:
         # Aucune dégradation silencieuse : un code IATA sans article résolu
         # n'est pas un aéroport sans destinations, c'est un signal perdu —
-        # sinon indiscernable d'un ([], 0) légitime pour l'appelant.
+        # sinon indiscernable d'un ([], 0, "") légitime pour l'appelant.
         print(f"⚠️  Aucun article Wikipédia résolu pour le code IATA {iata} : "
               "réseau de destinations introuvable.")
-        return [], 0
+        return [], 0, ""
 
     page = fetch(f"{lang}.wikipedia.org", {
         "action": "parse", "page": article, "prop": "text",
@@ -209,21 +227,25 @@ def fetch_destination_network(
     rows = parse_destinations_table(_destinations_table(html))
 
     titles = [title for _, title, _ in rows]
-    title_to_iata = resolve_titles_to_iata(titles, fetch=fetch, lang=lang)
+    title_to_iata = resolve_titles_to_iata(
+        titles + [article], fetch=fetch, lang=lang,
+    )
+    destination_country = title_to_iata.get(article, ("", ""))[1]
 
     routes: list[DirectRoute] = []
     unresolved = 0
     for carrier, title, seasonal in rows:
-        gateway = title_to_iata.get(title)
-        if gateway is None:
+        resolved = title_to_iata.get(title)
+        if resolved is None:
             unresolved += 1
             continue
+        gateway, country = resolved
         if gateway == iata:        # la destination elle-même, pas une passerelle
             continue
         routes.append(DirectRoute(
-            carrier=carrier, gateway=gateway, seasonal=seasonal,
+            carrier=carrier, gateway=gateway, seasonal=seasonal, country=country,
         ))
-    return routes, unresolved
+    return routes, unresolved, destination_country
 
 
 def _destinations_table(html: str) -> str:

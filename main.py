@@ -196,6 +196,20 @@ def main_force_prefilter():
     prefilter_routes(force_refresh=True)
 
 
+def main_discover_hubs():
+    """Phase 0 seule : affiche les hubs calculés et ce qui les motive."""
+    from config import ARRIVAL_AIRPORTS
+    from scrapers.hub_discovery import discover_hubs
+    discover_hubs(list(ARRIVAL_AIRPORTS))
+
+
+def main_force_hubs():
+    """Recalcule les hubs en ignorant le cache."""
+    from config import ARRIVAL_AIRPORTS
+    from scrapers.hub_discovery import discover_hubs
+    discover_hubs(list(ARRIVAL_AIRPORTS), force_refresh=True)
+
+
 def main_cache_stats():
     from cache import cache_stats
     cache_stats()
@@ -211,6 +225,8 @@ def print_usage():
     print("  python main.py --from-csv            # Re-rank depuis CSVs (instantané)")
     print("  python main.py --clear-cache         # Vide le cache")
     print("  python main.py --force-prefilter     # Force un nouveau préfiltrage")
+    print("  python main.py --discover-hubs       # Phase 0 seule : hubs calculés + justification")
+    print("  python main.py --force-hubs          # Force un recalcul des hubs")
     print("  python main.py --cache-stats         # Stats du cache")
     print("  python main.py --help                # Cette aide")
 
@@ -234,6 +250,10 @@ if __name__ == "__main__":
             main_force_prefilter()
         elif cmd == "--cache-stats":
             main_cache_stats()
+        elif cmd == "--discover-hubs":
+            main_discover_hubs()
+        elif cmd == "--force-hubs":
+            main_force_hubs()
         elif cmd in ("-h", "--help"):
             print_usage()
         else:
