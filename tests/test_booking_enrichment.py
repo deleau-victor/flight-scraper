@@ -197,6 +197,23 @@ def test_apply_panels_keeps_the_displayed_price_auditable():
     assert enriched.prix_reservable == 571.0
 
 
+def test_apply_panels_recomputes_prix_total_from_the_bookable_price():
+    """C1 — le bug de revue de branche : `score` bascule sur le réservable,
+    `prix_total` restait périmé sur l'affiché.
+
+    Reproduit le scénario mesuré : billet=676 €, transport=30+20=50 €,
+    total affiché (périmé) 726 €. Sans la ligne qui recalcule `prix_total`
+    depuis le prix réservable dans `apply_panels`, ce test échoue : le total
+    resterait à 726 € au lieu des 621 € réels (571 réservable + 50 transport).
+    """
+    enriched = apply_panels(
+        offer(prix_billet=676.0, transport_cost=30, arrival_transport_cost=20,
+              prix_total=726.0),
+        [PANEL], requirement="checked",
+    )
+    assert enriched.prix_total == 621.0
+
+
 def test_apply_panels_sums_the_price_over_several_tickets():
     """Un self-transfer paie chaque billet — et décroche une remise sur chacun."""
     cheap = BookingPanel(

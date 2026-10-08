@@ -182,6 +182,16 @@ def apply_panels(
         booking_options=format_booking_options([p.options for p in panels]),
         baggage_penalty=penalty,
         baggage_detail=detail,
+        # Recalculé depuis le prix RÉSERVABLE, comme `score` juste en dessous —
+        # sans cette ligne, `prix_total` reste périmé sur le prix affiché alors
+        # que le classement a déjà basculé sur le réservable (c'est le bug
+        # C1 de la revue de branche : le bandeau « Meilleur prix total » de
+        # reporting.py se remet alors à trier sur le prix qu'on ne veut plus
+        # trier). RENVERSER CE CHOIX revient à retirer cette seule ligne et à
+        # réintroduire `prix_total=offer.prix_total` (ou à l'omettre du
+        # `replace`, ce qui le laisserait inchangé) — décision du propriétaire
+        # du projet, pas un détail d'implémentation à redécouvrir.
+        prix_total=bookable + offer.transport_cost + offer.arrival_transport_cost,
         score=calculate_score(
             bookable, offer.duree_min, offer.nb_escales,
             offer.from_airport, offer.to_airport,
