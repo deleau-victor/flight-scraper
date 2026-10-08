@@ -427,7 +427,36 @@ distinctes doivent rester distinguables.
 | Texte de bagage non reconnu | `-1` et avertissement **citant le texte brut**, pour pouvoir en faire une fixture |
 | Prix du panneau très éloigné du prix de l'offre | avertissement : Google a peut-être rendu un autre itinéraire |
 | Itinéraire avec escale (hors périmètre v1) | non enrichi, compté et annoncé dans le récapitulatif |
-| Self-transfer dont un tronçon sur quatre échoue | l'offre reste enrichie partiellement ; les billets non lus gardent leur prix affiché et ne contribuent aucune pénalité, et le récapitulatif dit **combien** de billets ont été lus |
+| Self-transfer dont un billet sur quatre échoue | **tout ou rien** : l'offre garde son prix affiché, et l'avertissement dit combien de billets sur combien ont été lus |
+
+### 8.1 Pourquoi le tout-ou-rien, et non l'enrichissement partiel
+
+Une version antérieure de cette spec autorisait l'enrichissement partiel d'une
+offre multi-billets. C'était une erreur, découverte en écrivant
+l'orchestration : une offre self-transfer **additionne** ses quatre billets. En
+sommer trois et laisser le quatrième au prix affiché est impossible, parce que
+l'offre ne porte que son prix **total** — le prix affiché de chaque tronçon
+n'est conservé nulle part.
+
+Sommer trois panneaux sur quatre produirait donc un `prix_reservable`
+artificiellement bas, et ferait remonter l'offre en tête du classement pour une
+raison fausse. Une offre non enrichie est honnête ; une offre à moitié enrichie
+est un mensonge.
+
+### 8.2 Divergence de prix : deux signaux distincts
+
+Le prix affiché par Google correspond, dans toutes les mesures, à la ligne de
+la compagnie dans le panneau — le minimum lui est donc toujours inférieur ou
+égal. Deux anomalies méritent un avertissement :
+
+- `prix_reservable > prix_billet` : structurellement impossible. Google a
+  probablement rendu un **autre itinéraire** que celui qu'on a classé.
+- remise supérieure à `BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT` : les remises
+  mesurées plafonnent à 15,5 %. Au-delà du seuil, le doute porte de nouveau sur
+  l'identité de l'itinéraire rendu.
+
+Dans les deux cas on avertit sans corriger : l'offre reste classée sur ce qui a
+été lu, mais l'anomalie est nommée.
 
 Les avertissements s'agrègent en un récapitulatif de fin de passe, comme le
 fait déjà `fast_flights_scraper` avec son `tracker`.
@@ -497,6 +526,8 @@ USE_BOOKING_PANEL = True
 BOOKING_PANEL_TOP_N = 25          # aligné sur TOP_COMBOS_PHASE2
 BOOKING_PANEL_LOCALE = "en-US"    # figée : le patch force déjà en-US pour
                                   # éviter les variations régionales de format
+BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT = 0.40   # au-delà, on doute de
+                                  # l'identité de l'itinéraire rendu (§8.2)
 
 # Ce que l'utilisateur emporte (§5)
 BAGGAGE_REQUIREMENT = "checked"   # "cabin" | "checked"
