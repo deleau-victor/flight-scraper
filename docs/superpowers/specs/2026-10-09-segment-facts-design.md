@@ -60,7 +60,7 @@ une déduction correcte tirée d'une prémisse fausse.
 | --- | --- | --- | --- | --- |
 | `[3]` / `[6]` | IATA départ / arrivée | 17/17 | 17/17 | fiable |
 | `[4]` / `[5]` | noms complets d'aéroports | 17/17 | 17/17 | fiable |
-| `[8]` / `[10]` | heure départ / arrivée, `[h, m]` | 17/17 | 17/17 | fiable |
+| `[8]` / `[10]` | heure départ / arrivée, `[h, m]` — **zéros de fin omis, heure 0 = `None`** : `[8]` = 08:00, `[None, 45]` = 00:45 (19/19 cohérents avec `[11]`) | 17/17 | 17/17 | fiable si `_hm` lit ces formes |
 | `[11]` | durée du segment, minutes | 17/17 | 17/17 | fiable |
 | `[14]` / `[30]` | espace aux jambes, `'30 in'` / `'30 inches'` | 17/17 · 16/17 | 16/17 | souvent |
 | `[15]` | transporteur **opérant** | 17/17 | **5/17** | c'est son sens |
@@ -415,8 +415,10 @@ C'est l'application du principe déjà approuvé pour l'architecture : « tout l
 formatage vit en C#/React, pas dans le contrat ». Même raison pour `o.saving` :
 le pipeline expose `prix` et `prix_reservable`, le **signe** de leur différence
 est l'affaire de l'interface — y compris quand il est négatif, cas mesuré le
-2026-10-09 (945 € réservable contre 898 € affiché, prix affiché venant du cache
-donc non contemporain du panneau).
+2026-10-09 (945 € réservable contre 898 € affiché). Le signe n'est **pas
+garanti** : mesuré dépendant de la route, et reproduit avec le cache
+désactivé, ce qui exclut l'explication par un prix affiché non contemporain
+du panneau.
 
 ---
 
@@ -428,8 +430,9 @@ Cinq tests, chacun attaché à une mesure de §2 — plus un correctif de fixtur
    **23** champs ; le réel en a 26 ou 33. Elle gagne les dix champs mesurés,
    **et** une variante courte à 26 champs, sinon toute la suite valide une forme
    que Google n'envoie jamais.
-2. **Nœud court.** Un nœud de 26 champs rend `co2_grams = None` et
-   `legroom = None`, sans lever.
+2. **Nœud court.** Un nœud de 26 champs rend `co2_grams = None`, sans lever.
+   `legroom` se lit à `sg[14]`, présent sur les 26 champs comme sur les 33
+   (§2.2, 17/17) : il n'est **pas** `None` sur un nœud court.
 3. **Les faits ne coûtent pas l'identité.** Un `sg[8]` malformé laisse la chaîne
    intacte, avec des faits vides et un avertissement — c'est la contrainte §4.3,
    et sans ce test elle n'est qu'une intention.
