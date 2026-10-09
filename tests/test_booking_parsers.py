@@ -169,14 +169,33 @@ def test_extract_segments_falls_back_to_the_single_segment_without_a_chain_index
 
 # ─── parse_segment_chains : lecture directe du blob ds:1 ───
 
-def _chain_segment(frm, to, carrier, number, ymd):
-    """Un segment de chaîne synthétique minimal : juste assez de forme pour
-    satisfaire `_is_chain_segment` (longueur > 22, IATA en [3]/[6], liste
-    d'au moins 2 éléments en [22])."""
-    node = [None] * 23
+def _chain_segment(frm, to, carrier, number, ymd, *,
+                   dep_time=(8, 55), arr_time=(13, 5), duration=670,
+                   aircraft="Boeing 787", operating=None, legroom="30 in",
+                   co2_grams=502379, length=33):
+    """Un segment de chaîne synthétique, à la forme RÉELLE.
+
+    `length` existe parce que les nœuds mesurés font 33 champs ou 26 : un
+    nœud court passe le filtre `_is_chain_segment` (qui n'exige que
+    `len > 22`) et n'a ni index 30 ni 31. Construire uniquement des nœuds
+    longs ferait passer les tests sur une forme que Google n'envoie pas.
+    """
+    node = [None] * length
     node[3], node[6] = frm, to
+    node[4], node[5] = f"{frm} International", f"{to} International"
+    node[8], node[10] = list(dep_time), list(arr_time)
+    node[11] = duration
+    if length > 14:
+        node[14] = legroom
+    node[15] = operating
+    if length > 17:
+        node[17] = aircraft
     node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
+    node[21] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
     node[22] = [carrier, number, None, carrier]
+    if length > 31:
+        node[30] = legroom.replace("in", "inches")
+        node[31] = co2_grams
     return node
 
 
