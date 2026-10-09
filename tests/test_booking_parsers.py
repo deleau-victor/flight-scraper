@@ -990,7 +990,7 @@ def test_a_failure_to_read_facts_never_costs_an_identity(monkeypatch, capsys):
     assert "chains-dropped" not in out
 
 
-def test_the_co2_unit_is_grams_checked_against_the_dom():
+def test_the_co2_unit_is_grams():
     """Rien dans le blob ne documente l'unité de sg[31]. Ce qui l'établit,
     c'est la concordance avec le « N kg CO2e » que le DOM annonce pour la
     même ligne — mesuré 8 fois sur 8, à ±0 kg.
@@ -1155,3 +1155,108 @@ def test_a_layover_across_short_form_times_is_derived_not_borrowed_from_the_dom(
            '"Layover (1 of 1) is a 3 hr 20 min layover at El Dorado '
            'International Airport in Bogotá.">3 hr 20 min</div> BOG</div></li>')
     assert _with_layovers(facts, row)[0].layover_after_min == 90
+
+
+# ─── drapeaux d'avertissement du blob : une cause, un drapeau, une fois ───
+
+# UN seul ensemble, comme `_ALL_WARNED_FLAGS` de test_layover_extraction.py : le
+# prochain drapeau est une ligne à ajouter ici, et chaque test en déduit ses
+# voisins par `- {le_sien}`.
+_ALL_CHAIN_FLAGS = frozenset({
+    "_chain_blob_warned",
+    "_chain_dropped_warned",
+    "_chain_collision_warned",
+    "_chain_operating_warned",
+    "_chain_facts_warned",
+})
+
+
+def _reset_chain_flags(monkeypatch, own):
+    import scrapers.booking_panel as booking_panel
+
+    for name in _ALL_CHAIN_FLAGS:
+        monkeypatch.setattr(booking_panel, name, False)
+    return sorted(_ALL_CHAIN_FLAGS - {own})
+
+
+def _assert_warns_once_alone(booking_panel, capsys, own, others, trigger, text):
+    """`trigger()` deux fois : un seul message, son drapeau levé, aucun autre
+    bougé."""
+    trigger()
+    assert text in capsys.readouterr().out
+    assert getattr(booking_panel, own) is True
+    trigger()
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(booking_panel, name) is False, name
+
+
+def test_chain_blob_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+
+    others = _reset_chain_flags(monkeypatch, "_chain_blob_warned")
+    html = "AF_initDataCallback({key: 'ds:1', hash: '1', data:[NOT, JSON], sideChannel: {}});"
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_blob_warned", others,
+        lambda: parse_segment_chains(html), "blob ds:1 présent mais illisible",
+    )
+
+
+def test_chain_dropped_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+
+    others = _reset_chain_flags(monkeypatch, "_chain_dropped_warned")
+    broken_segment = _chain_segment("MAD", "LIM", "PU", "301", "20261120")
+    broken_segment[20] = [2026, 11]
+    html = _chain_blob_html([[broken_segment]])
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_dropped_warned", others,
+        lambda: parse_segment_chains(html), "chains-dropped:1/1",
+    )
+
+
+def test_chain_collision_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+
+    others = _reset_chain_flags(monkeypatch, "_chain_collision_warned")
+    twins = [
+        [_chain_segment("CDG", "BCN", "VY", "8061", "20261120"),
+         _chain_segment("BCN", "LIM", carrier, "2611", "20261120")]
+        for carrier in ("LL", "IB")
+    ]
+    html = _chain_blob_html(twins)
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_collision_warned", others,
+        lambda: parse_segment_chains(html), "clé en double",
+    )
+
+
+def test_chain_operating_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    others = _reset_chain_flags(monkeypatch, "_chain_operating_warned")
+    node = _chain_segment(
+        "CDG", "BCN", "VY", "8061", "20270428",
+        operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
+    )
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_operating_warned", others,
+        lambda: _facts_from_chain_node(node), "2 transporteurs",
+    )
+
+
+def test_chain_facts_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import parse_segment_index
+
+    def _exploding_facts(node):
+        raise ValueError("forme inattendue")
+
+    others = _reset_chain_flags(monkeypatch, "_chain_facts_warned")
+    monkeypatch.setattr(booking_panel, "_facts_from_chain_node", _exploding_facts)
+    html = _chain_blob_html([[_chain_segment("CDG", "LIM", "AF", "500", "20270428")]])
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_facts_warned", others,
+        lambda: parse_segment_index(html), "lecture des faits en échec",
+    )

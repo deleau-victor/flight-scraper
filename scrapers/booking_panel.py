@@ -301,17 +301,20 @@ def _facts_from_chain_node(node: list) -> SegmentFacts:
     name = flight[3] if isinstance(flight, list) and len(flight) > 3 else None
     co2 = _at(node, 31)
     legroom = _at(node, 14)
+    duration = _at(node, 11)
+    from_airport = _at(node, 4)
+    to_airport = _at(node, 5)
     return SegmentFacts(
         dep_time=_hm(_at(node, 8)),
         arr_time=_hm(_at(node, 10)),
         dep_date=dep_date,
         arr_date=_ymd(_at(node, 21)),
-        duration_min=_at(node, 11) if isinstance(_at(node, 11), int) else None,
+        duration_min=duration if isinstance(duration, int) else None,
         aircraft=aircraft if isinstance(aircraft, str) and aircraft else None,
         operating=_operating_from(node, dep_date),
         carrier_name=name if isinstance(name, str) and name else None,
-        from_airport=_at(node, 4) if isinstance(_at(node, 4), str) else None,
-        to_airport=_at(node, 5) if isinstance(_at(node, 5), str) else None,
+        from_airport=from_airport if isinstance(from_airport, str) else None,
+        to_airport=to_airport if isinstance(to_airport, str) else None,
         legroom=legroom if isinstance(legroom, str) and legroom else None,
         co2_grams=co2 if isinstance(co2, int) else None,
     )
@@ -1153,7 +1156,7 @@ def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
 
 
 def is_pinnable(leg: TfsLeg) -> bool:
-    """Vrai si les segments couvrent le tronçon de bout en bout.
+    """Vrai si les segments couvrent le tronçon de bout en bout, sans trou.
 
     Google n'expose que le premier segment de chaque tronçon : un tronçon à
     escale est donc décrit partiellement. L'épingler produirait un itinéraire
@@ -1165,6 +1168,7 @@ def is_pinnable(leg: TfsLeg) -> bool:
     return (
         leg.segments[0].from_iata == leg.from_iata
         and leg.segments[-1].to_iata == leg.to_iata
+        and _is_contiguous(leg.segments)
     )
 
 

@@ -320,6 +320,9 @@ _ALL_WARNED_FLAGS = frozenset({
     "_layover_mismatch_warned",
     "_layover_disagreement_warned",
     "_dom_layover_missing_warned",
+    "_dom_layover_partial_warned",
+    "_dom_layover_unexpected_warned",
+    "_dom_layover_duplicate_warned",
     "_facts_exception_warned",
     "_facts_mismatch_warned",
 })
@@ -595,13 +598,13 @@ def test_a_misaligned_dom_duration_is_never_stored(monkeypatch, capsys):
     import fast_flights_patch as patch
     from scrapers.booking_panel import SegmentFacts
 
-    monkeypatch.setattr(patch, "_dom_layover_missing_warned", False)
+    monkeypatch.setattr(patch, "_dom_layover_partial_warned", False)
     out = patch._with_layovers(
         (SegmentFacts(), SegmentFacts(), SegmentFacts()),
         _row((1, 2, ""), (2, 2, "2 hr 15 min")),
     )
     assert [f.layover_after_min for f in out] == [None, 135, None]
-    assert "inopérant ou partiel" in capsys.readouterr().out
+    assert "partiel ou désaligné" in capsys.readouterr().out
 
 
 def test_the_dom_duration_reaches_reconcile_when_nothing_is_derived(monkeypatch, capsys):
@@ -630,3 +633,137 @@ def test_a_derived_vs_dom_disagreement_through_with_layovers(monkeypatch, capsys
     assert out[0].layover_after_min == 280
     msg = capsys.readouterr().out
     assert "280" in msg and "135" in msg
+
+
+def test_a_partial_dom_cross_check_warns_once_per_process(monkeypatch, capsys):
+    """Le DOM n'annonce lisiblement qu'une escale sur deux : cause distincte
+    de « rien annoncé », donc drapeau distinct."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    facts = (SegmentFacts(), SegmentFacts(), SegmentFacts())
+    others = _others_unmoved(patch, monkeypatch, "_dom_layover_partial_warned")
+    row = _row((1, 2, ""), (2, 2, "2 hr 15 min"))
+
+    patch._with_layovers(facts, row)
+    assert "partiel ou désaligné" in capsys.readouterr().out
+    assert patch._dom_layover_partial_warned is True
+    patch._with_layovers(facts, row)
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(patch, name) is False, name
+
+
+def test_a_direct_row_whose_dom_announces_layovers_is_questioned(monkeypatch, capsys):
+    """Le blob dit « direct », le DOM annonce une escale : même classe
+    d'erreur d'alignement que les autres, et auparavant jamais questionnée."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    others = _others_unmoved(patch, monkeypatch, "_dom_layover_unexpected_warned")
+    row = _row((1, 1, "2 hr 15 min"))
+
+    patch._with_layovers((SegmentFacts(),), row)
+    assert "vol direct" in capsys.readouterr().out
+    assert patch._dom_layover_unexpected_warned is True
+    patch._with_layovers((SegmentFacts(),), row)
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(patch, name) is False, name
+
+
+def _dup_row(*durations):
+    """Deux `div.sSHqwe` de MÊME index N=1 sur M=1 ; `durations` = textes."""
+    inner = "".join(
+        f'<div class="sSHqwe" aria-label="Layover (1 of 1) is a {d} layover '
+        f'at X.">x</div>' for d in durations
+    )
+    return f'<li><div class="BbR8Ec"><div class="EfT7Ae">stop</div>{inner}</div></li>'
+
+
+def test_a_duplicate_layover_index_keeps_the_first_readable_value(monkeypatch, capsys):
+    """Deux durées lisibles et DIFFÉRENTES pour le même N : dernier-gagne
+    laissait la longueur juste, aucun None, donc aucun avertissement — et la
+    mauvaise valeur partait en base. 2 h 15 d'abord, 5 h 40 ensuite : seule
+    la première doit survivre, et le conflit s'annonce une fois."""
+    from fast_flights_patch import extract_dom_layover_minutes
+    import fast_flights_patch as patch
+
+    others = _others_unmoved(patch, monkeypatch, "_dom_layover_duplicate_warned")
+    row = _dup_row("2 hr 15 min", "5 hr 40 min")
+
+    assert extract_dom_layover_minutes(row) == [135]
+    out = capsys.readouterr().out
+    assert "135" in out and "340" in out and "n°1" in out
+    assert patch._dom_layover_duplicate_warned is True
+    assert extract_dom_layover_minutes(row) == [135]
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(patch, name) is False, name
+
+
+def test_a_duplicate_layover_index_with_equal_or_unreadable_copy_is_quiet(
+    monkeypatch, capsys,
+):
+    import fast_flights_patch as patch
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    others = _others_unmoved(patch, monkeypatch, "_dom_layover_duplicate_warned")
+    assert extract_dom_layover_minutes(_dup_row("2 hr 15 min", "2 hr 15 min")) == [135]
+    assert capsys.readouterr().out == ""
+    # première illisible : la première LISIBLE gagne
+    unreadable_first = (
+        '<li><div class="BbR8Ec"><div class="sSHqwe" aria-label="Layover (1 of 1) '
+        'est illisible."></div><div class="sSHqwe" aria-label="Layover (1 of 1) '
+        'is a 2 hr 15 min layover at X."></div></div></li>'
+    )
+    assert extract_dom_layover_minutes(unreadable_first) == [135]
+    assert capsys.readouterr().out == ""
+    assert patch._dom_layover_duplicate_warned is False
+
+
+def test_the_disagreement_warning_names_the_itinerary_and_the_layover(
+    monkeypatch, capsys,
+):
+    """235 min d'écart sans nom d'itinéraire ni d'escale coûte une enquête
+    entière. Le message doit porter la première jambe, l'escale et son
+    aéroport, et le désaccord doit être compté même quand il n'est pas
+    affiché."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts, SegmentRef
+
+    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
+    monkeypatch.setattr(patch, "_layover_disagreement_count", 0)
+    refs = (
+        SegmentRef(from_iata="CDG", to_iata="BOG", carrier="AV",
+                   number="55", date="2027-04-28"),
+        SegmentRef(from_iata="BOG", to_iata="LIM", carrier="AV",
+                   number="51", date="2027-04-28"),
+    )
+    before = SegmentFacts(arr_time=(13, 5), arr_date="2027-04-28",
+                          to_airport="El Dorado International Airport")
+    after = SegmentFacts(dep_time=(17, 45), dep_date="2027-04-28")
+    row = _row((1, 1, "2 hr 15 min"))
+
+    patch._with_layovers((before, after), row, refs)
+    out = capsys.readouterr().out
+    assert "CDG-BOG AV55 2027-04-28" in out
+    assert "BOG" in out and "El Dorado International Airport" in out
+    assert "1er désaccord" in out
+
+    patch._with_layovers((before, after), row, refs)
+    assert capsys.readouterr().out == ""
+    assert patch._layover_disagreement_count == 2
+
+
+def test_a_single_unreadable_layover_on_a_one_stop_row_is_a_partial_cross_check(
+    monkeypatch, capsys,
+):
+    """Une seule correspondance dont le label est illisible : `[None]` a la
+    bonne longueur, seul le `None` trahit le trou."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    _others_unmoved(patch, monkeypatch, "_dom_layover_partial_warned")
+    patch._with_layovers((SegmentFacts(), SegmentFacts()), _row((1, 1, "")))
+    assert "partiel ou désaligné" in capsys.readouterr().out

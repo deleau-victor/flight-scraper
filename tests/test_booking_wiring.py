@@ -523,7 +523,11 @@ def test_cached_flight_without_facts_loads_as_empty():
 def test_an_older_csv_without_the_facts_column_still_loads(tmp_path):
     """L'utilisateur a des CSV écrits avant ce plan, et `main_from_csv` les
     relit. Une colonne absente doit valoir « aucun fait », pas KeyError —
-    sinon ce plan casse des données existantes pour un champ décoratif."""
+    sinon ce plan casse des données existantes pour un champ décoratif.
+
+    Ce qui l'évite est la valeur par défaut du dataclass `FlightOffer` :
+    `load_flights_from_csv` ne lit plus la colonne, `FlightOffer(**row)` pose
+    « aucun fait » toute seule."""
     import csv
 
     from models import FlightOffer, load_flights_from_csv, save_flights_to_csv

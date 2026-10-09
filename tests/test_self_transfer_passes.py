@@ -603,3 +603,18 @@ def test_the_layover_floor_is_read_at_call_time(monkeypatch):
     monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "cabin")
     monkeypatch.setattr(config, "MIN_LAYOVER_HOURS_CABIN", 3.0)
     assert min_layover_minutes() == 180
+
+
+def test_an_unknown_baggage_requirement_raises_instead_of_taking_the_cabin_floor(
+    monkeypatch,
+):
+    """`compute_baggage_penalty` lève sur la même entrée. Se replier en
+    silence sur le plancher CABIN (150 min, le plus court) écrirait des
+    offres sur des correspondances que le réglage aurait dû exclure."""
+    import config
+    import pytest
+    from utils import min_layover_minutes
+
+    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "chekced")
+    with pytest.raises(ValueError, match="BAGGAGE_REQUIREMENT inconnu"):
+        min_layover_minutes()

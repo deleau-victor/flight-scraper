@@ -211,6 +211,15 @@ def min_layover_minutes() -> int:
     """
     import config
 
+    if config.BAGGAGE_REQUIREMENT not in _BAGGAGE_REQUIREMENTS:
+        # Même message que `compute_baggage_penalty`. Un repli silencieux sur
+        # le plancher CABIN (2 h 30, le plus court donc le plus risqué)
+        # écrirait des offres self-transfer que le réglage de l'utilisateur
+        # aurait dû exclure.
+        raise ValueError(
+            f"BAGGAGE_REQUIREMENT inconnu : {config.BAGGAGE_REQUIREMENT!r} "
+            f"(attendu l'un de {sorted(_BAGGAGE_REQUIREMENTS)})"
+        )
     hours = (
         config.MIN_LAYOVER_HOURS_CHECKED
         if config.BAGGAGE_REQUIREMENT == "checked"

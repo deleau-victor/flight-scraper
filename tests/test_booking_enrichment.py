@@ -477,10 +477,10 @@ def test_the_stage_survives_a_csv_round_trip(tmp_path):
 
     path = tmp_path / "ranking.csv"
     save_flights_to_csv(
-        [offer(enrichment_stage="return-segments:mismatch")], str(path)
+        [offer(enrichment_stage="partial:2/4 billets lus")], str(path)
     )
     (reloaded,) = load_flights_from_csv(str(path))
-    assert reloaded.enrichment_stage == "return-segments:mismatch"
+    assert reloaded.enrichment_stage == "partial:2/4 billets lus"
 
 
 def test_a_stageless_call_does_not_erase_an_earlier_reason():

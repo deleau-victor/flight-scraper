@@ -303,10 +303,37 @@ def extract_dom_layover_minutes(row_html: str) -> list[int | None]:
         total = max(total, m, n)
         dur = _DOM_LAYOVER_RE.search(label)
         if dur is None or (dur.group(1) is None and dur.group(2) is None):
-            by_index[n] = None
+            minutes = None
         else:
-            by_index[n] = int(dur.group(1) or 0) * 60 + int(dur.group(2) or 0)
+            minutes = int(dur.group(1) or 0) * 60 + int(dur.group(2) or 0)
+        # Un index N en double : on garde la PREMIÈRE valeur lisible, comme
+        # `_chain_collision_warned` pour les chaînes. Dernier-gagne écraserait
+        # sans rien dire, la longueur de la liste resterait juste, aucun None
+        # n'apparaîtrait — et `_with_layovers` ne dirait rien non plus.
+        previous = by_index.get(n)
+        if previous is None:
+            by_index[n] = minutes
+        elif minutes is not None and minutes != previous:
+            _warn_dom_layover_duplicate(n, previous, minutes)
     return [by_index.get(n) for n in range(1, total + 1)]
+
+
+# Drapeau du doublon d'index : deux `div.sSHqwe` portant le même N avec deux
+# durées lisibles DIFFÉRENTES. Une cause, un drapeau.
+_dom_layover_duplicate_warned = False
+
+
+def _warn_dom_layover_duplicate(n: int, kept: int, ignored: int) -> None:
+    global _dom_layover_duplicate_warned
+
+    if _dom_layover_duplicate_warned:
+        return
+    _dom_layover_duplicate_warned = True
+    print(
+        f"⚠️  escale : le DOM annonce deux fois l'escale n°{n} avec des "
+        f"durées différentes ({kept} min puis {ignored} min) — la première "
+        f"est retenue (avertissement unique par process)."
+    )
 
 
 # Drapeau propre à l'arbitrage des escales : il ne consomme aucun de ceux des
@@ -317,26 +344,46 @@ _layover_disagreement_warned = False
 # rend aucune durée. Sans lui, une reformulation côté Google tuerait le
 # recoupement en silence sur toutes les lignes.
 _dom_layover_missing_warned = False
+# Deux autres causes de recoupement dégradé, chacune son drapeau : le DOM
+# n'annonce qu'une partie des escales (ou les désaligne), et le DOM annonce
+# des escales sur une ligne que le blob dit directe.
+_dom_layover_partial_warned = False
+_dom_layover_unexpected_warned = False
 
 
-def reconcile_layover_minutes(*, derived: int | None, from_dom: int | None) -> int | None:
+_layover_disagreement_count = 0
+
+
+def reconcile_layover_minutes(
+    *, derived: int | None, from_dom: int | None, where: str = "",
+) -> int | None:
     """Arbitre entre les deux sources d'une durée d'escale.
 
-    La dérivée gagne quand les deux existent et diffèrent. Le DOM sert de
-    repli quand la dérivation a manqué de données — ce n'est pas un
-    désaccord, donc pas un avertissement.
+    La dérivée gagne quand les deux existent et diffèrent, QUELLE QUE SOIT
+    l'ampleur : un grand écart signale plus probablement que la ligne du DOM
+    et la chaîne du blob décrivent deux itinéraires différents que
+    l'arithmétique du blob soit fausse — et cette arithmétique est confirmée
+    19/19 contre sg[11]. Le DOM sert de repli quand la dérivation a manqué de
+    données — ce n'est pas un désaccord, donc pas un avertissement.
+
+    `where` nomme l'itinéraire et l'escale, pour que l'avertissement unique
+    suffise à enquêter. Les désaccords sont comptés dans
+    `_layover_disagreement_count` ; seul le premier est affiché.
     """
-    global _layover_disagreement_warned
+    global _layover_disagreement_warned, _layover_disagreement_count
 
     if derived is None:
         return from_dom
     if from_dom is not None and derived != from_dom:
+        _layover_disagreement_count += 1
         if not _layover_disagreement_warned:
             _layover_disagreement_warned = True
             print(
-                f"⚠️  escale : {derived} min dérivée des heures contre "
-                f"{from_dom} min annoncées par le DOM — la dérivée est "
-                f"retenue (avertissement unique par process)."
+                f"⚠️  escale{' ' + where if where else ''} : {derived} min "
+                f"dérivée des heures contre {from_dom} min annoncées par le "
+                f"DOM (écart {abs(derived - from_dom)} min) — la dérivée est "
+                f"retenue. 1er désaccord de ce process ; les suivants sont "
+                f"comptés (_layover_disagreement_count), pas affichés."
             )
     return derived
 
@@ -497,12 +544,12 @@ def extract_segment_facts_from_html(html: str) -> list[dict]:
             if refs is None or facts is None:
                 out.append({})
                 continue
-            facts = _with_layovers(facts, item.html or "")
+            facts = _with_layovers(facts, item.html or "", refs)
             out.append({identity_key(r): f for r, f in zip(refs, facts)})
     return out
 
 
-def _with_layovers(facts: tuple, row_html: str) -> tuple:
+def _with_layovers(facts: tuple, row_html: str, refs: tuple = ()) -> tuple:
     """Pose `layover_after_min` sur chaque segment sauf le dernier.
 
     C'est ICI que le recoupement de la spec §4.4 a lieu, et nulle part
@@ -516,30 +563,58 @@ def _with_layovers(facts: tuple, row_html: str) -> tuple:
 
     if not facts:
         return ()
-    global _dom_layover_missing_warned
+    global _dom_layover_missing_warned, _dom_layover_partial_warned
+    global _dom_layover_unexpected_warned
 
     dom = extract_dom_layover_minutes(row_html)
-    if (
-        len(facts) > 1
-        and (len(dom) != len(facts) - 1 or None in dom)
-        and not _dom_layover_missing_warned
-    ):
-        _dom_layover_missing_warned = True
-        print(
-            f"⚠️  escale : la ligne a {len(facts) - 1} correspondance(s) mais "
-            f"le DOM n'en annonce lisiblement que "
-            f"{sum(d is not None for d in dom)} sur {len(dom)} (aria-label "
-            f"« Layover (N of M) … ») — le recoupement des escales est "
-            f"inopérant ou partiel, probablement un changement de forme côté "
-            f"Google (avertissement unique par process)."
-        )
+    expected = len(facts) - 1
+    readable = sum(d is not None for d in dom)
+    # Trois causes, trois drapeaux : la première à tirer ne doit pas consommer
+    # les deux autres.
+    if expected == 0 and dom:
+        if not _dom_layover_unexpected_warned:
+            _dom_layover_unexpected_warned = True
+            print(
+                f"⚠️  escale : la ligne est un vol direct mais le DOM annonce "
+                f"{len(dom)} escale(s) — la chaîne du blob et la ligne "
+                f"affichée ne décrivent peut-être pas le même itinéraire "
+                f"(avertissement unique par process)."
+            )
+    elif expected > 0 and not dom:
+        if not _dom_layover_missing_warned:
+            _dom_layover_missing_warned = True
+            print(
+                f"⚠️  escale : la ligne a {expected} correspondance(s) mais le "
+                f"DOM n'annonce aucune durée (aria-label « Layover (N of M) … "
+                f"») — le recoupement est inopérant, probablement un "
+                f"changement de forme côté Google "
+                f"(avertissement unique par process)."
+            )
+    elif expected > 0 and (len(dom) != expected or None in dom):
+        if not _dom_layover_partial_warned:
+            _dom_layover_partial_warned = True
+            print(
+                f"⚠️  escale : la ligne a {expected} correspondance(s) mais le "
+                f"DOM n'en annonce lisiblement que {readable} sur {len(dom)} "
+                f"— recoupement partiel ou désaligné "
+                f"(avertissement unique par process)."
+            )
     out = []
     for i, f in enumerate(facts[:-1]):
+        where = ""
+        if refs and i < len(refs):
+            airport = f" ({f.to_airport})" if f.to_airport else ""
+            where = (
+                f"[{refs[0].from_iata}-{refs[0].to_iata} "
+                f"{refs[0].carrier}{refs[0].number} {refs[0].date}, "
+                f"escale n°{i + 1} à {refs[i].to_iata}{airport}]"
+            )
         out.append(dc_replace(
             f,
             layover_after_min=reconcile_layover_minutes(
                 derived=derive_layover_minutes(f, facts[i + 1]),
                 from_dom=dom[i] if i < len(dom) else None,
+                where=where,
             ),
         ))
     return tuple(out) + (facts[-1],)
