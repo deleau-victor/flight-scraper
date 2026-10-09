@@ -383,13 +383,15 @@ def chain_key(
     )
 
 
-# Drapeaux propres à CETTE fonction — jamais partagés avec
+# Drapeaux propres au blob ds:1 — jamais partagés avec
 # `_segment_exception_warned` / `_segment_mismatch_warned` de
 # `fast_flights_patch.py`, qui couvrent l'EXTRACTION PAR LIGNE (le premier
-# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Trois causes
-# distinctes de dégradation, trois drapeaux distincts, chacun averti une
+# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Quatre causes
+# distinctes de dégradation, quatre drapeaux distincts, chacun averti une
 # seule fois par process : « aucune dégradation silencieuse » exige qu'elles
 # restent discernables les unes des autres, pas seulement du silence.
+# Les trois premiers appartiennent à `parse_segment_chains` ; le quatrième,
+# `_chain_operating_warned`, à `_operating_from`.
 _chain_blob_warned = False
 _chain_dropped_warned = False
 _chain_collision_warned = False

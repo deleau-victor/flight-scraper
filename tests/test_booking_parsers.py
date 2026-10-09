@@ -172,14 +172,20 @@ def test_extract_segments_falls_back_to_the_single_segment_without_a_chain_index
 def _chain_segment(frm, to, carrier, number, ymd, *,
                    dep_time=(8, 55), arr_time=(13, 5), duration=670,
                    aircraft="Boeing 787", operating=None, legroom="30 in",
-                   co2_grams=502379, length=33):
+                   co2_grams=502379, length=33, arr_ymd=None,
+                   carrier_name=None):
     """Un segment de chaîne synthétique, à la forme RÉELLE.
 
     `length` existe parce que les nœuds mesurés font 33 champs ou 26 : un
     nœud court passe le filtre `_is_chain_segment` (qui n'exige que
     `len > 22`) et n'a ni index 30 ni 31. Construire uniquement des nœuds
     longs ferait passer les tests sur une forme que Google n'envoie pas.
+
+    `arr_ymd` (date d'arrivée, défaut : celle du départ) et `carrier_name`
+    (nom commercial, défaut : le code) existent pour que les tests puissent
+    distinguer les index 20/21 et lire un champ de NOM, pas un code recopié.
     """
+    arr_ymd = arr_ymd or ymd
     node = [None] * length
     node[3], node[6] = frm, to
     node[4], node[5] = f"{frm} International", f"{to} International"
@@ -191,8 +197,8 @@ def _chain_segment(frm, to, carrier, number, ymd, *,
     if length > 17:
         node[17] = aircraft
     node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
-    node[21] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
-    node[22] = [carrier, number, None, carrier]
+    node[21] = [int(arr_ymd[:4]), int(arr_ymd[4:6]), int(arr_ymd[6:])]
+    node[22] = [carrier, number, None, carrier_name or carrier]
     if length > 31:
         node[30] = legroom.replace("in", "inches")
         node[31] = co2_grams
@@ -824,15 +830,16 @@ def test_segment_facts_read_every_measured_field():
     """Les douze champs mesurés sur capture réelle (spec §2.2)."""
     from scrapers.booking_panel import _facts_from_chain_node
 
-    node = _chain_segment("CDG", "BOG", "AV", "55", "20270428")
+    node = _chain_segment("CDG", "BOG", "AV", "55", "20270428",
+                          arr_ymd="20270429", carrier_name="Avianca")
     facts = _facts_from_chain_node(node)
     assert facts.dep_time == (8, 55)
     assert facts.arr_time == (13, 5)
     assert facts.dep_date == "2027-04-28"
-    assert facts.arr_date == "2027-04-28"
+    assert facts.arr_date == "2027-04-29"   # distinct de dep_date : 20/21 non inversés
     assert facts.duration_min == 670
     assert facts.aircraft == "Boeing 787"
-    assert facts.carrier_name == "AV"
+    assert facts.carrier_name == "Avianca"   # un NOM, pas le code recopié
     assert facts.from_airport == "CDG International"
     assert facts.to_airport == "BOG International"
     assert facts.legroom == "30 in"
@@ -893,7 +900,8 @@ def test_segment_facts_degrade_a_malformed_operating_carrier():
     supérieur, donc un prix d'agence pour un nom de compagnie."""
     from scrapers.booking_panel import _facts_from_chain_node
 
-    for broken in ([[]], [["LL"]], "LEVEL", [None], [["", "5161"]]):
+    for broken in ([[]], [["LL"]], "LEVEL", [None], [["", "5161"]],
+                   [[None, "1"]]):
         node = _chain_segment("CDG", "BCN", "VY", "8061", "20270428",
                               operating=broken)
         assert _facts_from_chain_node(node).operating is None, broken
@@ -906,6 +914,9 @@ def test_segment_facts_warn_once_on_several_operating_carriers(monkeypatch, caps
     from scrapers.booking_panel import _facts_from_chain_node
 
     monkeypatch.setattr(booking_panel, "_chain_operating_warned", False)
+    others = ("_chain_blob_warned", "_chain_dropped_warned",
+              "_chain_collision_warned")
+    before = {name: getattr(booking_panel, name) for name in others}
     node = _chain_segment(
         "CDG", "BCN", "VY", "8061", "20270428",
         operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
@@ -913,4 +924,10 @@ def test_segment_facts_warn_once_on_several_operating_carriers(monkeypatch, caps
     assert _facts_from_chain_node(node).operating.carrier == "LL"
     out = capsys.readouterr().out
     assert "2 transporteurs" in out
-    assert "chains-dropped" not in out        # les drapeaux restent distincts
+
+    # « Une fois par process » : le second appel ne dit plus rien.
+    assert _facts_from_chain_node(node).operating.carrier == "LL"
+    assert capsys.readouterr().out == ""
+
+    # Les drapeaux restent distincts : celui-ci n'en consomme aucun autre.
+    assert {name: getattr(booking_panel, name) for name in others} == before
