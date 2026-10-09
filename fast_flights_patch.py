@@ -252,8 +252,16 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
 
 
 #: « 2 hr 15 min layover », « 25 hr layover » — les minutes sont optionnelles.
+# Source : l'aria-label des `div.sSHqwe` de la cellule, par exemple
+# « Layover (1 of 1) is a 4 hr 40 min layover at El Dorado International
+# Airport in Bogotá. ». Heures et minutes sont chacune optionnelles (« 25 hr
+# layover » existe). MESURÉ : le texte plat de la cellule n'annonce « layover »
+# que sur le badge « Long layover » (4 lignes sur 18) ; l'aria-label, lui,
+# couvre les 18, porte l'indice « (N of M) » et ne double pas le badge.
 _DOM_LAYOVER_RE = re.compile(
-    r"(\d+)\s*hr(?:\s*(\d+)\s*min)?\s*layover", re.IGNORECASE
+    r"Layover\s*\((\d+)\s+of\s+\d+\)\s+is\s+an?\s+"
+    r"(?:(\d+)\s*hr)?\s*(?:(\d+)\s*min)?\s*layover",
+    re.IGNORECASE,
 )
 
 
@@ -266,6 +274,9 @@ def extract_dom_layover_minutes(row_html: str) -> list[int]:
     garde-fou qui aurait attrapé plus tôt l'attribution d'un retour LIM→BOG
     à un tronçon déclaré LIM→CDG.
 
+    Lit l'`aria-label` des `div.sSHqwe` de la cellule, rangés par leur indice
+    « (N of M) » : la i-ème durée rendue est celle de la i-ème escale.
+
     Contrat : `row_html` est le HTML d'UNE SEULE ligne (un `li`). Seule la
     PREMIÈRE cellule `.BbR8Ec` est lue ; les suivantes sont ignorées. Le
     seul appelant, `_with_layovers`, reçoit `item.html` et respecte ce
@@ -277,15 +288,26 @@ def extract_dom_layover_minutes(row_html: str) -> list[int]:
     cell = LexborHTMLParser(row_html).css_first(".BbR8Ec")
     if cell is None:
         return []
-    out = []
-    for hours, minutes in _DOM_LAYOVER_RE.findall(cell.text() or ""):
-        out.append(int(hours) * 60 + (int(minutes) if minutes else 0))
-    return out
+    found: list[tuple[int, int]] = []
+    for node in cell.css("div.sSHqwe"):
+        m = _DOM_LAYOVER_RE.search(node.attributes.get("aria-label") or "")
+        if m is None or (m.group(2) is None and m.group(3) is None):
+            continue
+        found.append((
+            int(m.group(1)),
+            int(m.group(2) or 0) * 60 + int(m.group(3) or 0),
+        ))
+    return [minutes for _, minutes in sorted(found)]
 
 
 # Drapeau propre à l'arbitrage des escales : il ne consomme aucun de ceux des
 # patchs d'escales ou de segments, et réciproquement.
 _layover_disagreement_warned = False
+
+# Drapeau du recoupement muet : une ligne à correspondances dont le DOM ne
+# rend aucune durée. Sans lui, une reformulation côté Google tuerait le
+# recoupement en silence sur toutes les lignes.
+_dom_layover_missing_warned = False
 
 
 def reconcile_layover_minutes(*, derived: int | None, from_dom: int | None) -> int | None:
@@ -485,7 +507,17 @@ def _with_layovers(facts: tuple, row_html: str) -> tuple:
 
     if not facts:
         return ()
+    global _dom_layover_missing_warned
+
     dom = extract_dom_layover_minutes(row_html)
+    if len(facts) > 1 and not dom and not _dom_layover_missing_warned:
+        _dom_layover_missing_warned = True
+        print(
+            "⚠️  escale : la ligne a des correspondances mais le DOM n'annonce "
+            "aucune durée (aria-label « Layover (N of M) … ») — le recoupement "
+            "des escales est inopérant, probablement un changement de forme "
+            "côté Google (avertissement unique par process)."
+        )
     out = []
     for i, f in enumerate(facts[:-1]):
         out.append(dc_replace(

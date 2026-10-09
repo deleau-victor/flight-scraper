@@ -246,24 +246,61 @@ def test_derive_layover_returns_none_when_the_order_is_impossible():
     assert derive_layover_minutes(before, after) is None
 
 
-def test_extract_dom_layover_minutes_reads_the_plain_text():
-    """Mesuré : 42 occurrences de « N hr M min layover » sur une capture
-    réelle. Deuxième source indépendante de la même grandeur, donc un
-    contrôle gratuit."""
+def _cell(*labels, badge=False):
+    """Cellule `.BbR8Ec` à la forme réelle : badges dans `div.EfT7Ae`, une
+    `div.sSHqwe` à aria-label par escale."""
+    n = len(labels)
+    inner = "".join(
+        f'<div class="sSHqwe tPgKwe ogfYpf" aria-label="Layover ({i} of {n}) '
+        f'is a {lab} layover at El Dorado International Airport in Bogotá.">'
+        f'BOG</div>'
+        for i, lab in enumerate(labels, 1)
+    )
+    top = f'<div class="EfT7Ae AdWm1c tPgKwe">{n} stop'
+    if badge:
+        top += "Long layover"
+    return f'<li><div class="BbR8Ec">{top}</div>{inner}</div></li>'
+
+
+def test_extract_dom_layover_minutes_reads_an_ordinary_connection():
+    """Le cœur du sujet : une correspondance ORDINAIRE, sans badge « Long
+    layover », doit rendre sa durée. Le texte plat de la cellule ne dit pas
+    « layover » ici (0 ligne sur 14 mesurées)."""
     from fast_flights_patch import extract_dom_layover_minutes
 
-    html = (
-        '<li><div class="BbR8Ec">1 stop2 hr 15 min layover BOG</div></li>'
-    )
-    assert extract_dom_layover_minutes(html) == [135]
+    assert extract_dom_layover_minutes(_cell("4 hr 40 min")) == [280]
+    assert extract_dom_layover_minutes(_cell("1 hr 35 min")) == [95]
 
 
 def test_extract_dom_layover_minutes_reads_whole_hours():
-    """« 25 hr layover » : pas de minutes du tout dans le texte."""
+    """« 25 hr layover » : pas de minutes du tout, et le badge « Long
+    layover » ne double pas l'escale."""
     from fast_flights_patch import extract_dom_layover_minutes
 
-    html = '<li><div class="BbR8Ec">1 stop25 hr layover YUL</div></li>'
-    assert extract_dom_layover_minutes(html) == [1500]
+    assert extract_dom_layover_minutes(_cell("25 hr", badge=True)) == [1500]
+
+
+def test_extract_dom_layover_minutes_reads_minutes_only_and_orders_by_index():
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    html = (
+        '<li><div class="BbR8Ec"><div class="EfT7Ae">2 stops</div>'
+        '<div class="sSHqwe" aria-label="Layover (2 of 2) is a 2 hr 5 min '
+        'layover at X.">x</div>'
+        '<div class="sSHqwe" aria-label="Layover (1 of 2) is a 45 min '
+        'layover at Y.">y</div></div></li>'
+    )
+    assert extract_dom_layover_minutes(html) == [45, 125]
+
+
+def test_extract_dom_layover_minutes_ignores_the_plain_text():
+    """Le texte plat seul ne vaut rien : la forme d'avant ce correctif, que
+    Google n'envoie pas."""
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    assert extract_dom_layover_minutes(
+        '<li><div class="BbR8Ec">1 stop2 hr 15 min layover BOG</div></li>'
+    ) == []
 
 
 def test_extract_dom_layover_minutes_is_empty_on_a_nonstop():
@@ -363,8 +400,10 @@ def test_the_layovers_are_wired_onto_the_facts():
     ]
     html = (
         '<div jsname="IWWDBc"><ul class="Rk10dc"><li>'
-        '<div class="BbR8Ec">1 stop4 hr 40 min layoverLong layover4 hr 40 min '
-        'BOGEl Dorado International Airport</div>'
+        '<div class="BbR8Ec"><div class="EfT7Ae">1 stop</div>'
+        '<div class="sSHqwe" aria-label="Layover (1 of 1) is a 4 hr 40 min '
+        'layover at El Dorado International Airport in Bogotá.">'
+        '4 hr 40 min BOGEl Dorado International Airport</div></div>'
         '<a data-travelimpactmodelwebsiteurl="'
         'https://www.travelimpactmodel.org/lookup/flight?itinerary='
         'CDG-BOG-AV-55-20270428">x</a>'
@@ -380,7 +419,7 @@ _FACTS_FLAGS = ("_facts_exception_warned", "_facts_mismatch_warned")
 _SEVEN_MINUS = (
     "_segment_exception_warned", "_segment_mismatch_warned",
     "_layover_exception_warned", "_layover_mismatch_warned",
-    "_layover_disagreement_warned",
+    "_layover_disagreement_warned", "_dom_layover_missing_warned",
 )
 
 
@@ -492,3 +531,40 @@ def test_facts_mismatch_warns_once_per_process(monkeypatch, capsys):
     assert capsys.readouterr().out == ""
     for name in others:
         assert getattr(patch, name) is False, name
+
+
+def test_a_silent_dom_cross_check_is_announced_once(monkeypatch, capsys):
+    """Une ligne à correspondances dont le DOM ne rend aucune durée : le
+    recoupement est mort, et il ne doit pas l'être en silence. Une fois par
+    process, avec son propre drapeau."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    facts = (SegmentFacts(), SegmentFacts())
+    monkeypatch.setattr(patch, "_dom_layover_missing_warned", False)
+    others = ("_segment_exception_warned", "_segment_mismatch_warned",
+              "_layover_exception_warned", "_layover_mismatch_warned",
+              "_layover_disagreement_warned", "_facts_exception_warned",
+              "_facts_mismatch_warned")
+    for name in others:
+        monkeypatch.setattr(patch, name, False)
+
+    patch._with_layovers(facts, "<li><div class=\"BbR8Ec\">1 stop</div></li>")
+    out = capsys.readouterr().out
+    assert "recoupement" in out and "inopérant" in out
+    assert patch._dom_layover_missing_warned is True
+
+    patch._with_layovers(facts, "<li><div class=\"BbR8Ec\">1 stop</div></li>")
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(patch, name) is False, name
+
+
+def test_a_nonstop_row_does_not_trip_the_silent_cross_check(monkeypatch, capsys):
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    monkeypatch.setattr(patch, "_dom_layover_missing_warned", False)
+    patch._with_layovers((SegmentFacts(),), "<li><div class=\"BbR8Ec\">Nonstop</div></li>")
+    assert capsys.readouterr().out == ""
+    assert patch._dom_layover_missing_warned is False
