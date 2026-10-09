@@ -550,3 +550,31 @@ def test_an_older_csv_without_the_facts_column_still_loads(tmp_path):
 
     (reloaded,) = load_flights_from_csv(str(path))
     assert reloaded.segments_facts == ""
+
+
+def test_populated_segments_facts_survive_the_csv(tmp_path):
+    """Le cas peuplé : virgules, guillemets et « - » dans le JSON ne doivent
+    rien perdre à l'aller-retour CSV."""
+    from models import FlightOffer, load_flights_from_csv, save_flights_to_csv
+    from scrapers.booking_panel import (
+        SegmentFacts, format_segment_facts, parse_segment_facts_field,
+    )
+
+    facts = {"CDG-BCN-VY-8061-20270428": SegmentFacts(
+        aircraft='Boeing 737MAX 8, "winglets" - test', dep_time=(10, 10),
+        carrier_name="Vueling", co2_grams=82958,
+    )}
+    offer = FlightOffer(
+        source="GF", depart_date="2027-04-28", depart_jour="mer",
+        retour_date="2027-05-21", retour_jour="ven", nuits=23,
+        from_airport="CDG", to_airport="LIM", prix_billet=898.0,
+        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
+        prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
+        duree_fmt="18h50", nb_escales=1,
+        segments_facts=format_segment_facts(facts),
+    )
+    path = tmp_path / "plein.csv"
+    save_flights_to_csv([offer], str(path))
+    (reloaded,) = load_flights_from_csv(str(path))
+    assert reloaded.segments_facts == offer.segments_facts
+    assert parse_segment_facts_field(reloaded.segments_facts) == facts

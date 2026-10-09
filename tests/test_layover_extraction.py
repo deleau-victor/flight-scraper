@@ -311,12 +311,18 @@ def test_extract_dom_layover_minutes_is_empty_on_a_nonstop():
     ) == []
 
 
-_OTHER_WARNED_FLAGS = (
+# UN seul ensemble : le prochain drapeau est une ligne à ajouter ici, et chaque
+# test « une fois par process » en déduit les autres par `- {le_sien}`.
+_ALL_WARNED_FLAGS = frozenset({
     "_segment_exception_warned",
     "_segment_mismatch_warned",
     "_layover_exception_warned",
     "_layover_mismatch_warned",
-)
+    "_layover_disagreement_warned",
+    "_dom_layover_missing_warned",
+    "_facts_exception_warned",
+    "_facts_mismatch_warned",
+})
 
 
 def test_layover_disagreement_keeps_the_derived_value(monkeypatch, capsys):
@@ -357,13 +363,13 @@ def test_layover_falls_back_to_the_dom_when_derivation_failed(monkeypatch, capsy
 
 
 def test_layover_disagreement_warns_once_per_process(monkeypatch, capsys):
-    """Deux désaccords : un seul avertissement, et aucun des quatre autres
+    """Deux désaccords : un seul avertissement, et aucun des autres
     drapeaux du module ne bouge."""
     import fast_flights_patch as patch
     from fast_flights_patch import reconcile_layover_minutes
 
-    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
-    for name in _OTHER_WARNED_FLAGS:
+    others = _ALL_WARNED_FLAGS - {"_layover_disagreement_warned"}
+    for name in _ALL_WARNED_FLAGS:
         monkeypatch.setattr(patch, name, False)
 
     assert reconcile_layover_minutes(derived=280, from_dom=135) == 280
@@ -373,7 +379,7 @@ def test_layover_disagreement_warns_once_per_process(monkeypatch, capsys):
     assert reconcile_layover_minutes(derived=300, from_dom=100) == 300
     assert capsys.readouterr().out == ""
 
-    for name in _OTHER_WARNED_FLAGS:
+    for name in others:
         assert getattr(patch, name) is False, name
 
 
@@ -415,14 +421,6 @@ def test_the_layovers_are_wired_onto_the_facts():
     assert per_flight["BOG-LIM-AV-51-20270428"].layover_after_min is None
 
 
-_FACTS_FLAGS = ("_facts_exception_warned", "_facts_mismatch_warned")
-_SEVEN_MINUS = (
-    "_segment_exception_warned", "_segment_mismatch_warned",
-    "_layover_exception_warned", "_layover_mismatch_warned",
-    "_layover_disagreement_warned", "_dom_layover_missing_warned",
-)
-
-
 class _FakeResponse:
     text = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
     text_markdown = ""
@@ -440,7 +438,7 @@ def test_facts_extraction_failure_leaves_segments_intact(monkeypatch, capsys):
     monkeypatch.setattr(patch, "extract_segment_facts_from_html", _raise)
     monkeypatch.setattr(patch, "extract_segments_from_html",
                         lambda html: [("SEG",)] * 5)
-    for name in _FACTS_FLAGS:
+    for name in _ALL_WARNED_FLAGS:
         monkeypatch.setattr(patch, name, False)
 
     result = parse_response(_FakeResponse())
@@ -460,7 +458,7 @@ def test_facts_count_mismatch_leaves_segments_intact(monkeypatch, capsys):
                         lambda html: [{"X": 1}])
     monkeypatch.setattr(patch, "extract_segments_from_html",
                         lambda html: [("SEG",)] * 5)
-    for name in _FACTS_FLAGS:
+    for name in _ALL_WARNED_FLAGS:
         monkeypatch.setattr(patch, name, False)
 
     result = parse_response(_FakeResponse())
@@ -485,9 +483,9 @@ def test_facts_attach_to_flights_when_counts_agree(monkeypatch, capsys):
 
 
 def _others_unmoved(patch, monkeypatch, own):
-    for name in _FACTS_FLAGS + _SEVEN_MINUS:
+    for name in _ALL_WARNED_FLAGS:
         monkeypatch.setattr(patch, name, False)
-    return [n for n in _FACTS_FLAGS + _SEVEN_MINUS if n != own]
+    return sorted(_ALL_WARNED_FLAGS - {own})
 
 
 def test_facts_exception_warns_once_per_process(monkeypatch, capsys):
@@ -541,13 +539,7 @@ def test_a_silent_dom_cross_check_is_announced_once(monkeypatch, capsys):
     from scrapers.booking_panel import SegmentFacts
 
     facts = (SegmentFacts(), SegmentFacts())
-    monkeypatch.setattr(patch, "_dom_layover_missing_warned", False)
-    others = ("_segment_exception_warned", "_segment_mismatch_warned",
-              "_layover_exception_warned", "_layover_mismatch_warned",
-              "_layover_disagreement_warned", "_facts_exception_warned",
-              "_facts_mismatch_warned")
-    for name in others:
-        monkeypatch.setattr(patch, name, False)
+    others = _others_unmoved(patch, monkeypatch, "_dom_layover_missing_warned")
 
     patch._with_layovers(facts, "<li><div class=\"BbR8Ec\">1 stop</div></li>")
     out = capsys.readouterr().out
@@ -568,3 +560,73 @@ def test_a_nonstop_row_does_not_trip_the_silent_cross_check(monkeypatch, capsys)
     patch._with_layovers((SegmentFacts(),), "<li><div class=\"BbR8Ec\">Nonstop</div></li>")
     assert capsys.readouterr().out == ""
     assert patch._dom_layover_missing_warned is False
+
+
+# ============ calage par indice, et DOM qui atteint reconcile (fix round 2) ============
+
+def _row(*labels):
+    """Ligne à la forme réelle ; `labels` = (N, M, texte) ; un texte vide
+    donne un label dont la durée est illisible."""
+    inner = "".join(
+        f'<div class="sSHqwe" aria-label="Layover ({n} of {m}) '
+        f'{"is a " + txt + " layover at X." if txt else "est illisible."}">x</div>'
+        for n, m, txt in labels
+    )
+    return f'<li><div class="BbR8Ec"><div class="EfT7Ae">stops</div>{inner}</div></li>'
+
+
+def test_dom_layovers_stay_aligned_when_a_label_is_unreadable():
+    """Le label de l'escale 1 est illisible, celui de l'escale 2 lisible : la
+    durée de l'escale 2 ne doit PAS être offerte pour l'escale 1."""
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    assert extract_dom_layover_minutes(
+        _row((1, 2, ""), (2, 2, "2 hr 15 min"))
+    ) == [None, 135]
+    # label 1 absent du DOM : M vient du label 2
+    assert extract_dom_layover_minutes(
+        _row((2, 2, "2 hr 15 min"))
+    ) == [None, 135]
+
+
+def test_a_misaligned_dom_duration_is_never_stored(monkeypatch, capsys):
+    """Dérivée absente (pas d'heures) et label 1 illisible : la durée du
+    label 2 ne doit pas atterrir sur l'escale 1, et le trou s'annonce."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    monkeypatch.setattr(patch, "_dom_layover_missing_warned", False)
+    out = patch._with_layovers(
+        (SegmentFacts(), SegmentFacts(), SegmentFacts()),
+        _row((1, 2, ""), (2, 2, "2 hr 15 min")),
+    )
+    assert [f.layover_after_min for f in out] == [None, 135, None]
+    assert "inopérant ou partiel" in capsys.readouterr().out
+
+
+def test_the_dom_duration_reaches_reconcile_when_nothing_is_derived(monkeypatch, capsys):
+    """Sans heures, seul le DOM fournit la durée : elle doit atterrir. Sans ce
+    test, `from_dom=None` survit à la mutation."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    out = patch._with_layovers(
+        (SegmentFacts(), SegmentFacts()), _row((1, 1, "4 hr 40 min")),
+    )
+    assert out[0].layover_after_min == 280
+    assert capsys.readouterr().out == ""
+
+
+def test_a_derived_vs_dom_disagreement_through_with_layovers(monkeypatch, capsys):
+    """Dérivée 280 (13:05 -> 17:45), DOM 135 : la dérivée est retenue ET le
+    désaccord s'annonce."""
+    import fast_flights_patch as patch
+    from scrapers.booking_panel import SegmentFacts
+
+    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
+    before = SegmentFacts(arr_time=(13, 5), arr_date="2027-04-28")
+    after = SegmentFacts(dep_time=(17, 45), dep_date="2027-04-28")
+    out = patch._with_layovers((before, after), _row((1, 1, "2 hr 15 min")))
+    assert out[0].layover_after_min == 280
+    msg = capsys.readouterr().out
+    assert "280" in msg and "135" in msg

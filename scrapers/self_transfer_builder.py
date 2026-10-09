@@ -288,6 +288,12 @@ def build_offer_from_legs(
 
         from scrapers.booking_panel import format_segment_facts
 
+        # Trou connu : la fusion ne garde pas l'attente ENTRE les tronçons.
+        # Le dernier segment de chaque tronçon porte `layover_after_min=None`
+        # par construction, donc rien n'enregistre l'escale réelle au hub.
+        # Un affichage ne doit PAS lire ce None comme « pas d'attente » : c'est
+        # précisément à cette correspondance que se tient le risque
+        # self-transfer.
         merged_facts = {}
         for leg in (leg1, leg2, leg3, leg4):
             merged_facts.update(getattr(leg, "segment_facts", {}) or {})

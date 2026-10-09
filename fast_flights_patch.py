@@ -251,21 +251,22 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
     return out
 
 
-#: « 2 hr 15 min layover », « 25 hr layover » — les minutes sont optionnelles.
 # Source : l'aria-label des `div.sSHqwe` de la cellule, par exemple
 # « Layover (1 of 1) is a 4 hr 40 min layover at El Dorado International
 # Airport in Bogotá. ». Heures et minutes sont chacune optionnelles (« 25 hr
 # layover » existe). MESURÉ : le texte plat de la cellule n'annonce « layover »
 # que sur le badge « Long layover » (4 lignes sur 18) ; l'aria-label, lui,
 # couvre les 18, porte l'indice « (N of M) » et ne double pas le badge.
+# Deux regex : l'indice se lit même quand la durée est illisible, pour que
+# l'escale N reste à sa place au lieu de décaler les suivantes.
+_DOM_LAYOVER_INDEX_RE = re.compile(r"Layover\s*\((\d+)\s+of\s+(\d+)\)", re.IGNORECASE)
 _DOM_LAYOVER_RE = re.compile(
-    r"Layover\s*\((\d+)\s+of\s+\d+\)\s+is\s+an?\s+"
-    r"(?:(\d+)\s*hr)?\s*(?:(\d+)\s*min)?\s*layover",
+    r"is\s+an?\s+(?:(\d+)\s*hr)?\s*(?:(\d+)\s*min)?\s*layover",
     re.IGNORECASE,
 )
 
 
-def extract_dom_layover_minutes(row_html: str) -> list[int]:
+def extract_dom_layover_minutes(row_html: str) -> list[int | None]:
     """Durées d'escale annoncées en clair par le DOM, en minutes.
 
     Deuxième source pour une grandeur que `utils.derive_layover_minutes`
@@ -274,8 +275,11 @@ def extract_dom_layover_minutes(row_html: str) -> list[int]:
     garde-fou qui aurait attrapé plus tôt l'attribution d'un retour LIM→BOG
     à un tronçon déclaré LIM→CDG.
 
-    Lit l'`aria-label` des `div.sSHqwe` de la cellule, rangés par leur indice
-    « (N of M) » : la i-ème durée rendue est celle de la i-ème escale.
+    Lit l'`aria-label` des `div.sSHqwe` de la cellule. Rend une liste de
+    longueur M (le « of M » du label), indexée par N : l'escale N est à
+    l'index N-1, et `None` marque une position dont le label est illisible.
+    Ainsi une durée ne peut jamais être offerte pour une autre escale que la
+    sienne. Aucun label lisible : liste vide.
 
     Contrat : `row_html` est le HTML d'UNE SEULE ligne (un `li`). Seule la
     PREMIÈRE cellule `.BbR8Ec` est lue ; les suivantes sont ignorées. Le
@@ -288,16 +292,21 @@ def extract_dom_layover_minutes(row_html: str) -> list[int]:
     cell = LexborHTMLParser(row_html).css_first(".BbR8Ec")
     if cell is None:
         return []
-    found: list[tuple[int, int]] = []
+    by_index: dict[int, int | None] = {}
+    total = 0
     for node in cell.css("div.sSHqwe"):
-        m = _DOM_LAYOVER_RE.search(node.attributes.get("aria-label") or "")
-        if m is None or (m.group(2) is None and m.group(3) is None):
+        label = node.attributes.get("aria-label") or ""
+        idx = _DOM_LAYOVER_INDEX_RE.search(label)
+        if idx is None:
             continue
-        found.append((
-            int(m.group(1)),
-            int(m.group(2) or 0) * 60 + int(m.group(3) or 0),
-        ))
-    return [minutes for _, minutes in sorted(found)]
+        n, m = int(idx.group(1)), int(idx.group(2))
+        total = max(total, m, n)
+        dur = _DOM_LAYOVER_RE.search(label)
+        if dur is None or (dur.group(1) is None and dur.group(2) is None):
+            by_index[n] = None
+        else:
+            by_index[n] = int(dur.group(1) or 0) * 60 + int(dur.group(2) or 0)
+    return [by_index.get(n) for n in range(1, total + 1)]
 
 
 # Drapeau propre à l'arbitrage des escales : il ne consomme aucun de ceux des
@@ -510,13 +519,19 @@ def _with_layovers(facts: tuple, row_html: str) -> tuple:
     global _dom_layover_missing_warned
 
     dom = extract_dom_layover_minutes(row_html)
-    if len(facts) > 1 and not dom and not _dom_layover_missing_warned:
+    if (
+        len(facts) > 1
+        and (len(dom) != len(facts) - 1 or None in dom)
+        and not _dom_layover_missing_warned
+    ):
         _dom_layover_missing_warned = True
         print(
-            "⚠️  escale : la ligne a des correspondances mais le DOM n'annonce "
-            "aucune durée (aria-label « Layover (N of M) … ») — le recoupement "
-            "des escales est inopérant, probablement un changement de forme "
-            "côté Google (avertissement unique par process)."
+            f"⚠️  escale : la ligne a {len(facts) - 1} correspondance(s) mais "
+            f"le DOM n'en annonce lisiblement que "
+            f"{sum(d is not None for d in dom)} sur {len(dom)} (aria-label "
+            f"« Layover (N of M) … ») — le recoupement des escales est "
+            f"inopérant ou partiel, probablement un changement de forme côté "
+            f"Google (avertissement unique par process)."
         )
     out = []
     for i, f in enumerate(facts[:-1]):
