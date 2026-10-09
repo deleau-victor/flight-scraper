@@ -124,7 +124,8 @@ def test_extract_segments_yields_the_full_chain_for_a_connecting_row():
     chaîne — pas seulement le premier, exposé par
     data-travelimpactmodelwebsiteurl. C'est le piège mesuré : AF1340 porte
     le numéro COMMERCIAL au 1er segment, KL743 (pas AF) au 2e — la preuve
-    que sg[15] (codeshares) a bien été ignoré au profit de sg[22]."""
+    que sg[22] — le vol tel que Google le nomme pour le tfs, donc le
+    COMMERCIAL — a bien été retenu, et non sg[15], qui porte l'OPÉRANT."""
     per_flight = extract_segments_from_html(_chains_html())
     assert len(per_flight) == 4
     assert per_flight[0] == (
@@ -168,14 +169,44 @@ def test_extract_segments_falls_back_to_the_single_segment_without_a_chain_index
 
 # ─── parse_segment_chains : lecture directe du blob ds:1 ───
 
-def _chain_segment(frm, to, carrier, number, ymd):
-    """Un segment de chaîne synthétique minimal : juste assez de forme pour
-    satisfaire `_is_chain_segment` (longueur > 22, IATA en [3]/[6], liste
-    d'au moins 2 éléments en [22])."""
-    node = [None] * 23
+def _chain_segment(frm, to, carrier, number, ymd, *,
+                   dep_time=(8, 55), arr_time=(13, 5), duration=670,
+                   aircraft="Boeing 787", operating=None, legroom="30 in",
+                   co2_grams=502379, length=33, arr_ymd=None,
+                   carrier_name=None):
+    """Un segment de chaîne synthétique, à la forme RÉELLE.
+
+    `dep_time` / `arr_time` sont recopiés TELS QUELS en liste, de n'importe
+    quelle longueur : `(8,)` et `(None, 45)` émettent les formes que Google
+    envoie réellement (zéros de fin omis, heure 0 codée None). Se limiter aux
+    couples d'entiers est ce qui avait caché le défaut de `_hm`.
+
+    `length` existe parce que les nœuds mesurés font 33 champs ou 26 : un
+    nœud court passe le filtre `_is_chain_segment` (qui n'exige que
+    `len > 22`) et n'a ni index 30 ni 31. Construire uniquement des nœuds
+    longs ferait passer les tests sur une forme que Google n'envoie pas.
+
+    `arr_ymd` (date d'arrivée, défaut : celle du départ) et `carrier_name`
+    (nom commercial, défaut : le code) existent pour que les tests puissent
+    distinguer les index 20/21 et lire un champ de NOM, pas un code recopié.
+    """
+    arr_ymd = arr_ymd or ymd
+    node = [None] * length
     node[3], node[6] = frm, to
+    node[4], node[5] = f"{frm} International", f"{to} International"
+    node[8], node[10] = list(dep_time), list(arr_time)
+    node[11] = duration
+    if length > 14:
+        node[14] = legroom
+    node[15] = operating
+    if length > 17:
+        node[17] = aircraft
     node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
-    node[22] = [carrier, number, None, carrier]
+    node[21] = [int(arr_ymd[:4]), int(arr_ymd[4:6]), int(arr_ymd[6:])]
+    node[22] = [carrier, number, None, carrier_name or carrier]
+    if length > 31:
+        node[30] = legroom.replace("in", "inches")
+        node[31] = co2_grams
     return node
 
 
@@ -192,7 +223,8 @@ def _chain_blob_html(chains: list[list]) -> str:
 def test_parse_segment_chains_keeps_both_conventions_of_a_codeshare():
     """Le piège mesuré : AF1340 au 1er segment (numéro commercial AF), KL743
     au 2e (numéro OPÉRATEUR KL, pas AF) — sg[22] pris tel quel segment par
-    segment, jamais substitué par sg[15] (codeshares commerciaux)."""
+    segment, jamais substitué par sg[15] — lequel porte le transporteur
+    OPÉRANT, pas un numéro commercial de rechange."""
     chains = parse_segment_chains(_chains_html())
     key = ("CDG", "AMS", "AF", "1340", ("AMS",))
     assert chains[key] == (
@@ -795,3 +827,436 @@ def test_two_tickets_do_not_collapse_into_one():
 
 def test_parse_segment_refs_field_handles_empty():
     assert parse_segment_refs_field("") == ()
+
+
+# ─── SegmentFacts : faits d'affichage d'un nœud de segment ───
+
+def test_segment_facts_read_every_measured_field():
+    """Les douze champs mesurés sur capture réelle (spec §2.2)."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    node = _chain_segment("CDG", "BOG", "AV", "55", "20270428",
+                          arr_ymd="20270429", carrier_name="Avianca")
+    facts = _facts_from_chain_node(node)
+    assert facts.dep_time == (8, 55)
+    assert facts.arr_time == (13, 5)
+    assert facts.dep_date == "2027-04-28"
+    assert facts.arr_date == "2027-04-29"   # distinct de dep_date : 20/21 non inversés
+    assert facts.duration_min == 670
+    assert facts.aircraft == "Boeing 787"
+    assert facts.carrier_name == "Avianca"   # un NOM, pas le code recopié
+    assert facts.from_airport == "CDG International"
+    assert facts.to_airport == "BOG International"
+    assert facts.legroom == "30 in"
+    assert facts.co2_grams == 502379
+    assert facts.operating is None
+
+
+def test_segment_facts_tolerate_a_short_node():
+    """Mesuré : 1 segment sur 17 porte 26 champs, et passe le filtre
+    `len > 22`. Lire sg[31] sans garde lève IndexError — constaté pendant la
+    mesure, pas supposé.
+
+    Les taux de présence mesurés commandent les assertions : `[14]` est
+    présent 17/17, donc l'espace aux jambes SURVIT sur un nœud court ; seuls
+    `[30]` et `[31]` manquent (16/17). Affirmer `legroom is None` ici serait
+    faux, et ferait « corriger » du code juste."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    facts = _facts_from_chain_node(
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428", length=26)
+    )
+    assert facts.co2_grams is None          # [31] absent du nœud court
+    assert facts.legroom == "30 in"         # [14] présent, mesuré 17/17
+    assert facts.dep_time == (8, 55)        # le cœur reste lisible
+
+
+def test_segment_facts_read_an_empty_aircraft_as_unknown():
+    """Mesuré sur le segment code-share CDG-BCN VY8061 : sg[17] vaut ''.
+    La chaîne vide est une absence, pas un nom d'appareil — sans quoi la
+    frise afficherait une ligne vide là où elle doit ne rien afficher."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    node = _chain_segment("CDG", "BCN", "VY", "8061", "20270428", aircraft="")
+    assert _facts_from_chain_node(node).aircraft is None
+
+
+def test_segment_facts_read_the_operating_carrier():
+    """sg[15] porte l'OPÉRANT : mesuré `[['LL','5161',None,'LEVEL']]` sur un
+    CDG-BCN VY8061 commercialisé par Vueling. sg[22] porte le commercial.
+    Une version antérieure de la spec affirmait l'inverse."""
+    from scrapers.booking_panel import SegmentRef, _facts_from_chain_node
+
+    node = _chain_segment(
+        "CDG", "BCN", "VY", "8061", "20270428",
+        operating=[["LL", "5161", None, "LEVEL"]],
+    )
+    facts = _facts_from_chain_node(node)
+    assert facts.operating == SegmentRef(
+        from_iata="CDG", to_iata="BCN", carrier="LL", number="5161",
+        date="2027-04-28",
+    )
+
+
+def test_segment_facts_degrade_a_malformed_operating_carrier():
+    """sg[15] n'est mesuré que bien formé. Une entrée vide, à un seul
+    élément, ou pas une liste du tout, doit rendre `operating = None` — pas
+    lever, parce qu'une levée ici ferait perdre toute la chaîne au niveau
+    supérieur, donc un prix d'agence pour un nom de compagnie."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    for broken in ([[]], [["LL"]], "LEVEL", [None], [["", "5161"]],
+                   [[None, "1"]]):
+        node = _chain_segment("CDG", "BCN", "VY", "8061", "20270428",
+                              operating=broken)
+        assert _facts_from_chain_node(node).operating is None, broken
+
+
+def test_segment_facts_warn_once_on_several_operating_carriers(monkeypatch, capsys):
+    """Plusieurs opérants : on retient le premier, mais on le DIT. Choisir en
+    silence masquerait un changement de forme côté Google."""
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    monkeypatch.setattr(booking_panel, "_chain_operating_warned", False)
+    others = ("_chain_blob_warned", "_chain_dropped_warned",
+              "_chain_collision_warned")
+    before = {name: getattr(booking_panel, name) for name in others}
+    node = _chain_segment(
+        "CDG", "BCN", "VY", "8061", "20270428",
+        operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
+    )
+    assert _facts_from_chain_node(node).operating.carrier == "LL"
+    out = capsys.readouterr().out
+    assert "2 transporteurs" in out
+
+    # « Une fois par process » : le second appel ne dit plus rien.
+    assert _facts_from_chain_node(node).operating.carrier == "LL"
+    assert capsys.readouterr().out == ""
+
+    # Les drapeaux restent distincts : celui-ci n'en consomme aucun autre.
+    assert {name: getattr(booking_panel, name) for name in others} == before
+
+
+def test_parse_segment_index_returns_facts_alongside_identities():
+    """Les faits sont indexés par la MÊME clé que les identités, pour que la
+    frise retrouve les siens sans dépendre de l'ordre."""
+    from scrapers.booking_panel import chain_key, parse_segment_index
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428"),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428",
+                       duration=185, aircraft="Airbus A320", co2_grams=168962),
+    ]
+    index = parse_segment_index(_chain_blob_html([chain]))
+    key = ("CDG", "BOG", "AV", "55", ("BOG",))
+    assert [s.number for s in index.refs[key]] == ["55", "51"]
+    assert [f.aircraft for f in index.facts[key]] == ["Boeing 787", "Airbus A320"]
+    assert index.facts[key][1].co2_grams == 168962
+
+
+def test_parse_segment_chains_still_returns_identities_only():
+    """L'ancienne signature est conservée : quinze tests et deux appelants en
+    dépendent, et le blob ne doit être parcouru qu'une fois."""
+    from scrapers.booking_panel import parse_segment_chains, parse_segment_index
+
+    html = _chain_blob_html([[_chain_segment("CDG", "LIM", "AF", "500", "20270428")]])
+    assert parse_segment_chains(html) == parse_segment_index(html).refs
+
+
+def test_a_failure_to_read_facts_never_costs_an_identity(monkeypatch, capsys):
+    """La contrainte dure de la spec (§4.3). Sans ce test, elle n'est qu'une
+    intention dans un commentaire.
+
+    Un appareil mal formé qui ferait écarter la chaîne annulerait le travail
+    sur les correspondances épinglables : plus de chaîne, donc plus
+    d'épinglage, donc plus de prix d'agence — pour un nom d'avion."""
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import parse_segment_index
+
+    def _exploding_facts(node):
+        raise ValueError("forme inattendue")
+
+    monkeypatch.setattr(booking_panel, "_chain_facts_warned", False)
+    monkeypatch.setattr(booking_panel, "_facts_from_chain_node", _exploding_facts)
+    chain = [_chain_segment("CDG", "LIM", "AF", "500", "20270428")]
+    index = parse_segment_index(_chain_blob_html([chain]))
+
+    key = ("CDG", "LIM", "AF", "500", ())
+    assert [s.number for s in index.refs[key]] == ["500"]    # l'identité vit
+    assert index.facts[key] == (booking_panel.SegmentFacts(),)
+    out = capsys.readouterr().out
+    assert "lecture des faits en échec" in out
+    assert "chains-dropped" not in out
+
+
+def test_the_co2_unit_is_grams():
+    """Rien dans le blob ne documente l'unité de sg[31]. Ce qui l'établit,
+    c'est la concordance avec le « N kg CO2e » que le DOM annonce pour la
+    même ligne — mesuré 8 fois sur 8, à ±0 kg.
+
+    Sans ce test, une lecture en kilogrammes passerait la revue et la frise
+    afficherait « 502 379 kg » sur un Paris-Bogotá."""
+    from scrapers.booking_panel import parse_segment_index
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428", co2_grams=502379),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428", co2_grams=168962),
+    ]
+    html = (
+        '<li class="pIav2d">'
+        '<div class="BbR8Ec">1 stop4 hr 40 min layover BOG</div>'
+        '<div>671 kg CO2e</div>'
+        '<a data-travelimpactmodelwebsiteurl="'
+        'https://www.travelimpactmodel.org/lookup/flight?itinerary='
+        'CDG-BOG-AV-55-20270428">x</a></li>'
+        + _chain_blob_html([chain])
+    )
+    index = parse_segment_index(html)
+    key = ("CDG", "BOG", "AV", "55", ("BOG",))
+    total_kg = round(sum(f.co2_grams for f in index.facts[key]) / 1000)
+    assert total_kg == 671
+
+
+# ============ sérialisation des faits (tâche 5) ============
+
+def test_segment_facts_survive_a_round_trip_through_the_field():
+    """JSON, et pas le format « - » : un nom d'appareil contient des espaces
+    et un numéro, et le format à trois niveaux joint ses valeurs par « - ».
+    L'échappement nécessaire tomberait sur le chemin de l'épinglage."""
+    from scrapers.booking_panel import (
+        SegmentFacts, SegmentRef, format_segment_facts,
+        identity_key, parse_segment_facts_field,
+    )
+
+    ref = SegmentRef(from_iata="CDG", to_iata="BCN", carrier="VY",
+                     number="8061", date="2027-04-28")
+    facts = SegmentFacts(
+        dep_time=(10, 10), arr_time=(12, 5), dep_date="2027-04-28",
+        arr_date="2027-04-28", duration_min=115, aircraft=None,
+        operating=SegmentRef(from_iata="CDG", to_iata="BCN", carrier="LL",
+                             number="5161", date="2027-04-28"),
+        carrier_name="Vueling", from_airport="Paris-CDG",
+        to_airport="Barcelona-El Prat", legroom="29 in", co2_grams=82958,
+        layover_after_min=135,
+    )
+    assert identity_key(ref) == "CDG-BCN-VY-8061-20270428"
+    raw = format_segment_facts({identity_key(ref): facts})
+    assert parse_segment_facts_field(raw) == {"CDG-BCN-VY-8061-20270428": facts}
+
+
+def test_an_aircraft_name_with_spaces_and_digits_survives_the_field():
+    from scrapers.booking_panel import (
+        SegmentFacts, format_segment_facts, parse_segment_facts_field,
+    )
+
+    facts = SegmentFacts(aircraft="Boeing 737MAX 8 - winglets")
+    raw = format_segment_facts({"CDG-BCN-VY-8061-20270428": facts})
+    assert parse_segment_facts_field(raw)["CDG-BCN-VY-8061-20270428"] == facts
+
+
+def test_an_empty_facts_field_reads_as_no_facts():
+    """Un CSV antérieur à ce plan n'a pas la colonne ; une offre non
+    enrichie l'a vide. Les deux valent « aucun fait », pas une erreur."""
+    from scrapers.booking_panel import (
+        format_segment_facts, parse_segment_facts_field,
+    )
+
+    assert parse_segment_facts_field("") == {}
+    assert format_segment_facts({}) == ""
+
+
+def test_facts_without_a_matching_identity_are_ignored():
+    """Une clé de faits sans identité correspondante — un CSV édité à la
+    main, un format Google qui bouge — doit être ignorée, jamais fatale.
+    Et l'inverse : une identité sans faits reste épinglable, puisque c'est
+    l'identité qui porte le prix."""
+    from scrapers.booking_panel import (
+        SegmentRef, identity_key, parse_segment_facts_field,
+    )
+
+    orphan = parse_segment_facts_field(
+        '{"XXX-YYY-ZZ-1-20270428":{"aircraft":"Boeing 787"}}'
+    )
+    assert "XXX-YYY-ZZ-1-20270428" in orphan      # lue, pas rejetée
+
+    ref = SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                     number="500", date="2027-04-28")
+    assert orphan.get(identity_key(ref)) is None  # rien d'inventé
+
+
+def test_a_corrupt_facts_field_reads_as_no_facts():
+    from scrapers.booking_panel import parse_segment_facts_field
+
+    assert parse_segment_facts_field("{pas du json") == {}
+    assert parse_segment_facts_field("[1,2,3]") == {}
+
+
+# ─── heures : les formes RÉELLES de Google (zéros omis, heure 0 = None) ───
+
+def _facts_of(**kw):
+    from scrapers.booking_panel import _facts_from_chain_node
+    return _facts_from_chain_node(_chain_segment(
+        "CDG", "AMS", "AF", "1340", "20270428", **kw))
+
+
+def test_hm_reads_the_four_real_google_shapes():
+    """Mesurés sur google_flights_chains.html : `[8]` (CDG-AMS), `[14]`
+    (CDG-YUL), `[None, 45]` (GRU-LIM), `[None, 10]` (MAD-LIM)."""
+    assert _facts_of(dep_time=(8,), arr_time=(14,)).dep_time == (8, 0)
+    assert _facts_of(dep_time=(8,), arr_time=(14,)).arr_time == (14, 0)
+    f = _facts_of(dep_time=(None, 45), arr_time=(None, 10))
+    assert f.dep_time == (0, 45)
+    assert f.arr_time == (0, 10)
+
+
+def test_hm_still_reads_two_ints_and_rejects_garbage():
+    from scrapers.booking_panel import _hm
+    assert _hm([10, 10]) == (10, 10)
+    assert _hm([0, 0]) == (0, 0)
+    for bad in (None, [], [1, 2, 3], ["8"], [8, "5"], [24, 0], [8, 60],
+                [-1, 0], (8, 0), ["x"]):
+        assert _hm(bad) is None, bad
+
+
+def test_the_real_fixture_has_a_displayable_time_on_every_segment():
+    """19 segments, 38 valeurs : 6 étaient rejetées. Aucun segment de la
+    capture réelle ne doit rester sans heure."""
+    from scrapers.booking_panel import parse_segment_index
+    index = parse_segment_index(_chains_html())
+    facts = [f for chain in index.facts.values() for f in chain]
+    assert facts
+    assert all(f.dep_time is not None and f.arr_time is not None
+               for f in facts)
+
+
+def test_a_layover_across_short_form_times_is_derived_not_borrowed_from_the_dom():
+    """La CONSÉQUENCE de `_hm`, pas seulement la lecture : arrivée `[20]`
+    (20:00), départ suivant `[21, 30]` → 90 min. Avant le correctif la
+    dérivée valait None, `reconcile_layover_minutes` rendait alors le DOM
+    sans rien dire, et la valeur stockée venait du texte qu'on refuse de
+    croire. Le DOM annonce ici 200 min : seule la dérivée donne 90."""
+    from fast_flights_patch import _with_layovers
+    from scrapers.booking_panel import parse_segment_index
+    from utils import derive_layover_minutes
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428",
+                       dep_time=(8, 55), arr_time=(20,)),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428",
+                       dep_time=(21, 30), arr_time=(23, 45)),
+    ]
+    index = parse_segment_index(_chain_blob_html([chain]))
+    (facts,) = index.facts.values()
+    assert facts[0].arr_time == (20, 0)
+    assert derive_layover_minutes(facts[0], facts[1]) == 90
+
+    row = ('<li><div class="BbR8Ec">1 stop<div class="sSHqwe" aria-label='
+           '"Layover (1 of 1) is a 3 hr 20 min layover at El Dorado '
+           'International Airport in Bogotá.">3 hr 20 min</div> BOG</div></li>')
+    assert _with_layovers(facts, row)[0].layover_after_min == 90
+
+
+# ─── drapeaux d'avertissement du blob : une cause, un drapeau, une fois ───
+
+# UN seul ensemble, comme `_ALL_WARNED_FLAGS` de test_layover_extraction.py : le
+# prochain drapeau est une ligne à ajouter ici, et chaque test en déduit ses
+# voisins par `- {le_sien}`.
+_ALL_CHAIN_FLAGS = frozenset({
+    "_chain_blob_warned",
+    "_chain_dropped_warned",
+    "_chain_collision_warned",
+    "_chain_operating_warned",
+    "_chain_facts_warned",
+})
+
+
+def _reset_chain_flags(monkeypatch, own):
+    import scrapers.booking_panel as booking_panel
+
+    for name in _ALL_CHAIN_FLAGS:
+        monkeypatch.setattr(booking_panel, name, False)
+    return sorted(_ALL_CHAIN_FLAGS - {own})
+
+
+def _assert_warns_once_alone(booking_panel, capsys, own, others, trigger, text):
+    """`trigger()` deux fois : un seul message, son drapeau levé, aucun autre
+    bougé."""
+    trigger()
+    assert text in capsys.readouterr().out
+    assert getattr(booking_panel, own) is True
+    trigger()
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(booking_panel, name) is False, name
+
+
+def test_chain_blob_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+
+    others = _reset_chain_flags(monkeypatch, "_chain_blob_warned")
+    html = "AF_initDataCallback({key: 'ds:1', hash: '1', data:[NOT, JSON], sideChannel: {}});"
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_blob_warned", others,
+        lambda: parse_segment_chains(html), "blob ds:1 présent mais illisible",
+    )
+
+
+def test_chain_dropped_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+
+    others = _reset_chain_flags(monkeypatch, "_chain_dropped_warned")
+    broken_segment = _chain_segment("MAD", "LIM", "PU", "301", "20261120")
+    broken_segment[20] = [2026, 11]
+    html = _chain_blob_html([[broken_segment]])
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_dropped_warned", others,
+        lambda: parse_segment_chains(html), "chains-dropped:1/1",
+    )
+
+
+def test_chain_collision_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+
+    others = _reset_chain_flags(monkeypatch, "_chain_collision_warned")
+    twins = [
+        [_chain_segment("CDG", "BCN", "VY", "8061", "20261120"),
+         _chain_segment("BCN", "LIM", carrier, "2611", "20261120")]
+        for carrier in ("LL", "IB")
+    ]
+    html = _chain_blob_html(twins)
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_collision_warned", others,
+        lambda: parse_segment_chains(html), "clé en double",
+    )
+
+
+def test_chain_operating_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    others = _reset_chain_flags(monkeypatch, "_chain_operating_warned")
+    node = _chain_segment(
+        "CDG", "BCN", "VY", "8061", "20270428",
+        operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
+    )
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_operating_warned", others,
+        lambda: _facts_from_chain_node(node), "2 transporteurs",
+    )
+
+
+def test_chain_facts_warns_once_per_process(monkeypatch, capsys):
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import parse_segment_index
+
+    def _exploding_facts(node):
+        raise ValueError("forme inattendue")
+
+    others = _reset_chain_flags(monkeypatch, "_chain_facts_warned")
+    monkeypatch.setattr(booking_panel, "_facts_from_chain_node", _exploding_facts)
+    html = _chain_blob_html([[_chain_segment("CDG", "LIM", "AF", "500", "20270428")]])
+    _assert_warns_once_alone(
+        booking_panel, capsys, "_chain_facts_warned", others,
+        lambda: parse_segment_index(html), "lecture des faits en échec",
+    )

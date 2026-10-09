@@ -181,7 +181,7 @@ async def test_fetch_legs_survives_post_call_exception(monkeypatch):
 
 def _coherent_legs():
     """Un enchaînement CDG→MAD→LIM / LIM→MAD→CDG avec des escales de ~6 h,
-    dans la fenêtre MIN_LAYOVER_HOURS..MAX_LAYOVER_HOURS (4 h..28 h)."""
+    dans la fenêtre min_layover_minutes()..MAX_LAYOVER_HOURS (240 min en mode soute, la configuration en place..28 h)."""
     return {
         (date(2026, 11, 20), "CDG", "MAD"): [
             _Leg("Vueling", "€45",
@@ -226,7 +226,7 @@ def test_combine_offers_missing_middle_leg():
 
 
 def test_combine_offers_rejects_too_short_layovers():
-    """MIN_LAYOVER_HOURS = 4 : une escale de 1 h doit être écartée."""
+    """min_layover_minutes() = 240 min en mode soute, la configuration en place : une escale de 1 h doit être écartée."""
     legs = _coherent_legs()
     legs[(date(2026, 11, 20), "MAD", "LIM")] = [
         _Leg("Plus Ultra", "€450",
@@ -576,3 +576,45 @@ def test_main_self_transfer_only_passes_resolved_hubs_to_self_transfer_builder(
     main.main_self_transfer_only()
 
     assert seen["hubs"] == ["MAD", "BCN"]
+
+
+def test_the_layover_floor_follows_what_the_traveller_carries(monkeypatch):
+    """Avec une soute il faut récupérer la valise et la redéposer avant le
+    couperet d'enregistrement du second billet ; sans soute, rien de tout ça.
+
+    Un plancher unique traiterait les deux cas comme un seul, et le plus
+    exigeant déciderait pour l'autre."""
+    import config
+    from utils import min_layover_minutes
+
+    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "checked")
+    assert min_layover_minutes() == 240
+
+    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "cabin")
+    assert min_layover_minutes() == 150
+
+
+def test_the_layover_floor_is_read_at_call_time(monkeypatch):
+    """Lu par attribut et non figé à l'import : sans ça le multi-utilisateur
+    ne pourrait pas le régler par requête, et ce test ne passerait pas."""
+    import config
+    from utils import min_layover_minutes
+
+    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "cabin")
+    monkeypatch.setattr(config, "MIN_LAYOVER_HOURS_CABIN", 3.0)
+    assert min_layover_minutes() == 180
+
+
+def test_an_unknown_baggage_requirement_raises_instead_of_taking_the_cabin_floor(
+    monkeypatch,
+):
+    """`compute_baggage_penalty` lève sur la même entrée. Se replier en
+    silence sur le plancher CABIN (150 min, le plus court) écrirait des
+    offres sur des correspondances que le réglage aurait dû exclure."""
+    import config
+    import pytest
+    from utils import min_layover_minutes
+
+    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "chekced")
+    with pytest.raises(ValueError, match="BAGGAGE_REQUIREMENT inconnu"):
+        min_layover_minutes()

@@ -233,6 +233,13 @@ def flight_to_offer(
         segments=tuple(getattr(f, "segments", ()) or ()),
     ))
 
+    from scrapers.booking_panel import format_segment_facts
+
+    # Même `getattr` défensif que pour `segments` juste au-dessus, et pour la
+    # même raison : un objet servi par un cache antérieur à ce plan n'a pas
+    # l'attribut. Dictionnaire vide = aucun fait, ce qui est exact.
+    facts_field = format_segment_facts(getattr(f, "segment_facts", {}) or {})
+
     return FlightOffer(
         source="google_flights",
         depart_date=date_aller.isoformat(),
@@ -259,6 +266,7 @@ def flight_to_offer(
         self_transfer=False,
         tendance=current_price or "",
         segments=segments_field,
+        segments_facts=facts_field,
         score=calculate_score(prix, duree_min, nb_escales, dep, arrival, self_transfer=False),
     )
 

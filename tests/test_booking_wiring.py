@@ -436,3 +436,307 @@ def test_enrich_with_booking_panels_survives_a_validation_error(monkeypatch, cap
 
     assert result == ["offer"]
     assert "BOOKING_PANEL_LOCALE inconnu" in capsys.readouterr().out
+
+
+# ============ les faits sur l'offre et dans le cache (tâche 5) ============
+
+def _a_fact():
+    from scrapers.booking_panel import SegmentFacts
+
+    return SegmentFacts(dep_time=(11, 0), arr_time=(16, 10),
+                        aircraft="Boeing 787 9", co2_grams=1000)
+
+
+def test_build_offer_populates_segments_facts():
+    """Sans cette ligne, le champ, les sérialiseurs et le cache existent et
+    la colonne reste vide à tout jamais."""
+    from scrapers.booking_panel import parse_segment_facts_field
+
+    flight = FakeFlight()
+    flight.segment_facts = {"MAD-LIM-PU-301-20270428": _a_fact()}
+    offer = flight_to_offer(
+        flight, date(2027, 4, 28), date(2027, 5, 21), 24, "MAD", "LIM", "",
+    )
+    assert parse_segment_facts_field(offer.segments_facts) == flight.segment_facts
+
+
+def test_build_offer_tolerates_a_flight_without_facts():
+    flight = FakeFlight()
+    offer = flight_to_offer(
+        flight, date(2027, 4, 28), date(2027, 5, 21), 24, "MAD", "LIM", "",
+    )
+    assert offer.segments_facts == ""
+
+
+def test_self_transfer_merges_the_facts_of_its_four_legs():
+    from scrapers.booking_panel import SegmentFacts, parse_segment_facts_field
+    from scrapers.self_transfer_builder import combine_offers
+
+    class Leg:
+        def __init__(self, price, dep, arr, key, duration="2 hr 0 min"):
+            self.name = "X"
+            self.price = price
+            self.departure = dep
+            self.arrival = arr
+            self.duration = duration
+            self.stops = 0
+            self.segments = ()
+            self.segment_facts = {key: SegmentFacts(aircraft=key)}
+
+    combo = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
+    legs = {
+        (date(2026, 11, 20), "CDG", "MAD"): [Leg(
+            "€45", "8:00 AM on Friday, Nov 20", "10:00 AM on Friday, Nov 20", "A")],
+        (date(2026, 11, 20), "MAD", "LIM"): [Leg(
+            "€450", "4:00 PM on Friday, Nov 20", "11:00 PM on Friday, Nov 20", "B",
+            "12 hr 0 min")],
+        (date(2026, 12, 13), "LIM", "MAD"): [Leg(
+            "€430", "1:00 AM on Sunday, Dec 13", "8:00 AM on Sunday, Dec 13", "C",
+            "12 hr 0 min")],
+        (date(2026, 12, 13), "MAD", "CDG"): [Leg(
+            "€50", "2:00 PM on Sunday, Dec 13", "4:00 PM on Sunday, Dec 13", "D")],
+    }
+    (offer,) = combine_offers([combo], ["MAD"], legs)
+    merged = parse_segment_facts_field(offer.segments_facts)
+    assert sorted(merged) == ["A", "B", "C", "D"]
+
+
+def test_cached_flight_round_trips_its_facts():
+    """Un run à 3 cache / 0 réseau ne doit pas perdre les faits."""
+    import cache
+
+    flight = FakeFlight()
+    flight.segment_facts = {"MAD-LIM-PU-301-20270428": _a_fact()}
+    serialised = cache._flight_obj_to_dict(flight)
+    restored = cache.CachedFlightObj(serialised)
+    assert restored.segment_facts == flight.segment_facts
+
+
+def test_cached_flight_without_facts_loads_as_empty():
+    """Entrée de cache écrite avant ce plan : aucun fait, ce qui est exact."""
+    import cache
+
+    restored = cache.CachedFlightObj({"name": "Plus Ultra", "price": "€676"})
+    assert restored.segment_facts == {}
+
+
+def test_an_older_csv_without_the_facts_column_still_loads(tmp_path):
+    """L'utilisateur a des CSV écrits avant ce plan, et `main_from_csv` les
+    relit. Une colonne absente doit valoir « aucun fait », pas KeyError —
+    sinon ce plan casse des données existantes pour un champ décoratif.
+
+    Ce qui l'évite est la valeur par défaut du dataclass `FlightOffer` :
+    `load_flights_from_csv` ne lit plus la colonne, `FlightOffer(**row)` pose
+    « aucun fait » toute seule."""
+    import csv
+
+    from models import FlightOffer, load_flights_from_csv, save_flights_to_csv
+
+    path = tmp_path / "ancien.csv"
+    offer = FlightOffer(
+        source="GF", depart_date="2027-04-28", depart_jour="mer",
+        retour_date="2027-05-21", retour_jour="ven", nuits=23,
+        from_airport="CDG", to_airport="LIM", prix_billet=898.0,
+        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
+        prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
+        duree_fmt="18h50", nb_escales=1,
+    )
+    save_flights_to_csv([offer], str(path))
+
+    # On retire la colonne, comme le ferait un CSV antérieur
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    for row in rows:
+        row.pop("segments_facts", None)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+
+    (reloaded,) = load_flights_from_csv(str(path))
+    assert reloaded.segments_facts == ""
+
+
+def test_populated_segments_facts_survive_the_csv(tmp_path):
+    """Le cas peuplé : virgules, guillemets et « - » dans le JSON ne doivent
+    rien perdre à l'aller-retour CSV."""
+    from models import FlightOffer, load_flights_from_csv, save_flights_to_csv
+    from scrapers.booking_panel import (
+        SegmentFacts, format_segment_facts, parse_segment_facts_field,
+    )
+
+    facts = {"CDG-BCN-VY-8061-20270428": SegmentFacts(
+        aircraft='Boeing 737MAX 8, "winglets" - test', dep_time=(10, 10),
+        carrier_name="Vueling", co2_grams=82958,
+    )}
+    offer = FlightOffer(
+        source="GF", depart_date="2027-04-28", depart_jour="mer",
+        retour_date="2027-05-21", retour_jour="ven", nuits=23,
+        from_airport="CDG", to_airport="LIM", prix_billet=898.0,
+        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
+        prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
+        duree_fmt="18h50", nb_escales=1,
+        segments_facts=format_segment_facts(facts),
+    )
+    path = tmp_path / "plein.csv"
+    save_flights_to_csv([offer], str(path))
+    (reloaded,) = load_flights_from_csv(str(path))
+    assert reloaded.segments_facts == offer.segments_facts
+    assert parse_segment_facts_field(reloaded.segments_facts) == facts
+
+
+# ─── le retour épinglé, et un lien par offre ───
+
+def _link_offer(**overrides):
+    from models import FlightOffer
+
+    base = dict(
+        source="GF", depart_date="2027-04-28", depart_jour="mer",
+        retour_date="2027-05-21", retour_jour="ven", nuits=23,
+        from_airport="CDG", to_airport="LIM", prix_billet=898.0,
+        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
+        prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
+        duree_fmt="18h50", nb_escales=1,
+    )
+    base.update(overrides)
+    return FlightOffer(**base)
+
+
+def test_a_pinned_return_reaches_the_booking_page():
+    """Aller ET retour épinglés : le lien doit mener à la RÉSERVATION, pas à
+    une page de résultats où l'utilisateur doit rechoisir son retour."""
+    from scrapers.booking_panel import offer_booking_url
+
+    offer = _link_offer(
+        segments="CDG-BOG-AV-55-20270428+BOG-LIM-AV-51-20270428",
+        segments_retour="LIM-BOG-AV-52-20270521+BOG-CDG-AV-54-20270521",
+    )
+    url = offer_booking_url(offer, locale="en-US")
+    assert "/travel/flights/booking" in url
+
+
+def test_an_outbound_only_offer_reaches_the_results_page():
+    """Sans retour épinglé, on ne PEUT pas pointer la réservation : le lien
+    mène aux résultats avec l'aller épinglé, ce qui est exactement l'état de
+    connaissance qu'on a. Mentir sur la destination du bouton serait pire
+    que de l'annoncer pour ce qu'il est."""
+    from scrapers.booking_panel import offer_booking_url
+
+    offer = _link_offer(
+        segments="CDG-BOG-AV-55-20270428+BOG-LIM-AV-51-20270428",
+    )
+    url = offer_booking_url(offer, locale="en-US")
+    assert "/travel/flights/search" in url
+    assert "/booking" not in url
+
+
+def test_a_pinned_return_changes_the_link_it_is_encoded_in():
+    """Le lien de réservation doit PORTER le retour : sans cela, un lien
+    construit en ignorant `segments_retour` mais forcé sur /booking passerait
+    le test d'endpoint ci-dessus."""
+    from scrapers.booking_panel import offer_booking_url
+
+    outbound = "CDG-BOG-AV-55-20270428+BOG-LIM-AV-51-20270428"
+    with_return = offer_booking_url(_link_offer(
+        segments=outbound,
+        segments_retour="LIM-BOG-AV-52-20270521+BOG-CDG-AV-54-20270521",
+    ), locale="en-US")
+    other_return = offer_booking_url(_link_offer(
+        segments=outbound,
+        segments_retour="LIM-BOG-AV-62-20270521+BOG-CDG-AV-64-20270521",
+    ), locale="en-US")
+    assert with_return != other_return
+
+
+def test_a_partially_known_return_falls_back_to_the_results_page():
+    """Un retour LIM→BOG seul ne couvre pas LIM→CDG : `is_pinnable` le
+    refuse, et l'épingler pointerait un AUTRE itinéraire que celui classé."""
+    from scrapers.booking_panel import offer_booking_url
+
+    url = offer_booking_url(_link_offer(
+        segments="CDG-BOG-AV-55-20270428+BOG-LIM-AV-51-20270428",
+        segments_retour="LIM-BOG-AV-52-20270521",
+    ), locale="en-US")
+    assert "/travel/flights/search" in url
+
+
+def test_a_self_transfer_offer_gets_one_link_per_ticket():
+    """Quatre billets, quatre réservations : la maquette le dit déjà
+    (« répétez pour chaque billet »). Un lien unique prétendrait qu'un seul
+    achat suffit."""
+    from scrapers.booking_panel import offer_booking_urls
+
+    offer = _link_offer(
+        source="ST", prix_billet=740.0, prix_total=895.0, prix_str="740 €",
+        compagnies="Vueling + Plus Ultra", escale="MAD", duree_min=1400,
+        duree_fmt="23h20", self_transfer=True,
+        segments=(
+            "CDG-MAD-VY-8001-20270428 | MAD-LIM-PU-301-20270428 | "
+            "LIM-MAD-PU-302-20270521 | MAD-CDG-VY-8004-20270521"
+        ),
+    )
+    urls = offer_booking_urls(offer, locale="en-US")
+    assert len(urls) == 4
+    assert all("/travel/flights/booking" in u for u in urls)
+    assert len(set(urls)) == 4
+
+
+def test_an_unpinnable_offer_gets_no_link_at_all():
+    """`segments` vide : construire un tfs sans segment produirait un lien
+    vers une recherche vide — un bouton qui mène nulle part en prétendant le
+    contraire. `""` est la réponse honnête, et l'interface n'affiche alors
+    aucun bouton."""
+    from scrapers.booking_panel import offer_booking_url, offer_booking_urls
+
+    offer = _link_offer()
+    assert offer_booking_urls(offer, locale="en-US") == ()
+    assert offer_booking_url(offer, locale="en-US") == ""
+
+
+def test_a_partially_known_connection_gets_no_link():
+    """Un tronçon CDG→LIM dont on n'a que `CDG-AMS` ne couvre pas le
+    voyage : `is_pinnable` le refuse, donc pas de lien. C'est la même garde
+    qui empêche d'enrichir au prix d'un autre itinéraire."""
+    from scrapers.booking_panel import offer_booking_urls
+
+    offer = _link_offer(
+        compagnies="KLM", escale="AMS",
+        segments="CDG-AMS-AF-1340-20270428",
+    )
+    assert offer_booking_urls(offer, locale="en-US") == ()
+
+
+def test_segments_retour_survives_the_csv(tmp_path):
+    from models import load_flights_from_csv, save_flights_to_csv
+
+    offer = _link_offer(
+        segments="CDG-BOG-AV-55-20270428+BOG-LIM-AV-51-20270428",
+        segments_retour="LIM-BOG-AV-52-20270521+BOG-CDG-AV-54-20270521",
+    )
+    path = tmp_path / "retour.csv"
+    save_flights_to_csv([offer], str(path))
+    (reloaded,) = load_flights_from_csv(str(path))
+    assert reloaded.segments_retour == offer.segments_retour != ""
+
+
+def test_a_self_transfer_chain_that_does_not_reach_the_destination_gets_no_link():
+    """Chaque billet est épinglable isolément, mais la chaîne s'arrête à MAD :
+    quatre liens décriraient un voyage qui n'est pas celui classé."""
+    from scrapers.booking_panel import offer_booking_urls
+
+    offer = _link_offer(
+        source="ST", self_transfer=True,
+        segments="CDG-MAD-VY-8001-20270428 | LIM-MAD-PU-302-20270521",
+    )
+    assert offer_booking_urls(offer, locale="en-US") == ()
+
+
+def test_a_closed_self_transfer_chain_that_skips_the_destination_gets_no_link():
+    """CDG→MAD→CDG est contiguë et fermée sur CDG, mais ne visite jamais LIM :
+    deux liens vers un aller-retour Paris–Madrid sur une offre Paris–Lima."""
+    from scrapers.booking_panel import offer_booking_urls
+
+    offer = _link_offer(
+        source="ST", self_transfer=True,
+        segments="CDG-MAD-VY-8001-20270428 | MAD-CDG-VY-8004-20270521",
+    )
+    assert offer_booking_urls(offer, locale="en-US") == ()

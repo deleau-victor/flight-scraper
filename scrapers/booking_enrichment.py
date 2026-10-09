@@ -12,12 +12,14 @@ import traceback
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 
+import config
 from config import PARALLEL_WORKERS
 from models import FlightOffer
 from scrapers.booking_panel import (
     BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
     format_booking_options, format_segment_refs, is_pinnable,
-    parse_segment_refs_field, resolve_return_segments_async,
+    offer_booking_url, parse_segment_refs_field, resolve_return_segments_async,
+    self_transfer_legs,
 )
 from utils import calculate_score, compute_baggage_penalty
 
@@ -78,34 +80,58 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     encore connu, et c'est l'étape d'épinglage de Task 10 qui le découvrira.
 
     Chaque tronçon est reconstruit avec TOUS ses segments (une correspondance
-    peut en porter plusieurs) ; ses points extrêmes se déduisent du premier
-    et du dernier segment — `segments[0].from_iata` et `segments[-1].to_iata`
-    — jamais des champs globaux de l'offre, qui décrivent le VOYAGE entier et
-    non ce tronçon précis.
+    peut en porter plusieurs). Un tronçon d'aller-retour, aller comme retour
+    connu, prend ses points extrêmes de l'OFFRE (`from_airport`/`to_airport`) :
+    déduits de ses segments, `is_pinnable` serait vrai par construction et un
+    `CDG-AMS` seul passerait pour un CDG→AMS complet — l'offre serait alors
+    tarifée sur un autre itinéraire que celui classé. Les extrémités déduites
+    des segments ne survivent que pour les billets self-transfer, dont aucun
+    champ de l'offre ne porte les points extrêmes.
+
+    Une chaîne self-transfer qui n'est pas contiguë, pas fermée sur
+    `from_airport` ou qui n'atteint jamais `to_airport` rend `()` de même
+    (garde partagée `self_transfer_legs`).
+
+    Un aller qui ne couvre pas le voyage rend `()` : l'appelant l'annonce
+    (`not-pinnable`) au lieu de tarifer un autre vol.
     """
     per_ticket = parse_segment_refs_field(offer.segments)
     if not per_ticket:
         return ()
 
-    def leg_of(segments: tuple[SegmentRef, ...]) -> TfsLeg:
-        return TfsLeg(
-            date=segments[0].date, from_iata=segments[0].from_iata,
-            to_iata=segments[-1].to_iata, segments=segments,
-        )
-
     if offer.self_transfer:
+        # Même garde que le lien (`offer_booking_urls`) : une chaîne qui ne
+        # décrit pas CE voyage ne se tarife pas.
         return tuple(
-            Ticket(legs=(leg_of(legs[0]),), trip="one-way", directions=1)
-            for legs in per_ticket
+            Ticket(legs=(leg,), trip="one-way", directions=1)
+            for leg in self_transfer_legs(offer, per_ticket)
         )
 
-    outbound = leg_of(per_ticket[0][0])
-    bare_return = TfsLeg(
-        date=offer.retour_date,
-        from_iata=offer.to_airport,
-        to_iata=offer.from_airport,
+    outbound = TfsLeg(
+        date=per_ticket[0][0][0].date, from_iata=offer.from_airport,
+        to_iata=offer.to_airport, segments=per_ticket[0][0],
     )
-    return (Ticket(legs=(outbound, bare_return), trip="round-trip", directions=2),)
+    if not is_pinnable(outbound):
+        return ()
+    ret_tickets = parse_segment_refs_field(offer.segments_retour)
+    # Extrémités de l'OFFRE, pas des segments : déduites des segments,
+    # `is_pinnable` serait vrai par construction (cf. `offer_booking_urls`).
+    known_return = (
+        TfsLeg(date=ret_tickets[0][0][0].date, from_iata=offer.to_airport,
+               to_iata=offer.from_airport, segments=ret_tickets[0][0])
+        if ret_tickets else None
+    )
+    inbound = (
+        known_return
+        if known_return is not None and is_pinnable(known_return)
+        # Retour inconnu — ou connu partiellement, ce que `is_pinnable`
+        # refuse comme partout : non épinglé, et c'est l'étape d'épinglage
+        # qui le découvrira. Le laisser nu est correct ; l'inventer ne le
+        # serait pas.
+        else TfsLeg(date=offer.retour_date, from_iata=offer.to_airport,
+                    to_iata=offer.from_airport)
+    )
+    return (Ticket(legs=(outbound, inbound), trip="round-trip", directions=2),)
 
 
 def select_finalists(
@@ -155,14 +181,28 @@ def apply_panels(
     offer: FlightOffer,
     panels: Sequence[BookingPanel],
     requirement: str,
+    stage: str = "",
 ) -> FlightOffer:
     """Applique les panneaux lus à une offre, et la reclasse.
+
+    `stage` est la raison pour laquelle aucun panneau n'a été lu — ou, avec
+    des panneaux, le constat que la lecture est dégradée (`degraded:…`) ; sans
+    lui, `"ok"`. Sans panneau et sans raison, l'offre garde celle qu'elle
+    portait déjà.
 
     Sans aucun panneau, l'offre garde son prix affiché et ne reçoit aucune
     pénalité : une lecture manquée ne doit pas dégrader une offre.
     """
     if not panels:
-        return replace(offer, prix_reservable=offer.prix_billet)
+        return replace(
+            offer, prix_reservable=offer.prix_billet,
+            enrichment_stage=stage or offer.enrichment_stage,
+        )
+
+    # `offer` porte déjà `segments_retour` à ce stade : l'appelant le lui a
+    # posé juste avant. Calculer le lien ICI plutôt que dans l'appelant
+    # garantit qu'il décrit l'offre telle qu'elle sera rendue.
+    link = offer_booking_url(offer, locale=config.BOOKING_PANEL_LOCALE)
 
     tickets = tickets_for_offer(offer)
     # C'est `enrich_offer_async` (Task 10) qui garantit le tout-ou-rien : elle
@@ -203,6 +243,8 @@ def apply_panels(
         booking_options=format_booking_options([p.options for p in panels]),
         baggage_penalty=penalty,
         baggage_detail=detail,
+        booking_url=link,
+        enrichment_stage=stage or "ok",
         # Recalculé depuis le prix RÉSERVABLE, comme `score` juste en dessous —
         # sans cette ligne, `prix_total` reste périmé sur le prix affiché alors
         # que le classement a déjà basculé sur le réservable (c'est le bug
@@ -258,13 +300,24 @@ async def enrich_offer_async(
     """
     tickets = tickets_for_offer(offer)
     if not tickets:
+        stage = (
+            f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
+            f" {offer.depart_date}"
+        )
         return (
-            replace(offer, prix_reservable=offer.prix_billet),
-            (f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
-             f" {offer.depart_date}",),
+            replace(offer, prix_reservable=offer.prix_billet,
+                    enrichment_stage=stage),
+            (stage,),
         )
 
     panels, warnings = [], []
+    # Billets dont le panneau est exploitable mais dégradé (ligne vendeur
+    # perdue) : lus, donc pas « partial », mais pas « ok » non plus.
+    degraded = 0
+    # Le retour résolu était jeté avec la variable locale `legs`. Le garder est
+    # ce qui sépare un lien vers la RÉSERVATION d'un lien vers une page de
+    # résultats — et il ne coûte rien de plus : le fetch a déjà eu lieu.
+    resolved_return = ""
     for ticket in tickets:
         legs = ticket.legs
         # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
@@ -315,6 +368,7 @@ async def enrich_offer_async(
                 )
                 continue
             legs = legs[:-1] + (replace(legs[-1], segments=segments),)
+            resolved_return = format_segment_refs([[legs[-1]]])
 
         await throttle()
         result = await fetch_panel_async(
@@ -331,6 +385,7 @@ async def enrich_offer_async(
             # mais une ligne vendeur a été perdue en silence par
             # `parse_booking_options` (C2) — si c'était la moins chère,
             # `prix_reservable` revient trop haut sans que rien ne le dise.
+            degraded += 1
             warnings.append(
                 f"{result.stage} {offer.from_airport}→{offer.to_airport} "
                 f"{offer.depart_date}"
@@ -338,14 +393,29 @@ async def enrich_offer_async(
         panels.append(result.panel)
 
     if len(panels) != len(tickets):
-        warnings.append(
+        # Une seule étiquette, agrégée : les causes par billet restent dans
+        # `warnings`, leur canal.
+        stage = (
             f"partial:{len(panels)}/{len(tickets)} billets lus — prix affiché "
             f"conservé pour {offer.from_airport}→{offer.to_airport} "
             f"{offer.depart_date}"
         )
-        return replace(offer, prix_reservable=offer.prix_billet), tuple(warnings)
+        warnings.append(stage)
+        return (
+            replace(offer, prix_reservable=offer.prix_billet,
+                    enrichment_stage=stage),
+            tuple(warnings),
+        )
 
-    enriched = apply_panels(offer, panels, requirement)
+    enriched = apply_panels(
+        replace(offer, segments_retour=resolved_return or offer.segments_retour),
+        panels, requirement,
+        # Une seule étiquette agrégée ; le détail par billet est dans
+        # `warnings`. Les avertissements bagage et divergence de prix ci-dessous
+        # n'y entrent pas : ils qualifient une lecture réussie, ils n'en
+        # signalent pas une dégradée.
+        stage=(f"degraded:{degraded}/{len(tickets)} billets" if degraded else ""),
+    )
     for warning in (baggage_unknown_warning(enriched, panels),
                     price_divergence_warning(enriched)):
         if warning is not None:

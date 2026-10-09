@@ -46,6 +46,41 @@ class SegmentRef:
     date: str                      # ISO, « 2027-04-28 »
 
 
+@dataclass(frozen=True)
+class SegmentFacts:
+    """Ce qu'on AFFICHE d'un segment. Jamais ce qu'on renvoie à Google.
+
+    Séparé de `SegmentRef` délibérément : celui-ci est l'identité tfs, il
+    traverse un format sérialisé à trois niveaux et porte l'épinglage. Y
+    faire entrer « Airbus A320 » imposerait de l'échappement sur le chemin
+    critique du prix réservable, pour un bénéfice d'affichage.
+
+    Tous les champs sont optionnels, et la dégradation est PAR CHAMP :
+    mesuré, `sg[17]` vaut '' sur un segment code-share et 'Boeing 787' sur
+    son voisin. Une frise qui exigerait l'appareil serait vide sur tout le
+    code-share.
+    """
+    dep_time: tuple[int, int] | None = None
+    arr_time: tuple[int, int] | None = None
+    dep_date: str | None = None
+    arr_date: str | None = None
+    duration_min: int | None = None
+    aircraft: str | None = None
+    operating: SegmentRef | None = None
+    carrier_name: str | None = None
+    from_airport: str | None = None
+    to_airport: str | None = None
+    legroom: str | None = None
+    co2_grams: int | None = None
+    # L'escale QUI SUIT ce segment, en minutes. Nulle sur le dernier segment
+    # d'une chaîne. Elle n'est PAS lue dans le nœud — elle n'y est pas : elle
+    # est dérivée des heures de deux segments voisins puis recoupée avec le
+    # texte du DOM (tâche 5). Elle vit ici plutôt que dans une seconde
+    # structure pour que tout ce qui décrit un segment reste indexé par ce
+    # segment.
+    layover_after_min: int | None = None
+
+
 # « …/lookup/flight?itinerary=MAD-LIM-PU-301-20270428 »
 # Le code compagnie peut contenir un chiffre (« U2 », « 4Y ») : [A-Z0-9]{2}.
 _ITINERARY_RE = re.compile(
@@ -190,6 +225,101 @@ def _walk_chains(node: object) -> list[list]:
     return chains
 
 
+def _at(node: list, index: int) -> object | None:
+    """Rend None au-delà de la fin du nœud.
+
+    Mesuré : les longueurs observées sont 26 ou 33, et `_is_chain_segment`
+    n'exige que `len > 22`. Lire sg[31] sans cette garde lève IndexError sur
+    un nœud court — constaté pendant la mesure.
+    """
+    return node[index] if index < len(node) else None
+
+
+def _hm(value: object) -> tuple[int, int] | None:
+    """`[10, 10]` → (10, 10). MESURÉ : Google omet les zéros de fin et code
+    l'heure 0 par None — `[8]` vaut 08:00, `[None, 45]` vaut 00:45. Vérifié
+    sur 19 segments contre sg[11] : 19/19 cohérents à l'offset horaire près."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 2:
+        return None
+    h = value[0] if value else 0
+    m = value[1] if len(value) > 1 else 0
+    h, m = (0 if h is None else h), (0 if m is None else m)
+    if not (isinstance(h, int) and isinstance(m, int)):
+        return None
+    return (h, m) if 0 <= h <= 23 and 0 <= m <= 59 else None
+
+
+def _ymd(value: object) -> str | None:
+    """`[2027, 4, 28]` → « 2027-04-28 ». Toute autre forme → None."""
+    if isinstance(value, list) and len(value) == 3:
+        if all(isinstance(v, int) for v in value):
+            return f"{value[0]:04d}-{value[1]:02d}-{value[2]:02d}"
+    return None
+
+
+def _operating_from(node: list, date: str | None) -> SegmentRef | None:
+    """Transporteur opérant, lu dans sg[15].
+
+    C'est une LISTE de listes : on prend la première entrée et on avertit une
+    fois s'il y en a plusieurs, plutôt que de choisir en silence. `None` est
+    le cas normal — mesuré, 12 segments sur 17 — parce que sg[15] n'est
+    rempli que lorsque l'opérant diffère du commercial.
+    """
+    global _chain_operating_warned
+
+    entries = _at(node, 15)
+    if not isinstance(entries, list) or not entries:
+        return None
+    if len(entries) > 1 and not _chain_operating_warned:
+        _chain_operating_warned = True
+        print(
+            f"⚠️  _operating_from : sg[15] porte {len(entries)} transporteurs "
+            f"opérants, la première entrée est retenue "
+            f"(avertissement unique par process)."
+        )
+    first = entries[0]
+    if not isinstance(first, list) or len(first) < 2:
+        return None
+    carrier, number = first[0], first[1]
+    if not isinstance(carrier, str) or carrier == "":
+        return None
+    return SegmentRef(
+        from_iata=node[3], to_iata=node[6], carrier=carrier,
+        number=str(number), date=date or "",
+    )
+
+
+def _facts_from_chain_node(node: list) -> SegmentFacts:
+    """Faits d'affichage d'un segment. Peut lever ; l'appelant isole.
+
+    Aucun de ces champs n'est porteur : `parse_segment_index` rend
+    `SegmentFacts()` vide si cette fonction échoue, et garde l'identité.
+    """
+    dep_date = _ymd(_at(node, 20))
+    aircraft = _at(node, 17)
+    flight = _at(node, 22)
+    name = flight[3] if isinstance(flight, list) and len(flight) > 3 else None
+    co2 = _at(node, 31)
+    legroom = _at(node, 14)
+    duration = _at(node, 11)
+    from_airport = _at(node, 4)
+    to_airport = _at(node, 5)
+    return SegmentFacts(
+        dep_time=_hm(_at(node, 8)),
+        arr_time=_hm(_at(node, 10)),
+        dep_date=dep_date,
+        arr_date=_ymd(_at(node, 21)),
+        duration_min=duration if isinstance(duration, int) else None,
+        aircraft=aircraft if isinstance(aircraft, str) and aircraft else None,
+        operating=_operating_from(node, dep_date),
+        carrier_name=name if isinstance(name, str) and name else None,
+        from_airport=from_airport if isinstance(from_airport, str) else None,
+        to_airport=to_airport if isinstance(to_airport, str) else None,
+        legroom=legroom if isinstance(legroom, str) and legroom else None,
+        co2_grams=co2 if isinstance(co2, int) else None,
+    )
+
+
 def _segment_from_chain_node(node: list) -> SegmentRef:
     """Peut lever (`node[20]` n'a pas 3 éléments, `node[22]` est vide, …) :
     `_is_chain_segment` ne valide QUE la forme utilisée pour DÉTECTER une
@@ -262,21 +392,49 @@ def chain_key(
     )
 
 
-# Drapeaux propres à CETTE fonction — jamais partagés avec
+# Drapeaux propres au blob ds:1 — jamais partagés avec
 # `_segment_exception_warned` / `_segment_mismatch_warned` de
 # `fast_flights_patch.py`, qui couvrent l'EXTRACTION PAR LIGNE (le premier
-# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Trois causes
-# distinctes de dégradation, trois drapeaux distincts, chacun averti une
+# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Cinq causes
+# distinctes de dégradation, cinq drapeaux distincts, chacun averti une
 # seule fois par process : « aucune dégradation silencieuse » exige qu'elles
 # restent discernables les unes des autres, pas seulement du silence.
+# Les trois premiers appartiennent à `parse_segment_index` (le corps de ce qui
+# fut `parse_segment_chains`) ; le quatrième, `_chain_operating_warned`, à
+# `_operating_from` ; le cinquième, `_chain_facts_warned`, aussi à
+# `parse_segment_index` (lecture des faits d'une chaîne).
 _chain_blob_warned = False
 _chain_dropped_warned = False
 _chain_collision_warned = False
+_chain_operating_warned = False
+_chain_facts_warned = False
+
+
+@dataclass(frozen=True)
+class ChainIndex:
+    """Identités et faits d'une page, indexés par la même clé.
+
+    Deux dictionnaires plutôt qu'un seul de couples : les identités ont des
+    consommateurs qui n'ont que faire des faits (`build_tfs`, `is_pinnable`,
+    le cache), et les faire voyager ensemble obligerait chacun à déballer ce
+    qu'il ignore.
+    """
+    refs: dict[tuple[str, str, str, str, tuple[str, ...]],
+               tuple[SegmentRef, ...]]
+    facts: dict[tuple[str, str, str, str, tuple[str, ...]],
+                tuple[SegmentFacts, ...]]
 
 
 def parse_segment_chains(
     html: str,
-) -> dict[tuple[str, str, str, str], tuple[SegmentRef, ...]]:
+) -> dict[tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]]:
+    """Identités seules. Conservée pour ses appelants, qui n'ont pas besoin
+    des faits : `fast_flights_patch.extract_segments_from_html` et
+    `parse_itinerary_rows` n'épinglent que des identités."""
+    return parse_segment_index(html).refs
+
+
+def parse_segment_index(html: str) -> ChainIndex:
     """Chaînes de vol complètes, lues dans le blob `AF_initDataCallback`
     (`key: 'ds:1'`) d'une page de résultats.
 
@@ -308,12 +466,13 @@ def parse_segment_chains(
     `parse_segment_refs`, comportement déjà correct pour un vol direct.
     """
     global _chain_blob_warned, _chain_dropped_warned, _chain_collision_warned
+    global _chain_facts_warned
 
     # Seul cas bénin : vérifié AVANT tout travail risqué, pour router vers le
     # silence sans jamais passer par une exception qu'il faudrait ensuite
     # distinguer des vraies dérives de format par le texte du message.
     if _DS1_KEY_RE.search(html) is None:
-        return {}
+        return ChainIndex(refs={}, facts={})
 
     try:
         payload = _extract_ds1_payload(html)
@@ -335,10 +494,13 @@ def parse_segment_chains(
                 f"pour cette page, parse_segment_refs reste le repli "
                 f"(avertissement unique par process)."
             )
-        return {}
+        return ChainIndex(refs={}, facts={})
 
-    index: dict[
+    refs: dict[
         tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]
+    ] = {}
+    facts: dict[
+        tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentFacts, ...]
     ] = {}
     dropped = 0
     for chain in chains:
@@ -357,7 +519,7 @@ def parse_segment_chains(
             continue
 
         key = chain_key(segments[0], _layover_iatas(segments))
-        if key in index:
+        if key in refs:
             # La clé porte maintenant la suite des escales (cf. `chain_key`),
             # ce qui écarte la collision qui se produisait en production :
             # `CDG-BCN VY8061 + BCN-LIM LL2611` contre
@@ -380,7 +542,26 @@ def parse_segment_chains(
                     f"(avertissement unique par process)."
                 )
             continue
-        index[key] = segments
+
+        # Les faits ne doivent JAMAIS coûter une identité : une levée ici est
+        # une perte d'affichage, alors qu'écarter la chaîne serait une perte
+        # de prix d'agence. Ce `try` est la contrainte dure de la spec (§4.3),
+        # et `test_a_failure_to_read_facts_never_costs_an_identity` est ce qui
+        # la rend vraie plutôt qu'intentionnelle.
+        try:
+            facts_for_chain = tuple(_facts_from_chain_node(n) for n in chain)
+        except Exception:
+            facts_for_chain = tuple(SegmentFacts() for _ in chain)
+            if not _chain_facts_warned:
+                _chain_facts_warned = True
+                print(
+                    f"⚠️  parse_segment_index : lecture des faits en échec pour "
+                    f"{key} — identité conservée, faits vides, la frise "
+                    f"dégradera champ par champ "
+                    f"(avertissement unique par process)."
+                )
+        refs[key] = segments
+        facts[key] = facts_for_chain
 
     if dropped and not _chain_dropped_warned:
         _chain_dropped_warned = True
@@ -390,7 +571,7 @@ def parse_segment_chains(
             f"individuellement ; les autres chaînes de cette page restent "
             f"exploitables (avertissement unique par process)."
         )
-    return index
+    return ChainIndex(refs=refs, facts=facts)
 
 
 @dataclass(frozen=True)
@@ -691,6 +872,103 @@ def format_segment_refs(tickets: Sequence[Sequence[TfsLeg]]) -> str:
     )
 
 
+def identity_key(ref: SegmentRef) -> str:
+    """Texte d'identité d'un segment, celui-là même que `format_segment_refs`
+    écrit pour chaque segment. Sert de clé aux faits, pour que la relecture
+    les retrouve sans dépendre de l'ordre."""
+    return (
+        f"{ref.from_iata}-{ref.to_iata}-{ref.carrier}-{ref.number}"
+        f"-{ref.date.replace('-', '')}"
+    )
+
+
+def format_segment_facts(facts_by_identity: dict[str, SegmentFacts]) -> str:
+    """Sérialise les faits en JSON, indexés par identité.
+
+    JSON et non le format « - » du champ `segments` : un appareil
+    (« Boeing 737MAX 8 ») porte des espaces et des chiffres, et le format à
+    trois niveaux joint ses valeurs par « - ». L'échappement qu'il faudrait
+    inventer tomberait sur le chemin de l'épinglage, qui porte le prix
+    réservable.
+    """
+    if not facts_by_identity:
+        return ""
+
+    def one(f: SegmentFacts) -> dict:
+        return {
+            "dep_time": list(f.dep_time) if f.dep_time else None,
+            "arr_time": list(f.arr_time) if f.arr_time else None,
+            "dep_date": f.dep_date,
+            "arr_date": f.arr_date,
+            "duration_min": f.duration_min,
+            "aircraft": f.aircraft,
+            "operating": identity_key(f.operating) if f.operating else None,
+            "carrier_name": f.carrier_name,
+            "from_airport": f.from_airport,
+            "to_airport": f.to_airport,
+            "legroom": f.legroom,
+            "co2_grams": f.co2_grams,
+            "layover_after_min": f.layover_after_min,
+        }
+
+    return json.dumps(
+        {k: one(v) for k, v in facts_by_identity.items()},
+        ensure_ascii=False, separators=(",", ":"),
+    )
+
+
+def _ref_from_identity_key(key: str) -> SegmentRef | None:
+    """Inverse d'`identity_key`. None sur une forme inattendue."""
+    parts = key.split("-")
+    if len(parts) != 5 or len(parts[4]) != 8:
+        return None
+    frm, to, carrier, number, ymd = parts
+    return SegmentRef(
+        from_iata=frm, to_iata=to, carrier=carrier, number=number,
+        date=f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}",
+    )
+
+
+def parse_segment_facts_field(raw: str) -> dict[str, SegmentFacts]:
+    """Inverse de `format_segment_facts`.
+
+    Une entrée illisible est ignorée, jamais fatale : les faits sont
+    décoratifs, et une colonne abîmée ne doit pas empêcher de relire une
+    offre dont l'identité, elle, est intacte.
+    """
+    if not raw:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+
+    out: dict[str, SegmentFacts] = {}
+    for key, d in payload.items():
+        if not isinstance(d, dict):
+            continue
+        dep, arr = d.get("dep_time"), d.get("arr_time")
+        op = d.get("operating")
+        out[key] = SegmentFacts(
+            dep_time=tuple(dep) if isinstance(dep, list) and len(dep) == 2 else None,
+            arr_time=tuple(arr) if isinstance(arr, list) and len(arr) == 2 else None,
+            dep_date=d.get("dep_date"),
+            arr_date=d.get("arr_date"),
+            duration_min=d.get("duration_min"),
+            aircraft=d.get("aircraft"),
+            operating=_ref_from_identity_key(op) if isinstance(op, str) else None,
+            carrier_name=d.get("carrier_name"),
+            from_airport=d.get("from_airport"),
+            to_airport=d.get("to_airport"),
+            legroom=d.get("legroom"),
+            co2_grams=d.get("co2_grams"),
+            layover_after_min=d.get("layover_after_min"),
+        )
+    return out
+
+
 def parse_segment_refs_field(
     raw: str,
 ) -> tuple[tuple[tuple[SegmentRef, ...], ...], ...]:
@@ -765,8 +1043,120 @@ def search_url(tfs: str, *, locale: str) -> str:
     return _url(_SEARCH_ENDPOINT, tfs, locale=locale)
 
 
+def offer_booking_url(offer, *, locale: str) -> str:
+    """Lien Google Flights d'une offre. `""` si rien n'est épinglable.
+
+    Trois cas, et la différence est visible par l'utilisateur :
+      - aller ET retour épinglés  → page de RÉSERVATION, vendeurs listés
+      - aller seul épinglé        → page de RÉSULTATS, retours à choisir
+      - rien d'épinglable         → `""`, pas de bouton
+
+    Une offre self-transfer demande un lien PAR BILLET : un seul lien ne
+    peut pas décrire quatre réservations distinctes. `offer_booking_urls`
+    ci-dessous les rend tous ; cette fonction rend le premier, pour les
+    appelants qui n'en veulent qu'un.
+    """
+    urls = offer_booking_urls(offer, locale=locale)
+    return urls[0] if urls else ""
+
+
+def self_transfer_legs(
+    offer, tickets: Sequence[Sequence[Sequence[SegmentRef]]],
+) -> tuple[TfsLeg, ...]:
+    """Les tronçons d'une offre self-transfer, ou `()` si la chaîne ne tient pas.
+
+    Un billet par tronçon : leurs extrémités sont celles de leurs segments,
+    donc c'est la CHAÎNE qui doit couvrir le voyage — contiguë, fermée sur
+    l'aéroport de départ de l'offre, et passant par son aéroport d'arrivée.
+    Une chaîne qui ne le fait pas décrit un AUTRE voyage : le tarifer ou
+    en faire un lien afficherait le prix d'un voyage qui n'est pas celui classé.
+
+    Garde unique, partagée par le chemin du lien (`offer_booking_urls`) et
+    celui du prix (`tickets_for_offer`) : une garde réécrite d'un côté
+    divergerait de l'autre, et c'est le classement qui serait faux.
+    """
+    legs = tuple(
+        TfsLeg(
+            date=t[0][0].date, from_iata=t[0][0].from_iata,
+            to_iata=t[0][-1].to_iata, segments=t[0],
+        )
+        for t in tickets
+    )
+    if not legs:
+        return ()
+    chained = all(a.to_iata == b.from_iata for a, b in zip(legs, legs[1:]))
+    # `is_pinnable` ne peut rien dire ici : les extrémités d'un tronçon sont
+    # dérivées de ses segments, donc vraies par construction. Ce qu'elle ne
+    # voit pas, c'est un trou DANS un billet (CDG-MAD puis BCN-LIM).
+    intact = all(
+        a.to_iata == b.from_iata
+        for l in legs for a, b in zip(l.segments, l.segments[1:])
+    )
+    spans = (legs[0].from_iata == offer.from_airport
+             and legs[-1].to_iata == offer.from_airport
+             and any(l.to_iata == offer.to_airport for l in legs))
+    if not (chained and intact and spans):
+        return ()
+    return legs
+
+
+def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
+    """Un lien par billet. Vide si rien n'est épinglable.
+
+    Les points extrêmes de l'aller et du retour sont ceux de l'OFFRE : déduits
+    de leurs segments, `is_pinnable` serait vrai par construction et un
+    `CDG-AMS` seul passerait pour un CDG→AMS complet. Seuls les billets
+    self-transfer tirent les leurs de leurs segments (aucun champ de l'offre
+    ne les porte) ; leur garde est alors la chaîne entière.
+    """
+    out_tickets = parse_segment_refs_field(offer.segments)
+    if not out_tickets:
+        return ()
+
+    def leg_of(
+        segments: tuple[SegmentRef, ...], from_iata: str, to_iata: str,
+    ) -> TfsLeg:
+        return TfsLeg(
+            date=segments[0].date, from_iata=from_iata, to_iata=to_iata,
+            segments=segments,
+        )
+
+    if offer.self_transfer:
+        legs = self_transfer_legs(offer, out_tickets)
+        if not legs:
+            return ()
+        return tuple(
+            booking_url(build_tfs([leg], trip="one-way"), locale=locale)
+            for leg in legs
+        )
+
+    outbound = leg_of(out_tickets[0][0], offer.from_airport, offer.to_airport)
+    if not is_pinnable(outbound):
+        return ()
+
+    ret_tickets = parse_segment_refs_field(offer.segments_retour)
+    if ret_tickets:
+        inbound = leg_of(ret_tickets[0][0], offer.to_airport, offer.from_airport)
+        if is_pinnable(inbound):
+            return (booking_url(
+                build_tfs([outbound, inbound], trip="round-trip"),
+                locale=locale,
+            ),)
+
+    # Retour inconnu : on épingle l'aller et on laisse Google proposer les
+    # retours. C'est l'état de connaissance réel, et le dire est plus utile
+    # qu'un lien de réservation qui ne résoudrait rien.
+    bare_return = TfsLeg(
+        date=offer.retour_date, from_iata=offer.to_airport,
+        to_iata=offer.from_airport,
+    )
+    return (search_url(
+        build_tfs([outbound, bare_return], trip="round-trip"), locale=locale,
+    ),)
+
+
 def is_pinnable(leg: TfsLeg) -> bool:
-    """Vrai si les segments couvrent le tronçon de bout en bout.
+    """Vrai si les segments couvrent le tronçon de bout en bout, sans trou.
 
     Google n'expose que le premier segment de chaque tronçon : un tronçon à
     escale est donc décrit partiellement. L'épingler produirait un itinéraire
@@ -778,6 +1168,7 @@ def is_pinnable(leg: TfsLeg) -> bool:
     return (
         leg.segments[0].from_iata == leg.from_iata
         and leg.segments[-1].to_iata == leg.to_iata
+        and _is_contiguous(leg.segments)
     )
 
 

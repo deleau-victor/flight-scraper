@@ -63,7 +63,13 @@ ROUTE_VALIDITY_TTL_DAYS = 7
 # None → hubs calculés par Phase 0. Liste non vide → override explicite, Phase 0
 # sautée (utile en debug ou pour reproduire un run passé).
 SELF_TRANSFER_HUBS = None
-MIN_LAYOVER_HOURS = 4
+# Deux planchers, parce que le temps au sol d'un self-transfer ne contient pas
+# les mêmes opérations selon ce qu'on emporte (cf. spec §5.3) : avec une soute
+# il faut le tapis, le dépôt, et le couperet d'enregistrement du second billet
+# à T−60 — soit ~2 h 35 sans le moindre retard. Sans soute, rien que le
+# couperet.
+MIN_LAYOVER_HOURS_CABIN = 2.5
+MIN_LAYOVER_HOURS_CHECKED = 4
 MAX_LAYOVER_HOURS = 28
 SELF_TRANSFER_MAX_COMBOS = 30
 SELF_TRANSFER_LEGS_PER_SEARCH = 8

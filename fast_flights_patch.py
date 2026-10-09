@@ -11,6 +11,8 @@ Monkey-patch fast-flights pour :
 À importer AVANT toute utilisation de fast-flights.
 """
 
+import re
+
 import fast_flights.local_playwright as fl_pw
 import fast_flights.flights_impl as fl_impl
 from playwright_stealth import Stealth
@@ -249,6 +251,143 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
     return out
 
 
+# Source : l'aria-label des `div.sSHqwe` de la cellule, par exemple
+# « Layover (1 of 1) is a 4 hr 40 min layover at El Dorado International
+# Airport in Bogotá. ». Heures et minutes sont chacune optionnelles (« 25 hr
+# layover » existe). MESURÉ : le texte plat de la cellule n'annonce « layover »
+# que sur le badge « Long layover » (4 lignes sur 18) ; l'aria-label, lui,
+# couvre les 18, porte l'indice « (N of M) » et ne double pas le badge.
+# Deux regex : l'indice se lit même quand la durée est illisible, pour que
+# l'escale N reste à sa place au lieu de décaler les suivantes.
+_DOM_LAYOVER_INDEX_RE = re.compile(r"Layover\s*\((\d+)\s+of\s+(\d+)\)", re.IGNORECASE)
+_DOM_LAYOVER_RE = re.compile(
+    r"is\s+an?\s+(?:(\d+)\s*hr)?\s*(?:(\d+)\s*min)?\s*layover",
+    re.IGNORECASE,
+)
+
+
+def extract_dom_layover_minutes(row_html: str) -> list[int | None]:
+    """Durées d'escale annoncées en clair par le DOM, en minutes.
+
+    Deuxième source pour une grandeur que `utils.derive_layover_minutes`
+    calcule déjà depuis les heures. Elle ne sert pas à produire la valeur
+    retenue : elle sert à CONTRÔLER celle qu'on produit. C'est la classe de
+    garde-fou qui aurait attrapé plus tôt l'attribution d'un retour LIM→BOG
+    à un tronçon déclaré LIM→CDG.
+
+    Lit l'`aria-label` des `div.sSHqwe` de la cellule. Rend une liste de
+    longueur M (le « of M » du label), indexée par N : l'escale N est à
+    l'index N-1, et `None` marque une position dont le label est illisible.
+    Ainsi une durée ne peut jamais être offerte pour une autre escale que la
+    sienne. Aucun label lisible : liste vide.
+
+    Contrat : `row_html` est le HTML d'UNE SEULE ligne (un `li`). Seule la
+    PREMIÈRE cellule `.BbR8Ec` est lue ; les suivantes sont ignorées. Le
+    seul appelant, `_with_layovers`, reçoit `item.html` et respecte ce
+    contrat. Aucune garde ne somme plusieurs cellules, volontairement :
+    elle masquerait une erreur de câblage au lieu de la révéler.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    cell = LexborHTMLParser(row_html).css_first(".BbR8Ec")
+    if cell is None:
+        return []
+    by_index: dict[int, int | None] = {}
+    total = 0
+    for node in cell.css("div.sSHqwe"):
+        label = node.attributes.get("aria-label") or ""
+        idx = _DOM_LAYOVER_INDEX_RE.search(label)
+        if idx is None:
+            continue
+        n, m = int(idx.group(1)), int(idx.group(2))
+        total = max(total, m, n)
+        dur = _DOM_LAYOVER_RE.search(label)
+        if dur is None or (dur.group(1) is None and dur.group(2) is None):
+            minutes = None
+        else:
+            minutes = int(dur.group(1) or 0) * 60 + int(dur.group(2) or 0)
+        # Un index N en double : on garde la PREMIÈRE valeur lisible, comme
+        # `_chain_collision_warned` pour les chaînes. Dernier-gagne écraserait
+        # sans rien dire, la longueur de la liste resterait juste, aucun None
+        # n'apparaîtrait — et `_with_layovers` ne dirait rien non plus.
+        previous = by_index.get(n)
+        if previous is None:
+            by_index[n] = minutes
+        elif minutes is not None and minutes != previous:
+            _warn_dom_layover_duplicate(n, previous, minutes)
+    return [by_index.get(n) for n in range(1, total + 1)]
+
+
+# Drapeau du doublon d'index : deux `div.sSHqwe` portant le même N avec deux
+# durées lisibles DIFFÉRENTES. Une cause, un drapeau.
+_dom_layover_duplicate_warned = False
+
+
+def _warn_dom_layover_duplicate(n: int, kept: int, ignored: int) -> None:
+    global _dom_layover_duplicate_warned
+
+    if _dom_layover_duplicate_warned:
+        return
+    _dom_layover_duplicate_warned = True
+    print(
+        f"⚠️  escale : le DOM annonce deux fois l'escale n°{n} avec des "
+        f"durées différentes ({kept} min puis {ignored} min) — la première "
+        f"est retenue (avertissement unique par process)."
+    )
+
+
+# Drapeau propre à l'arbitrage des escales : il ne consomme aucun de ceux des
+# patchs d'escales ou de segments, et réciproquement.
+_layover_disagreement_warned = False
+
+# Drapeau du recoupement muet : une ligne à correspondances dont le DOM ne
+# rend aucune durée. Sans lui, une reformulation côté Google tuerait le
+# recoupement en silence sur toutes les lignes.
+_dom_layover_missing_warned = False
+# Deux autres causes de recoupement dégradé, chacune son drapeau : le DOM
+# n'annonce qu'une partie des escales (ou les désaligne), et le DOM annonce
+# des escales sur une ligne que le blob dit directe.
+_dom_layover_partial_warned = False
+_dom_layover_unexpected_warned = False
+
+
+_layover_disagreement_count = 0
+
+
+def reconcile_layover_minutes(
+    *, derived: int | None, from_dom: int | None, where: str = "",
+) -> int | None:
+    """Arbitre entre les deux sources d'une durée d'escale.
+
+    La dérivée gagne quand les deux existent et diffèrent, QUELLE QUE SOIT
+    l'ampleur : un grand écart signale plus probablement que la ligne du DOM
+    et la chaîne du blob décrivent deux itinéraires différents que
+    l'arithmétique du blob soit fausse — et cette arithmétique est confirmée
+    19/19 contre sg[11]. Le DOM sert de repli quand la dérivation a manqué de
+    données — ce n'est pas un désaccord, donc pas un avertissement.
+
+    `where` nomme l'itinéraire et l'escale, pour que l'avertissement unique
+    suffise à enquêter. Les désaccords sont comptés dans
+    `_layover_disagreement_count` ; seul le premier est affiché.
+    """
+    global _layover_disagreement_warned, _layover_disagreement_count
+
+    if derived is None:
+        return from_dom
+    if from_dom is not None and derived != from_dom:
+        _layover_disagreement_count += 1
+        if not _layover_disagreement_warned:
+            _layover_disagreement_warned = True
+            print(
+                f"⚠️  escale{' ' + where if where else ''} : {derived} min "
+                f"dérivée des heures contre {from_dom} min annoncées par le "
+                f"DOM (écart {abs(derived - from_dom)} min) — la dérivée est "
+                f"retenue. 1er désaccord de ce process ; les suivants sont "
+                f"comptés (_layover_disagreement_count), pas affichés."
+            )
+    return derived
+
+
 # Avertissements de dégradation : affichés une seule fois par process (et non à
 # chaque réponse parsée) pour ne pas noyer la console sur un run de centaines de
 # combos — mais jamais silencieux : "aucune dégradation silencieuse" (contrainte
@@ -365,10 +504,130 @@ def extract_segments_from_html(html: str) -> list[tuple]:
     return out
 
 
+def extract_segment_facts_from_html(html: str) -> list[dict]:
+    """Faits d'affichage par vol, dans le même ordre que
+    `extract_segments_from_html`.
+
+    Réplique volontairement son itération (sections IWWDBc/YdtKid, ul.Rk10dc
+    li, troncature de la dernière ligne hors première section) : toute
+    divergence d'ordre attribuerait les faits d'un itinéraire à un autre, ce
+    qui est exactement la classe d'erreur que ce projet existe à éviter.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    from scrapers.booking_panel import (
+        chain_key, identity_key, parse_segment_index, parse_segment_refs,
+    )
+    from utils import extract_layover_codes
+
+    index = parse_segment_index(html)
+    parser = LexborHTMLParser(html)
+    out: list[dict] = []
+    for i, section in enumerate(
+        parser.css('div[jsname="IWWDBc"], div[jsname="YdtKid"]')
+    ):
+        items = section.css("ul.Rk10dc li")
+        if i != 0:
+            items = items[:-1]
+        for item in items:
+            first_segments = parse_segment_refs(item.html or "")
+            if not first_segments:
+                out.append({})
+                continue
+            cell = item.css_first(".BbR8Ec")
+            key = chain_key(
+                first_segments[0],
+                extract_layover_codes(cell.text() if cell else ""),
+            )
+            refs = index.refs.get(key)
+            facts = index.facts.get(key)
+            if refs is None or facts is None:
+                out.append({})
+                continue
+            facts = _with_layovers(facts, item.html or "", refs)
+            out.append({identity_key(r): f for r, f in zip(refs, facts)})
+    return out
+
+
+def _with_layovers(facts: tuple, row_html: str, refs: tuple = ()) -> tuple:
+    """Pose `layover_after_min` sur chaque segment sauf le dernier.
+
+    C'est ICI que le recoupement de la spec §4.4 a lieu, et nulle part
+    ailleurs : c'est le seul endroit qui tient à la fois les faits — donc les
+    heures, donc la dérivée — et le HTML de la ligne, donc le texte du DOM.
+    Les deux fonctions de la tâche 4 seraient du code mort sans cet appel.
+    """
+    from dataclasses import replace as dc_replace
+
+    from utils import derive_layover_minutes
+
+    if not facts:
+        return ()
+    global _dom_layover_missing_warned, _dom_layover_partial_warned
+    global _dom_layover_unexpected_warned
+
+    dom = extract_dom_layover_minutes(row_html)
+    expected = len(facts) - 1
+    readable = sum(d is not None for d in dom)
+    # Trois causes, trois drapeaux : la première à tirer ne doit pas consommer
+    # les deux autres.
+    if expected == 0 and dom:
+        if not _dom_layover_unexpected_warned:
+            _dom_layover_unexpected_warned = True
+            print(
+                f"⚠️  escale : la ligne est un vol direct mais le DOM annonce "
+                f"{len(dom)} escale(s) — la chaîne du blob et la ligne "
+                f"affichée ne décrivent peut-être pas le même itinéraire "
+                f"(avertissement unique par process)."
+            )
+    elif expected > 0 and not dom:
+        if not _dom_layover_missing_warned:
+            _dom_layover_missing_warned = True
+            print(
+                f"⚠️  escale : la ligne a {expected} correspondance(s) mais le "
+                f"DOM n'annonce aucune durée (aria-label « Layover (N of M) … "
+                f"») — le recoupement est inopérant, probablement un "
+                f"changement de forme côté Google "
+                f"(avertissement unique par process)."
+            )
+    elif expected > 0 and (len(dom) != expected or None in dom):
+        if not _dom_layover_partial_warned:
+            _dom_layover_partial_warned = True
+            print(
+                f"⚠️  escale : la ligne a {expected} correspondance(s) mais le "
+                f"DOM n'en annonce lisiblement que {readable} sur {len(dom)} "
+                f"— recoupement partiel ou désaligné "
+                f"(avertissement unique par process)."
+            )
+    out = []
+    for i, f in enumerate(facts[:-1]):
+        where = ""
+        if refs and i < len(refs):
+            airport = f" ({f.to_airport})" if f.to_airport else ""
+            where = (
+                f"[{refs[0].from_iata}-{refs[0].to_iata} "
+                f"{refs[0].carrier}{refs[0].number} {refs[0].date}, "
+                f"escale n°{i + 1} à {refs[i].to_iata}{airport}]"
+            )
+        out.append(dc_replace(
+            f,
+            layover_after_min=reconcile_layover_minutes(
+                derived=derive_layover_minutes(f, facts[i + 1]),
+                from_dom=dom[i] if i < len(dom) else None,
+                where=where,
+            ),
+        ))
+    return tuple(out) + (facts[-1],)
+
+
 # Drapeaux propres à ce patch : un avertissement de segments ne doit jamais
 # consommer celui des escales, et réciproquement.
 _segment_exception_warned = False
 _segment_mismatch_warned = False
+# Drapeaux des faits : une cause, un drapeau. Ils ne consomment ni ceux des
+# segments ni ceux des escales, et réciproquement.
+_facts_exception_warned = False
+_facts_mismatch_warned = False
 
 
 def patch_fast_flights_segments():
@@ -384,6 +643,7 @@ def patch_fast_flights_segments():
 
     def parse_response_patched(r, **kwargs):
         global _segment_exception_warned, _segment_mismatch_warned
+        global _facts_exception_warned, _facts_mismatch_warned
         result = _previous_parse_response(r, **kwargs)
         try:
             segments = extract_segments_from_html(r.text)
@@ -408,8 +668,36 @@ def patch_fast_flights_segments():
                         f"de cette réponse (avertissement unique par process)."
                     )
                 segments = [() for _ in result.flights]
-        for flight, segs in zip(result.flights, segments):
+        try:
+            facts = extract_segment_facts_from_html(r.text)
+        except Exception as e:
+            facts = [{} for _ in result.flights]
+            if not _facts_exception_warned:
+                _facts_exception_warned = True
+                print(
+                    f"⚠️  extract_segment_facts_from_html a levé "
+                    f"({type(e).__name__}: {e}) : faits non capturés pour "
+                    f"cette réponse. Les SEGMENTS, eux, restent intacts — "
+                    f"l'épinglage et le prix réservable ne sont pas affectés "
+                    f"(avertissement unique par process)."
+                )
+        else:
+            if len(facts) != len(result.flights):
+                if not _facts_mismatch_warned:
+                    _facts_mismatch_warned = True
+                    print(
+                        f"⚠️  Décompte de faits ({len(facts)}) ≠ nombre de "
+                        f"vols ({len(result.flights)}) : faits vides pour tous "
+                        f"les vols de cette réponse. Attacher des faits "
+                        f"décalés attribuerait l'appareil d'un itinéraire à un "
+                        f"autre (avertissement unique par process)."
+                    )
+                facts = [{} for _ in result.flights]
+        for flight, segs, segment_facts in zip(
+            result.flights, segments, facts
+        ):
             object.__setattr__(flight, "segments", segs)
+            object.__setattr__(flight, "segment_facts", segment_facts)
         return result
 
     fl_core.parse_response = parse_response_patched

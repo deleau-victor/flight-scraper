@@ -56,6 +56,29 @@ def test_is_pinnable_rejects_a_leg_whose_segments_stop_short():
     assert is_pinnable(partial) is False
 
 
+def test_is_pinnable_rejects_segments_with_a_gap_between_them():
+    """CDG-MAD puis BCN-LIM : les extrémités collent au tronçon CDG→LIM, mais
+    on dépose à MAD et on repart de BCN. Les extrémités seules l'acceptaient,
+    et `build_tfs` aurait demandé à Google le prix d'un voyage à trou."""
+    gap = TfsLeg(
+        date=D1, from_iata="CDG", to_iata="LIM",
+        segments=(
+            SegmentRef(from_iata="CDG", to_iata="MAD", carrier="AF",
+                       number="1000", date=D1),
+            SegmentRef(from_iata="BCN", to_iata="LIM", carrier="IB",
+                       number="125", date=D1),
+        ),
+    )
+    assert is_pinnable(gap) is False
+    joined = TfsLeg(
+        date=D1, from_iata="CDG", to_iata="LIM",
+        segments=(gap.segments[0], SegmentRef(
+            from_iata="MAD", to_iata="LIM", carrier="IB", number="125",
+            date=D1)),
+    )
+    assert is_pinnable(joined) is True
+
+
 # ─── URL ───
 
 def test_booking_url_carries_the_tfs_and_the_pinned_locale():

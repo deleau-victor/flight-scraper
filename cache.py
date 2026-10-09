@@ -44,6 +44,8 @@ def _is_cache_valid(cached_at_str: str) -> bool:
 
 
 def _flight_obj_to_dict(f) -> dict:
+    from scrapers.booking_panel import format_segment_facts
+
     return {
         "name": getattr(f, "name", ""),
         "price": getattr(f, "price", ""),
@@ -62,6 +64,13 @@ def _flight_obj_to_dict(f) -> dict:
             f"-{s.date.replace('-', '')}"
             for s in (getattr(f, "segments", ()) or ())
         ],
+        # Les faits traversent le cache : MESURÉ, un run complet peut être à
+        # 3 cache / 0 réseau. Sans cette clé, la frise serait vide sur la
+        # majorité des scans, et ce vide ressemblerait à un défaut
+        # d'extraction alors que l'extraction avait réussi la première fois.
+        "segment_facts": format_segment_facts(
+            getattr(f, "segment_facts", {}) or {}
+        ),
     }
 
 
@@ -80,7 +89,9 @@ class CachedFlightObj:
         # .get() : rétrocompatible avec les fichiers de cache antérieurs au champ
         self.layover_codes = data.get("layover_codes", [])
         # .get() : rétrocompatible avec les caches antérieurs au champ
-        from scrapers.booking_panel import parse_segment_refs_field
+        from scrapers.booking_panel import (
+            parse_segment_facts_field, parse_segment_refs_field,
+        )
 
         # `raw_segments` porte TOUS les segments d'UN SEUL tronçon (`f.segments`
         # est l'attribut d'un seul vol, posé par `patch_fast_flights_segments`)
@@ -94,6 +105,12 @@ class CachedFlightObj:
         self.segments = (
             parse_segment_refs_field("+".join(raw_segments))[0][0]
             if raw_segments else ()
+        )
+        # Le `.get(..., "")` couvre les entrées écrites avant ce plan : elles
+        # rendent {}, donc aucun fait, ce qui est exact — elles n'en portaient
+        # pas.
+        self.segment_facts = parse_segment_facts_field(
+            data.get("segment_facts", "")
         )
 
 

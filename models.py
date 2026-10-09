@@ -48,6 +48,25 @@ class FlightOffer:
     # segments aux objets Flight, mais ceux-ci sont jetés à la construction de
     # l'offre. Sans ce champ, l'enrichissement n'aurait rien à épingler.
     segments: str = ""
+    # Faits d'affichage, en JSON et indexés par identité de segment — pas
+    # dans `segments`, dont le format joint ses valeurs par « - » et porte
+    # l'épinglage (cf. spec §3.3).
+    segments_facts: str = ""
+    # Les segments du RETOUR, découverts par `resolve_return_segments_async`
+    # pendant l'enrichissement. Sans ce champ ils étaient jetés, et le lien
+    # reconstructible ne pouvait mener qu'à la page de résultats.
+    segments_retour: str = ""
+    # Pourquoi cette offre est, ou n'est pas, enrichie. Jeu de valeurs réel :
+    #   ""             enrichissement jamais tenté (ex. coupée au top-N) ;
+    #   "ok"           tous les billets lus, sans perte ;
+    #   "degraded:…"   lue, mais une ligne vendeur perdue — prix possiblement haut ;
+    #   "partial:…"    billets manquants, prix affiché conservé ;
+    #   "not-pinnable:…"  itinéraire non épinglable, jamais lu.
+    # Une seule étiquette agrégée par offre. Les causes par billet
+    # (`panel:no-vendors`, `return-segments:mismatch`, `pin:exception:…`)
+    # vivent dans les avertissements, PAS dans ce champ. L'interface traduit ;
+    # elle n'a pas à deviner.
+    enrichment_stage: str = ""
     prix_reservable: float = 0.0
     vendeur: str = ""
     booking_options: str = ""

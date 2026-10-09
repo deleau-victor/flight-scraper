@@ -116,6 +116,36 @@ def calculate_layover_minutes(arrival_str: str, departure_str: str) -> int | Non
     return minutes
 
 
+def derive_layover_minutes(before, after) -> int | None:
+    """Minutes au sol entre deux segments, dates comprises.
+
+    `before` et `after` sont des `SegmentFacts`. Les DATES comptent : un vol
+    de nuit arrive à 23:40 et repart à 06:15 le lendemain, soit 6 h 35 au
+    sol. Une soustraction d'heures seules rendrait −17 h 25, et
+    `calculate_layover_minutes` — qui ne voit que des heures — rend déjà None
+    sur un négatif : l'escale disparaîtrait au lieu d'être juste.
+
+    Rend None dès qu'une donnée manque ou que l'ordre est impossible. None
+    signifie « inconnue », jamais « nulle » : les confondre ferait passer un
+    enchaînement irréalisable pour une correspondance serrée.
+    """
+    from datetime import datetime
+
+    if not all((before.arr_date, before.arr_time, after.dep_date, after.dep_time)):
+        return None
+    try:
+        arr = datetime.fromisoformat(
+            f"{before.arr_date}T{before.arr_time[0]:02d}:{before.arr_time[1]:02d}"
+        )
+        dep = datetime.fromisoformat(
+            f"{after.dep_date}T{after.dep_time[0]:02d}:{after.dep_time[1]:02d}"
+        )
+    except (ValueError, TypeError):
+        return None
+    minutes = int((dep - arr).total_seconds() / 60)
+    return minutes if minutes >= 0 else None
+
+
 def get_transport_cost(dep_airport: str) -> int:
     return DEPARTURE_AIRPORTS_COST.get(dep_airport, 0)
 
@@ -168,6 +198,34 @@ def compute_baggage_penalty(allowances, requirement: str) -> float:
         if "checked" in needed and allowance.checked == 0:
             total += directions * config.BAGGAGE_CHECKED_COST_ONE_WAY
     return total
+
+
+def min_layover_minutes() -> int:
+    """Plancher d'escale en self-transfer, selon ce que l'utilisateur emporte.
+
+    `import config` ici et lecture par attribut, exactement comme
+    `compute_baggage_penalty` : `from config import X` au niveau module
+    FIGERAIT le nom à l'import, et `monkeypatch.setattr(config, ...)`
+    n'aurait plus aucun effet — ni le réglage par requête que le
+    multi-utilisateur demandera.
+    """
+    import config
+
+    if config.BAGGAGE_REQUIREMENT not in _BAGGAGE_REQUIREMENTS:
+        # Même message que `compute_baggage_penalty`. Un repli silencieux sur
+        # le plancher CABIN (2 h 30, le plus court donc le plus risqué)
+        # écrirait des offres self-transfer que le réglage de l'utilisateur
+        # aurait dû exclure.
+        raise ValueError(
+            f"BAGGAGE_REQUIREMENT inconnu : {config.BAGGAGE_REQUIREMENT!r} "
+            f"(attendu l'un de {sorted(_BAGGAGE_REQUIREMENTS)})"
+        )
+    hours = (
+        config.MIN_LAYOVER_HOURS_CHECKED
+        if config.BAGGAGE_REQUIREMENT == "checked"
+        else config.MIN_LAYOVER_HOURS_CABIN
+    )
+    return int(hours * 60)
 
 
 def calculate_score(

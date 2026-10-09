@@ -1,4 +1,6 @@
 """Décisions pures de l'enrichissement — aucun réseau."""
+import pytest
+
 from models import FlightOffer
 from scrapers.booking_enrichment import (
     Ticket, apply_panels, cut_may_have_excluded, max_observed_discount,
@@ -107,7 +109,9 @@ def test_a_self_transfer_offer_yields_four_fully_pinned_one_way_tickets():
     # Quatre billets d une direction chacun : c est ce qui fait payer la soute
     # quatre fois. Et aucun n a besoin d epinglage, chacun etant complet.
     field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
-    tickets = tickets_for_offer(offer(segments=field, self_transfer=True))
+    tickets = tickets_for_offer(offer(
+        segments=field, self_transfer=True, from_airport="CDG", to_airport="LIM",
+    ))
     assert len(tickets) == 4
     assert [t.trip for t in tickets] == ["one-way"] * 4
     assert [t.directions for t in tickets] == [1, 1, 1, 1]
@@ -156,11 +160,17 @@ def test_tickets_for_offer_rebuilds_a_connecting_self_transfer_leg():
                        number="743", date=D1),
         ),
     )
-    field = self_transfer_segments_field([chain_leg, RET_LEG])
-    tickets = tickets_for_offer(offer(segments=field, self_transfer=True))
+    # Le retour revient à CDG : la chaîne doit se fermer sur l'origine, sans
+    # quoi `self_transfer_legs` la refuse (cf. test de chaîne brisée).
+    back = TfsLeg(date=D2, from_iata="LIM", to_iata="CDG", segments=(
+        SegmentRef(from_iata="LIM", to_iata="CDG", carrier="AF",
+                   number="429", date=D2),))
+    field = self_transfer_segments_field([chain_leg, back])
+    tickets = tickets_for_offer(offer(
+        segments=field, self_transfer=True, from_airport="CDG", to_airport="LIM",
+    ))
     assert len(tickets) == 2
     first = tickets[0].legs[0]
-    assert (first.from_iata, first.to_iata) == ("CDG", "LIM")
     assert [s.number for s in first.segments] == ["1340", "743"]
 
 
@@ -305,7 +315,8 @@ def test_apply_panels_bills_a_self_transfer_per_one_way_ticket(monkeypatch):
     field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
     bagless = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
     enriched = apply_panels(
-        offer(segments=field, self_transfer=True),
+        offer(segments=field, self_transfer=True,
+              from_airport="CDG", to_airport="LIM"),
         [bagless] * 4,
         requirement="checked",
     )
@@ -351,7 +362,8 @@ def test_apply_panels_prefixes_each_self_transfer_ticket_with_its_own_route():
     field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
     bagless = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
     enriched = apply_panels(
-        offer(segments=field, self_transfer=True),
+        offer(segments=field, self_transfer=True,
+              from_airport="CDG", to_airport="LIM"),
         [PANEL, bagless, bagless, PANEL],
         requirement="checked",
     )
@@ -368,3 +380,192 @@ def test_apply_panels_without_any_panel_leaves_the_offer_untouched():
     assert enriched.prix_reservable == original.prix_billet
     assert enriched.vendeur == ""
     assert enriched.baggage_penalty == 0.0
+
+
+# ─── retour épinglé et lien de l'offre rendue ───
+
+KNOWN_RETURN = "LIM-MAD-PU-302-20270521"
+
+
+def test_a_known_return_is_pinned_in_the_ticket_instead_of_left_bare():
+    tickets = tickets_for_offer(offer(
+        segments=outbound_segments_field(OUT_LEG), segments_retour=KNOWN_RETURN,
+    ))
+    assert tickets[0].legs[1].segments == (RET_SEG,)
+    assert tickets[0].legs[1].from_iata == "LIM"
+    assert tickets[0].legs[1].to_iata == "MAD"
+
+
+def test_a_partially_known_return_is_left_bare_in_the_ticket():
+    """Un retour CSV qui ne couvre pas LIM→MAD ne doit pas être épinglé :
+    même garde que partout ailleurs, sinon le prix lu serait celui d'un autre
+    itinéraire."""
+    tickets = tickets_for_offer(offer(
+        segments=outbound_segments_field(OUT_LEG),
+        segments_retour="LIM-BOG-AV-52-20270521",
+    ))
+    assert tickets[0].legs[1].segments == ()
+
+
+def test_an_enriched_offer_carries_a_booking_link():
+    enriched = apply_panels(
+        offer(segments=outbound_segments_field(OUT_LEG),
+              segments_retour=KNOWN_RETURN),
+        [PANEL], requirement="checked",
+    )
+    assert "/travel/flights/booking" in enriched.booking_url
+
+
+def test_an_enriched_offer_without_a_known_return_links_to_the_results_page():
+    enriched = apply_panels(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        [PANEL], requirement="checked",
+    )
+    assert "/travel/flights/search" in enriched.booking_url
+
+
+def test_an_unenriched_offer_keeps_its_booking_url_untouched():
+    original = offer(segments=outbound_segments_field(OUT_LEG),
+                     booking_url="https://exemple.test/avant")
+    assert apply_panels(original, [], requirement="checked").booking_url == (
+        "https://exemple.test/avant"
+    )
+
+
+def test_an_outbound_that_stops_short_of_the_destination_yields_no_ticket():
+    """MAD→LIM classé, mais `segments` ne couvre que MAD-BOG : tarifer ce
+    billet-là donnerait le prix d'un autre vol."""
+    assert tickets_for_offer(offer(segments="MAD-BOG-AV-51-20270428")) == ()
+
+
+# ─── la raison, portée par l'offre ───
+
+def test_an_enriched_offer_says_so():
+    """« ok » est une valeur, pas une absence : l'interface doit pouvoir
+    distinguer « lu avec succès » de « pas encore tenté »."""
+    enriched = apply_panels(
+        offer(segments="MAD-LIM-PU-301-20270428"), [PANEL],
+        requirement="checked",
+    )
+    assert enriched.enrichment_stage == "ok"
+
+
+def test_an_offer_without_panels_carries_the_reason_not_a_blank():
+    """Sans panneau, l'offre garde son prix affiché — et DIT pourquoi.
+    Laisser le champ vide obligerait l'interface à inventer une explication,
+    et c'est exactement ce qu'elle a fait de travers : « ce type de vol »
+    au lieu de « cette offre-là »."""
+    enriched = apply_panels(
+        offer(), [], requirement="checked", stage="panel:no-vendors",
+    )
+    assert enriched.enrichment_stage == "panel:no-vendors"
+    assert enriched.prix_reservable == enriched.prix_billet
+
+
+def test_an_untried_offer_keeps_an_empty_stage():
+    """Vide signifie « enrichissement jamais tenté », par exemple une offre
+    coupée au top-N. C'est distinct d'un échec nommé, et l'interface doit
+    pouvoir ne rien dire plutôt que d'annoncer une raison inventée."""
+    assert offer().enrichment_stage == ""
+
+
+def test_the_stage_survives_a_csv_round_trip(tmp_path):
+    """L'interface web lira ce champ depuis la base ; aujourd'hui le CSV en
+    est le seul porteur, et un champ qui ne survit pas à l'écriture ne sert
+    à rien."""
+    from models import load_flights_from_csv, save_flights_to_csv
+
+    path = tmp_path / "ranking.csv"
+    save_flights_to_csv(
+        [offer(enrichment_stage="partial:2/4 billets lus")], str(path)
+    )
+    (reloaded,) = load_flights_from_csv(str(path))
+    assert reloaded.enrichment_stage == "partial:2/4 billets lus"
+
+
+def test_a_stageless_call_does_not_erase_an_earlier_reason():
+    """Sans panneau ni étiquette, l'offre garde la raison qu'elle portait."""
+    enriched = apply_panels(
+        offer(enrichment_stage="partial:2/4"), [], requirement="checked",
+    )
+    assert enriched.enrichment_stage == "partial:2/4"
+
+
+# ─── la chaîne self-transfer : une garde, deux chemins ───
+
+def _chain(*hops, back_from=None):
+    """Une chaîne self-transfer depuis des paires (départ, arrivée).
+
+    Les sauts à partir de l'indice `back_from` volent à D2 (le retour).
+    """
+    def date_of(i):
+        return D2 if back_from is not None and i >= back_from else D1
+
+    return self_transfer_segments_field([
+        TfsLeg(date=date_of(i), from_iata=a, to_iata=b, segments=(
+            SegmentRef(from_iata=a, to_iata=b, carrier="VY",
+                       number=str(8000 + i), date=date_of(i)),))
+        for i, (a, b) in enumerate(hops)
+    ])
+
+
+def test_a_real_self_transfer_keeps_its_four_tickets():
+    """CDG→MAD→LIM→MAD→CDG visite LIM, est fermée sur CDG et contiguë."""
+    field = _chain(("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"),
+                   back_from=2)
+    tickets = tickets_for_offer(offer(
+        segments=field, self_transfer=True, from_airport="CDG", to_airport="LIM",
+    ))
+    assert len(tickets) == 4
+
+
+BROKEN_CHAINS = {
+    "never reaches the destination": (("CDG", "MAD"), ("MAD", "CDG")),
+    "has a gap": (("CDG", "MAD"), ("BCN", "LIM"), ("LIM", "MAD"), ("MAD", "CDG")),
+    "does not close on the origin": (("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD")),
+    "does not start at the origin": (("BCN", "CDG"), ("CDG", "LIM"), ("LIM", "CDG")),
+}
+
+
+# Extrémités CDG→LIM, chaîne CDG→LIM→CDG contiguë, fermée, atteignant LIM :
+# seul le contrôle de continuité interne peut refuser un billet dont les
+# segments (MAD puis BCN) ne s'enchaînent pas — `is_pinnable` est ici vraie
+# par construction, ses extrémités étant dérivées des segments.
+UNPINNABLE_TICKET = (
+    "CDG-MAD-VY-1-20270428+BCN-LIM-VY-2-20270428 | LIM-CDG-VY-3-20270521"
+)
+
+
+@pytest.mark.parametrize("hops", BROKEN_CHAINS.values(), ids=BROKEN_CHAINS.keys())
+def test_a_broken_self_transfer_chain_is_refused_for_price_and_for_link(hops):
+    """Le chemin du prix ne doit pas accepter ce que le chemin du lien refuse :
+    sinon l'utilisateur lit le prix d'un AUTRE voyage, et c'est le classement
+    qui est faux. Une seule garde, `self_transfer_legs`, sert les deux."""
+    from scrapers.booking_panel import offer_booking_urls
+
+    broken = offer(
+        segments=_chain(*hops), self_transfer=True,
+        from_airport="CDG", to_airport="LIM",
+    )
+    assert tickets_for_offer(broken) == ()
+    assert offer_booking_urls(broken, locale="en-US") == ()
+
+
+def test_a_ticket_whose_inner_segments_do_not_connect_is_refused():
+    from scrapers.booking_panel import offer_booking_urls
+
+    broken = offer(
+        segments=UNPINNABLE_TICKET, self_transfer=True,
+        from_airport="CDG", to_airport="LIM",
+    )
+    assert tickets_for_offer(broken) == ()
+    assert offer_booking_urls(broken, locale="en-US") == ()
+
+
+def test_apply_panels_honours_a_stage_when_panels_were_read():
+    """Lue mais dégradée : l'appelant doit pouvoir le dire, pas être écrasé par « ok »."""
+    enriched = apply_panels(
+        offer(), [PANEL], requirement="checked", stage="degraded:1/1 billets",
+    )
+    assert enriched.enrichment_stage == "degraded:1/1 billets"
+    assert enriched.prix_reservable == 571.0
