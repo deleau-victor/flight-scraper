@@ -1051,6 +1051,39 @@ def offer_booking_url(offer, *, locale: str) -> str:
     return urls[0] if urls else ""
 
 
+def self_transfer_legs(
+    offer, tickets: Sequence[Sequence[Sequence[SegmentRef]]],
+) -> tuple[TfsLeg, ...]:
+    """Les tronçons d'une offre self-transfer, ou `()` si la chaîne ne tient pas.
+
+    Un billet par tronçon : leurs extrémités sont celles de leurs segments,
+    donc c'est la CHAÎNE qui doit couvrir le voyage — contiguë, fermée sur
+    l'aéroport de départ de l'offre, et passant par son aéroport d'arrivée.
+    Une chaîne qui ne le fait pas décrit un AUTRE voyage : le tarifer ou
+    en faire un lien afficherait le prix d'un voyage qui n'est pas celui classé.
+
+    Garde unique, partagée par le chemin du lien (`offer_booking_urls`) et
+    celui du prix (`tickets_for_offer`) : une garde réécrite d'un côté
+    divergerait de l'autre, et c'est le classement qui serait faux.
+    """
+    legs = tuple(
+        TfsLeg(
+            date=t[0][0].date, from_iata=t[0][0].from_iata,
+            to_iata=t[0][-1].to_iata, segments=t[0],
+        )
+        for t in tickets
+    )
+    if not legs:
+        return ()
+    chained = all(a.to_iata == b.from_iata for a, b in zip(legs, legs[1:]))
+    spans = (legs[0].from_iata == offer.from_airport
+             and legs[-1].to_iata == offer.from_airport
+             and any(l.to_iata == offer.to_airport for l in legs))
+    if not (chained and spans and all(is_pinnable(l) for l in legs)):
+        return ()
+    return legs
+
+
 def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
     """Un lien par billet. Vide si rien n'est épinglable.
 
@@ -1073,20 +1106,8 @@ def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
         )
 
     if offer.self_transfer:
-        # Un billet par tronçon : leurs extrémités sont celles de ses
-        # segments, donc c'est la CHAÎNE qui doit couvrir le voyage — de
-        # l'aéroport de départ de l'offre jusqu'à lui, sans trou.
-        legs = [
-            leg_of(t[0], t[0][0].from_iata, t[0][-1].to_iata)
-            for t in out_tickets
-        ]
-        chained = all(
-            a.to_iata == b.from_iata for a, b in zip(legs, legs[1:])
-        )
-        spans = (legs[0].from_iata == offer.from_airport
-                 and legs[-1].to_iata == offer.from_airport
-                 and any(l.to_iata == offer.to_airport for l in legs))
-        if not (chained and spans and all(is_pinnable(l) for l in legs)):
+        legs = self_transfer_legs(offer, out_tickets)
+        if not legs:
             return ()
         return tuple(
             booking_url(build_tfs([leg], trip="one-way"), locale=locale)

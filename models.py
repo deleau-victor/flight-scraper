@@ -56,6 +56,11 @@ class FlightOffer:
     # pendant l'enrichissement. Sans ce champ ils étaient jetés, et le lien
     # reconstructible ne pouvait mener qu'à la page de résultats.
     segments_retour: str = ""
+    # Pourquoi cette offre est, ou n'est pas, enrichie. « ok », ou l'une des
+    # étiquettes d'échec de l'enrichissement (`panel:no-vendors`,
+    # `return-segments:mismatch`, `pin:exception:…`). L'interface traduit ;
+    # elle n'a pas à deviner. Vide = enrichissement jamais tenté.
+    enrichment_stage: str = ""
     prix_reservable: float = 0.0
     vendeur: str = ""
     booking_options: str = ""
@@ -100,6 +105,7 @@ def load_flights_from_csv(filepath: str) -> list[FlightOffer]:
             row["segments"] = row.get("segments", "")
             row["segments_facts"] = row.get("segments_facts", "")
             row["segments_retour"] = row.get("segments_retour", "")
+            row["enrichment_stage"] = row.get("enrichment_stage", "")
             row["prix_total"] = float(row["prix_total"])
             row["duree_min"] = int(row["duree_min"])
             row["nb_escales"] = int(row["nb_escales"])

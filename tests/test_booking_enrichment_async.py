@@ -24,6 +24,22 @@ VY_LEG = TfsLeg(
     segments=(SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
                          number="8472", date=D1),),
 )
+VY_BACK_LEG = TfsLeg(
+    date=D2, from_iata="MAD", to_iata="CDG",
+    segments=(SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
+                         number="8473", date=D2),),
+)
+# Un billet seul qui part de CDG et y revient : la seule chaîne à un billet
+# que la garde de `self_transfer_legs` laisse passer (offre CDG→CDG).
+LOOP_LEG = TfsLeg(
+    date=D1, from_iata="CDG", to_iata="CDG",
+    segments=(SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
+                         number="8472", date=D1),
+              SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
+                         number="8473", date=D1)),
+)
+CDG_MAD = dict(from_airport="CDG", to_airport="MAD")
+CDG_CDG = dict(from_airport="CDG", to_airport="CDG")
 PANEL_HTML = (FIXTURES / "booking_panel_vendors.html").read_text(encoding="utf-8")
 RETURN_HTML = (FIXTURES / "booking_return_options.html").read_text(encoding="utf-8")
 
@@ -82,7 +98,8 @@ async def test_a_one_way_ticket_takes_a_single_fetch():
     """Un one-way est déjà complet : pas d'étape d'épinglage."""
     fetch = _router({"/booking?": PANEL_HTML})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([VY_LEG]), self_transfer=True),
+        offer(segments=self_transfer_segments_field([LOOP_LEG]),
+              self_transfer=True, **CDG_CDG),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
@@ -95,8 +112,8 @@ async def test_a_one_way_ticket_takes_a_single_fetch():
 async def test_a_self_transfer_fetches_one_panel_per_ticket():
     fetch = _router({"/booking?": PANEL_HTML})
     enriched, _ = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
-              self_transfer=True),
+        offer(segments=self_transfer_segments_field([VY_LEG, VY_BACK_LEG]),
+              self_transfer=True, **CDG_MAD),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
@@ -113,7 +130,8 @@ async def test_a_dropped_vendor_row_warns_but_still_enriches():
     html = PANEL_HTML.replace('class="AovMJd"', 'class="PasUnLibelle"', 1)
     fetch = _router({"/booking?": html})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([VY_LEG]), self_transfer=True),
+        offer(segments=self_transfer_segments_field([LOOP_LEG]),
+              self_transfer=True, **CDG_CDG),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
@@ -133,8 +151,8 @@ async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
         return PANEL_HTML
 
     original = offer(
-        segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
-        self_transfer=True, prix_billet=900.0,
+        segments=self_transfer_segments_field([VY_LEG, VY_BACK_LEG]),
+        self_transfer=True, prix_billet=900.0, **CDG_MAD,
     )
     enriched, warnings = await enrich_offer_async(
         original, locale="en-US", requirement="checked", fetch=fetch,
@@ -429,8 +447,8 @@ async def test_throttle_is_awaited_once_per_self_transfer_ticket():
 
     fetch = _router({"/booking?": PANEL_HTML})
     await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([VY_LEG, OUT_LEG]),
-              self_transfer=True),
+        offer(segments=self_transfer_segments_field([VY_LEG, VY_BACK_LEG]),
+              self_transfer=True, **CDG_MAD),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=counting_throttle,
     )
@@ -654,3 +672,83 @@ async def test_a_partial_outbound_is_announced_and_never_fetched():
     assert fetch.calls == []
     assert any(w.startswith("not-pinnable") for w in warnings)
     assert enriched.prix_reservable == enriched.prix_billet
+
+
+# ─── la raison, portée par l'offre ───
+
+REAL_CHAIN = self_transfer_segments_field([
+    VY_LEG, OUT_LEG,
+    TfsLeg(date=D2, from_iata="LIM", to_iata="MAD", segments=(
+        SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
+                   number="302", date=D2),)),
+    TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
+        SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
+                   number="8473", date=D2),)),
+])
+
+
+async def test_a_not_pinnable_offer_carries_its_stage():
+    fetch = _router({})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=""), locale="en-US", requirement="checked",
+        fetch=fetch, throttle=_no_throttle,
+    )
+    assert enriched.enrichment_stage.startswith("not-pinnable:")
+    assert enriched.enrichment_stage == warnings[0]
+    assert fetch.calls == []
+
+
+async def test_a_chain_that_never_reaches_the_destination_is_not_priced():
+    """Une chaîne CDG→MAD→CDG sur une offre classée CDG→LIM décrit un autre
+    voyage : aucun fetch, et la raison est annoncée."""
+    other_trip = self_transfer_segments_field([
+        VY_LEG,
+        TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
+            SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
+                       number="8473", date=D2),)),
+    ])
+    fetch = _router({})
+    enriched, _ = await enrich_offer_async(
+        offer(segments=other_trip, self_transfer=True,
+              from_airport="CDG", to_airport="LIM"),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert fetch.calls == []
+    assert enriched.prix_reservable == enriched.prix_billet
+    assert enriched.enrichment_stage.startswith("not-pinnable:")
+
+
+async def test_a_partial_read_carries_one_aggregate_stage_not_the_causes():
+    """Quatre billets, deux échecs de causes différentes : une seule étiquette
+    agrégée sur l'offre ; les causes restent dans `warnings`."""
+    seen = {"n": 0}
+
+    async def fetch(url, ready):
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return "<html></html>"
+        if seen["n"] == 2:
+            raise RuntimeError("boom")
+        return PANEL_HTML
+
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=REAL_CHAIN, self_transfer=True,
+              from_airport="CDG", to_airport="LIM"),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert enriched.enrichment_stage.startswith("partial:2/4")
+    assert enriched.enrichment_stage == warnings[-1]
+    assert len(warnings) >= 3        # deux causes, plus l'agrégat
+    assert "\n" not in enriched.enrichment_stage and "|" not in enriched.enrichment_stage
+
+
+async def test_a_fully_read_offer_is_ok():
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    enriched, _ = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert enriched.enrichment_stage == "ok"

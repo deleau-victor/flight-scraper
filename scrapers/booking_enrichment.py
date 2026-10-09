@@ -19,6 +19,7 @@ from scrapers.booking_panel import (
     BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
     format_booking_options, format_segment_refs, is_pinnable,
     offer_booking_url, parse_segment_refs_field, resolve_return_segments_async,
+    self_transfer_legs,
 )
 from utils import calculate_score, compute_baggage_penalty
 
@@ -87,6 +88,10 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     des segments ne survivent que pour les billets self-transfer, dont aucun
     champ de l'offre ne porte les points extrêmes.
 
+    Une chaîne self-transfer qui n'est pas contiguë, pas fermée sur
+    `from_airport` ou qui n'atteint jamais `to_airport` rend `()` de même
+    (garde partagée `self_transfer_legs`).
+
     Un aller qui ne couvre pas le voyage rend `()` : l'appelant l'annonce
     (`not-pinnable`) au lieu de tarifer un autre vol.
     """
@@ -101,9 +106,11 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
         )
 
     if offer.self_transfer:
+        # Même garde que le lien (`offer_booking_urls`) : une chaîne qui ne
+        # décrit pas CE voyage ne se tarife pas.
         return tuple(
-            Ticket(legs=(leg_of(legs[0]),), trip="one-way", directions=1)
-            for legs in per_ticket
+            Ticket(legs=(leg,), trip="one-way", directions=1)
+            for leg in self_transfer_legs(offer, per_ticket)
         )
 
     outbound = TfsLeg(
@@ -180,14 +187,21 @@ def apply_panels(
     offer: FlightOffer,
     panels: Sequence[BookingPanel],
     requirement: str,
+    stage: str = "",
 ) -> FlightOffer:
     """Applique les panneaux lus à une offre, et la reclasse.
+
+    `stage` est la raison pour laquelle aucun panneau n'a été lu ; sans
+    panneau et sans raison, l'offre garde celle qu'elle portait déjà.
 
     Sans aucun panneau, l'offre garde son prix affiché et ne reçoit aucune
     pénalité : une lecture manquée ne doit pas dégrader une offre.
     """
     if not panels:
-        return replace(offer, prix_reservable=offer.prix_billet)
+        return replace(
+            offer, prix_reservable=offer.prix_billet,
+            enrichment_stage=stage or offer.enrichment_stage,
+        )
 
     # `offer` porte déjà `segments_retour` à ce stade : l'appelant le lui a
     # posé juste avant. Calculer le lien ICI plutôt que dans l'appelant
@@ -234,6 +248,7 @@ def apply_panels(
         baggage_penalty=penalty,
         baggage_detail=detail,
         booking_url=link,
+        enrichment_stage="ok",
         # Recalculé depuis le prix RÉSERVABLE, comme `score` juste en dessous —
         # sans cette ligne, `prix_total` reste périmé sur le prix affiché alors
         # que le classement a déjà basculé sur le réservable (c'est le bug
@@ -289,10 +304,14 @@ async def enrich_offer_async(
     """
     tickets = tickets_for_offer(offer)
     if not tickets:
+        stage = (
+            f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
+            f" {offer.depart_date}"
+        )
         return (
-            replace(offer, prix_reservable=offer.prix_billet),
-            (f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
-             f" {offer.depart_date}",),
+            replace(offer, prix_reservable=offer.prix_billet,
+                    enrichment_stage=stage),
+            (stage,),
         )
 
     panels, warnings = [], []
@@ -374,12 +393,19 @@ async def enrich_offer_async(
         panels.append(result.panel)
 
     if len(panels) != len(tickets):
-        warnings.append(
+        # Une seule étiquette, agrégée : les causes par billet restent dans
+        # `warnings`, leur canal.
+        stage = (
             f"partial:{len(panels)}/{len(tickets)} billets lus — prix affiché "
             f"conservé pour {offer.from_airport}→{offer.to_airport} "
             f"{offer.depart_date}"
         )
-        return replace(offer, prix_reservable=offer.prix_billet), tuple(warnings)
+        warnings.append(stage)
+        return (
+            replace(offer, prix_reservable=offer.prix_billet,
+                    enrichment_stage=stage),
+            tuple(warnings),
+        )
 
     enriched = apply_panels(
         replace(offer, segments_retour=resolved_return or offer.segments_retour),
