@@ -274,14 +274,19 @@ def test_segment_facts_read_every_measured_field():
 def test_segment_facts_tolerate_a_short_node():
     """Mesuré : 1 segment sur 17 porte 26 champs, et passe le filtre
     `len > 22`. Lire sg[31] sans garde lève IndexError — constaté pendant la
-    mesure, pas supposé. Les champs absents valent None, et rien ne lève."""
+    mesure, pas supposé.
+
+    Les taux de présence mesurés commandent les assertions : `[14]` est
+    présent 17/17, donc l'espace aux jambes SURVIT sur un nœud court ; seuls
+    `[30]` et `[31]` manquent (16/17). Affirmer `legroom is None` ici serait
+    faux, et ferait « corriger » du code juste."""
     from scrapers.booking_panel import _facts_from_chain_node
 
     facts = _facts_from_chain_node(
         _chain_segment("CDG", "BOG", "AV", "55", "20270428", length=26)
     )
-    assert facts.co2_grams is None
-    assert facts.legroom is None
+    assert facts.co2_grams is None          # [31] absent du nœud court
+    assert facts.legroom == "30 in"         # [14] présent, mesuré 17/17
     assert facts.dep_time == (8, 55)        # le cœur reste lisible
 
 
@@ -348,6 +353,13 @@ class SegmentFacts:
     to_airport: str | None = None
     legroom: str | None = None
     co2_grams: int | None = None
+    # L'escale QUI SUIT ce segment, en minutes. Nulle sur le dernier segment
+    # d'une chaîne. Elle n'est PAS lue dans le nœud — elle n'y est pas : elle
+    # est dérivée des heures de deux segments voisins puis recoupée avec le
+    # texte du DOM (tâche 5). Elle vit ici plutôt que dans une seconde
+    # structure pour que tout ce qui décrit un segment reste indexé par ce
+    # segment.
+    layover_after_min: int | None = None
 ```
 
 Puis, juste avant `_segment_from_chain_node` :
@@ -1042,6 +1054,7 @@ def format_segment_facts(facts_by_identity: dict[str, SegmentFacts]) -> str:
             "to_airport": f.to_airport,
             "legroom": f.legroom,
             "co2_grams": f.co2_grams,
+            "layover_after_min": f.layover_after_min,
         }
 
     return json.dumps(
@@ -1097,6 +1110,7 @@ def parse_segment_facts_field(raw: str) -> dict[str, SegmentFacts]:
             to_airport=d.get("to_airport"),
             legroom=d.get("legroom"),
             co2_grams=d.get("co2_grams"),
+            layover_after_min=d.get("layover_after_min"),
         )
     return out
 ```
@@ -1151,8 +1165,36 @@ def extract_segment_facts_from_html(html: str) -> list[dict]:
             if refs is None or facts is None:
                 out.append({})
                 continue
+            facts = _with_layovers(facts, item.html or "")
             out.append({identity_key(r): f for r, f in zip(refs, facts)})
     return out
+
+
+def _with_layovers(facts: tuple, row_html: str) -> tuple:
+    """Pose `layover_after_min` sur chaque segment sauf le dernier.
+
+    C'est ICI que le recoupement de la spec §4.4 a lieu, et nulle part
+    ailleurs : c'est le seul endroit qui tient à la fois les faits — donc les
+    heures, donc la dérivée — et le HTML de la ligne, donc le texte du DOM.
+    Les deux fonctions de la tâche 4 seraient du code mort sans cet appel.
+    """
+    from dataclasses import replace as dc_replace
+
+    from utils import derive_layover_minutes
+
+    if not facts:
+        return ()
+    dom = extract_dom_layover_minutes(row_html)
+    out = []
+    for i, f in enumerate(facts[:-1]):
+        out.append(dc_replace(
+            f,
+            layover_after_min=reconcile_layover_minutes(
+                derived=derive_layover_minutes(f, facts[i + 1]),
+                from_dom=dom[i] if i < len(dom) else None,
+            ),
+        ))
+    return tuple(out) + (facts[-1],)
 ```
 
 Puis, dans `patch_fast_flights_segments`, poser `flight.segment_facts` avec la **même discipline de décompte** que `flight.segments`. Déclarer d'abord les deux drapeaux à côté de `_segment_exception_warned` / `_segment_mismatch_warned` :
@@ -1203,6 +1245,86 @@ et remplacer la boucle finale par :
             object.__setattr__(flight, "segments", segs)
             object.__setattr__(flight, "segment_facts", segment_facts)
 ```
+
+- [ ] **Step 5b: Write the failing test for the wired cross-check** *(Ruling F1)*
+
+```python
+# tests/test_layover_extraction.py
+from tests.test_booking_parsers import _chain_blob_html, _chain_segment
+
+
+def test_the_layovers_are_wired_onto_the_facts():
+    """Le recoupement de la spec §4.4 doit AVOIR LIEU, pas seulement
+    exister. Sans cet appel, `derive_layover_minutes` et
+    `reconcile_layover_minutes` sont deux fonctions testées et jamais
+    appelées — le garde-fou serait décoratif.
+
+    13:05 → 17:45 fait 280 min, et le DOM annonce la même chose : accord,
+    donc silence. Le dernier segment n'a pas d'escale après lui."""
+    from fast_flights_patch import extract_segment_facts_from_html
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428",
+                       dep_time=(8, 55), arr_time=(13, 5)),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428",
+                       dep_time=(17, 45), arr_time=(20, 50), duration=185),
+    ]
+    html = (
+        '<div jsname="IWWDBc"><ul class="Rk10dc"><li>'
+        '<div class="BbR8Ec">1 stop4 hr 40 min layover BOG</div>'
+        '<a data-travelimpactmodelwebsiteurl="'
+        'https://www.travelimpactmodel.org/lookup/flight?itinerary='
+        'CDG-BOG-AV-55-20270428">x</a>'
+        '</li></ul></div>'
+        + _chain_blob_html([chain])
+    )
+    (per_flight,) = extract_segment_facts_from_html(html)
+    assert per_flight["CDG-BOG-AV-55-20270428"].layover_after_min == 280
+    assert per_flight["BOG-LIM-AV-51-20270428"].layover_after_min is None
+```
+
+Les helpers `_chain_segment` et `_chain_blob_html` vivent dans
+`tests/test_booking_parsers.py`. Les importer directement comme ci-dessus
+suffit ; **ne pas** les déplacer vers un `conftest.py`, ce n'est pas le
+travail de cette tâche. Le signaler dans le rapport comme dette mineure.
+
+Run: `uv run pytest tests/test_layover_extraction.py -q -k wired`
+Expected: FAIL — `layover_after_min` vaut None partout avant le câblage.
+
+- [ ] **Step 5c: Populate `segments_facts` on the offers** *(Ruling F3)*
+
+Sans cette étape, le champ, les sérialiseurs et le cache existent et la
+colonne reste **vide à tout jamais** : la tâche passerait sa revue en ne
+livrant rien. Deux sites construisent une offre.
+
+Dans `scrapers/fast_flights_scraper.py`, à côté du calcul de
+`segments_field` (ligne ~231) :
+
+```python
+    from scrapers.booking_panel import format_segment_facts
+
+    # Même `getattr` défensif que pour `segments` juste au-dessus, et pour la
+    # même raison : un objet servi par un cache antérieur à ce plan n'a pas
+    # l'attribut. Dictionnaire vide = aucun fait, ce qui est exact.
+    facts_field = format_segment_facts(getattr(f, "segment_facts", {}) or {})
+```
+
+puis `segments_facts=facts_field,` dans le `FlightOffer(...)` rendu.
+
+Dans `scrapers/self_transfer_builder.py`, à côté de `segments_field`
+(ligne ~277), fusionner les faits des quatre tronçons — leurs identités sont
+distinctes, donc la fusion ne perd rien :
+
+```python
+        from scrapers.booking_panel import format_segment_facts
+
+        merged_facts = {}
+        for leg in (leg1, leg2, leg3, leg4):
+            merged_facts.update(getattr(leg, "segment_facts", {}) or {})
+        facts_field = format_segment_facts(merged_facts)
+```
+
+puis `segments_facts=facts_field,` dans le `FlightOffer(...)` rendu.
 
 - [ ] **Step 6: Carry the facts through the cache**
 
