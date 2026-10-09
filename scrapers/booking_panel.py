@@ -1086,7 +1086,7 @@ def self_transfer_legs(
     spans = (legs[0].from_iata == offer.from_airport
              and legs[-1].to_iata == offer.from_airport
              and any(l.to_iata == offer.to_airport for l in legs))
-    if not (chained and intact and spans and all(is_pinnable(l) for l in legs)):
+    if not (chained and intact and spans):
         return ()
     return legs
 
