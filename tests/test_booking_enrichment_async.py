@@ -642,3 +642,15 @@ async def test_a_return_known_from_an_earlier_run_is_neither_refetched_nor_erase
     )
     assert len(fetch.calls) == 1 and "/booking?" in fetch.calls[0]
     assert enriched.segments_retour == known
+
+
+async def test_a_partial_outbound_is_announced_and_never_fetched():
+    fetch = _router({})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments="MAD-BOG-AV-51-20270428"),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert fetch.calls == []
+    assert any(w.startswith("not-pinnable") for w in warnings)
+    assert enriched.prix_reservable == enriched.prix_billet

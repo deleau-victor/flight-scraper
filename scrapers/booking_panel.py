@@ -1054,9 +1054,11 @@ def offer_booking_url(offer, *, locale: str) -> str:
 def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
     """Un lien par billet. Vide si rien n'est épinglable.
 
-    Les points extrêmes d'un tronçon sont ceux de l'OFFRE, jamais déduits de
-    ses segments : déduits, `is_pinnable` serait vrai par construction et un
-    `CDG-AMS` seul passerait pour un tronçon CDG→AMS complet.
+    Les points extrêmes de l'aller et du retour sont ceux de l'OFFRE : déduits
+    de leurs segments, `is_pinnable` serait vrai par construction et un
+    `CDG-AMS` seul passerait pour un CDG→AMS complet. Seuls les billets
+    self-transfer tirent les leurs de leurs segments (aucun champ de l'offre
+    ne les porte) ; leur garde est alors la chaîne entière.
     """
     out_tickets = parse_segment_refs_field(offer.segments)
     if not out_tickets:
@@ -1082,7 +1084,8 @@ def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
             a.to_iata == b.from_iata for a, b in zip(legs, legs[1:])
         )
         spans = (legs[0].from_iata == offer.from_airport
-                 and legs[-1].to_iata == offer.from_airport)
+                 and legs[-1].to_iata == offer.from_airport
+                 and any(l.to_iata == offer.to_airport for l in legs))
         if not (chained and spans and all(is_pinnable(l) for l in legs)):
             return ()
         return tuple(

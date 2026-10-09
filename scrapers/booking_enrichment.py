@@ -12,6 +12,7 @@ import traceback
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 
+import config
 from config import PARALLEL_WORKERS
 from models import FlightOffer
 from scrapers.booking_panel import (
@@ -78,10 +79,16 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     encore connu, et c'est l'étape d'épinglage de Task 10 qui le découvrira.
 
     Chaque tronçon est reconstruit avec TOUS ses segments (une correspondance
-    peut en porter plusieurs) ; ses points extrêmes se déduisent du premier
-    et du dernier segment — `segments[0].from_iata` et `segments[-1].to_iata`
-    — jamais des champs globaux de l'offre, qui décrivent le VOYAGE entier et
-    non ce tronçon précis.
+    peut en porter plusieurs). Un tronçon d'aller-retour, aller comme retour
+    connu, prend ses points extrêmes de l'OFFRE (`from_airport`/`to_airport`) :
+    déduits de ses segments, `is_pinnable` serait vrai par construction et un
+    `CDG-AMS` seul passerait pour un CDG→AMS complet — l'offre serait alors
+    tarifée sur un autre itinéraire que celui classé. Les extrémités déduites
+    des segments ne survivent que pour les billets self-transfer, dont aucun
+    champ de l'offre ne porte les points extrêmes.
+
+    Un aller qui ne couvre pas le voyage rend `()` : l'appelant l'annonce
+    (`not-pinnable`) au lieu de tarifer un autre vol.
     """
     per_ticket = parse_segment_refs_field(offer.segments)
     if not per_ticket:
@@ -99,7 +106,12 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
             for legs in per_ticket
         )
 
-    outbound = leg_of(per_ticket[0][0])
+    outbound = TfsLeg(
+        date=per_ticket[0][0][0].date, from_iata=offer.from_airport,
+        to_iata=offer.to_airport, segments=per_ticket[0][0],
+    )
+    if not is_pinnable(outbound):
+        return ()
     ret_tickets = parse_segment_refs_field(offer.segments_retour)
     # Extrémités de l'OFFRE, pas des segments : déduites des segments,
     # `is_pinnable` serait vrai par construction (cf. `offer_booking_urls`).
@@ -176,8 +188,6 @@ def apply_panels(
     """
     if not panels:
         return replace(offer, prix_reservable=offer.prix_billet)
-
-    import config
 
     # `offer` porte déjà `segments_retour` à ce stade : l'appelant le lui a
     # posé juste avant. Calculer le lien ICI plutôt que dans l'appelant

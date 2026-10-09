@@ -418,3 +418,9 @@ def test_an_unenriched_offer_keeps_its_booking_url_untouched():
     assert apply_panels(original, [], requirement="checked").booking_url == (
         "https://exemple.test/avant"
     )
+
+
+def test_an_outbound_that_stops_short_of_the_destination_yields_no_ticket():
+    """MAD→LIM classé, mais `segments` ne couvre que MAD-BOG : tarifer ce
+    billet-là donnerait le prix d'un autre vol."""
+    assert tickets_for_offer(offer(segments="MAD-BOG-AV-51-20270428")) == ()

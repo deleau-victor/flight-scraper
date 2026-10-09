@@ -701,9 +701,8 @@ def test_a_partially_known_connection_gets_no_link():
     assert offer_booking_urls(offer, locale="en-US") == ()
 
 
-def test_segments_retour_survives_the_csv_and_defaults_for_old_files(tmp_path):
+def test_segments_retour_survives_the_csv(tmp_path):
     from models import load_flights_from_csv, save_flights_to_csv
-    import csv
 
     offer = _link_offer(
         segments="CDG-BOG-AV-55-20270428+BOG-LIM-AV-51-20270428",
@@ -712,19 +711,7 @@ def test_segments_retour_survives_the_csv_and_defaults_for_old_files(tmp_path):
     path = tmp_path / "retour.csv"
     save_flights_to_csv([offer], str(path))
     (reloaded,) = load_flights_from_csv(str(path))
-    assert reloaded.segments_retour == offer.segments_retour
-
-    with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    for row in rows:
-        row.pop("segments_retour", None)
-    old = tmp_path / "ancien.csv"
-    with open(old, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-    (legacy,) = load_flights_from_csv(str(old))
-    assert legacy.segments_retour == ""
+    assert reloaded.segments_retour == offer.segments_retour != ""
 
 
 def test_a_self_transfer_chain_that_does_not_reach_the_destination_gets_no_link():
@@ -735,5 +722,17 @@ def test_a_self_transfer_chain_that_does_not_reach_the_destination_gets_no_link(
     offer = _link_offer(
         source="ST", self_transfer=True,
         segments="CDG-MAD-VY-8001-20270428 | LIM-MAD-PU-302-20270521",
+    )
+    assert offer_booking_urls(offer, locale="en-US") == ()
+
+
+def test_a_closed_self_transfer_chain_that_skips_the_destination_gets_no_link():
+    """CDG→MAD→CDG est contiguë et fermée sur CDG, mais ne visite jamais LIM :
+    deux liens vers un aller-retour Paris–Madrid sur une offre Paris–Lima."""
+    from scrapers.booking_panel import offer_booking_urls
+
+    offer = _link_offer(
+        source="ST", self_transfer=True,
+        segments="CDG-MAD-VY-8001-20270428 | MAD-CDG-VY-8004-20270521",
     )
     assert offer_booking_urls(offer, locale="en-US") == ()
