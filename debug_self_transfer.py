@@ -77,10 +77,12 @@ if result1.flights and result2.flights:
         print(f"❌ Escale négative ({layover}) — mauvais ordre temporel ?")
     else:
         print(f"✅ Escale = {layover // 60}h{layover % 60:02d}")
-        from config import MIN_LAYOVER_HOURS, MAX_LAYOVER_HOURS
-        print(f"   Limites : {MIN_LAYOVER_HOURS*60} ≤ {layover} ≤ {MAX_LAYOVER_HOURS*60}")
-        if layover < MIN_LAYOVER_HOURS * 60:
-            print(f"   → Trop court (min {MIN_LAYOVER_HOURS}h)")
+        from config import MAX_LAYOVER_HOURS
+        from utils import min_layover_minutes
+        floor = min_layover_minutes()
+        print(f"   Limites : {floor} ≤ {layover} ≤ {MAX_LAYOVER_HOURS*60}")
+        if layover < floor:
+            print(f"   → Trop court (min {floor // 60}h{floor % 60:02d})")
         elif layover > MAX_LAYOVER_HOURS * 60:
             print(f"   → Trop long (max {MAX_LAYOVER_HOURS}h)")
         else:

@@ -9,7 +9,7 @@ from config import (
     DEPARTURE_AIRPORTS,
     MIN_PRICE, MAX_PRICE, MAX_DURATION_HOURS,
     THROTTLE_MIN, THROTTLE_MAX,
-    SELF_TRANSFER_HUBS, MIN_LAYOVER_HOURS, MAX_LAYOVER_HOURS,
+    SELF_TRANSFER_HUBS, MAX_LAYOVER_HOURS,
     SELF_TRANSFER_MAX_COMBOS, SELF_TRANSFER_LEGS_PER_SEARCH,
     SELF_TRANSFER_TEST_DAY_BEFORE, USE_CACHE,
     PARALLEL_WORKERS,
@@ -18,7 +18,7 @@ from models import FlightOffer
 from utils import (
     parse_price, parse_duration_to_minutes, format_duration,
     calculate_layover_minutes, get_transport_cost, get_arrival_transport_cost,
-    calculate_score, generate_combinations,
+    calculate_score, generate_combinations, min_layover_minutes,
 )
 from cache import get_one_way_cache, save_one_way_cache
 
@@ -226,10 +226,11 @@ def build_offer_from_legs(
         
         if layover_aller is None or layover_retour is None:
             return None
-        
-        if not (MIN_LAYOVER_HOURS * 60 <= layover_aller <= MAX_LAYOVER_HOURS * 60):
+
+        floor = min_layover_minutes()
+        if not (floor <= layover_aller <= MAX_LAYOVER_HOURS * 60):
             return None
-        if not (MIN_LAYOVER_HOURS * 60 <= layover_retour <= MAX_LAYOVER_HOURS * 60):
+        if not (floor <= layover_retour <= MAX_LAYOVER_HOURS * 60):
             return None
         
         prix_total_billet = sum(parse_price(leg.price) for leg in [leg1, leg2, leg3, leg4])
@@ -407,7 +408,7 @@ async def run_self_transfer_builder_async(
     print(f"\n✅ Self-transfer builder terminé : {len(results)} offres construites")
     if not results:
         print("ℹ️  Aucune combinaison ne respecte les contraintes d'escale "
-              f"({MIN_LAYOVER_HOURS}h-{MAX_LAYOVER_HOURS}h), de prix "
+              f"({min_layover_minutes() / 60:g}h-{MAX_LAYOVER_HOURS}h), de prix "
               f"({MIN_PRICE}-{MAX_PRICE} €) ou de durée ({MAX_DURATION_HOURS}h).")
     return results
 

@@ -170,6 +170,25 @@ def compute_baggage_penalty(allowances, requirement: str) -> float:
     return total
 
 
+def min_layover_minutes() -> int:
+    """Plancher d'escale en self-transfer, selon ce que l'utilisateur emporte.
+
+    `import config` ici et lecture par attribut, exactement comme
+    `compute_baggage_penalty` : `from config import X` au niveau module
+    FIGERAIT le nom à l'import, et `monkeypatch.setattr(config, ...)`
+    n'aurait plus aucun effet — ni le réglage par requête que le
+    multi-utilisateur demandera.
+    """
+    import config
+
+    hours = (
+        config.MIN_LAYOVER_HOURS_CHECKED
+        if config.BAGGAGE_REQUIREMENT == "checked"
+        else config.MIN_LAYOVER_HOURS_CABIN
+    )
+    return int(hours * 60)
+
+
 def calculate_score(
     prix: float, duree_min: int, escales: int,
     dep_airport: str, arrival_airport: str = None,
