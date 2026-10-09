@@ -1034,6 +1034,87 @@ def search_url(tfs: str, *, locale: str) -> str:
     return _url(_SEARCH_ENDPOINT, tfs, locale=locale)
 
 
+def offer_booking_url(offer, *, locale: str) -> str:
+    """Lien Google Flights d'une offre. `""` si rien n'est épinglable.
+
+    Trois cas, et la différence est visible par l'utilisateur :
+      - aller ET retour épinglés  → page de RÉSERVATION, vendeurs listés
+      - aller seul épinglé        → page de RÉSULTATS, retours à choisir
+      - rien d'épinglable         → `""`, pas de bouton
+
+    Une offre self-transfer demande un lien PAR BILLET : un seul lien ne
+    peut pas décrire quatre réservations distinctes. `offer_booking_urls`
+    ci-dessous les rend tous ; cette fonction rend le premier, pour les
+    appelants qui n'en veulent qu'un.
+    """
+    urls = offer_booking_urls(offer, locale=locale)
+    return urls[0] if urls else ""
+
+
+def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
+    """Un lien par billet. Vide si rien n'est épinglable.
+
+    Les points extrêmes d'un tronçon sont ceux de l'OFFRE, jamais déduits de
+    ses segments : déduits, `is_pinnable` serait vrai par construction et un
+    `CDG-AMS` seul passerait pour un tronçon CDG→AMS complet.
+    """
+    out_tickets = parse_segment_refs_field(offer.segments)
+    if not out_tickets:
+        return ()
+
+    def leg_of(
+        segments: tuple[SegmentRef, ...], from_iata: str, to_iata: str,
+    ) -> TfsLeg:
+        return TfsLeg(
+            date=segments[0].date, from_iata=from_iata, to_iata=to_iata,
+            segments=segments,
+        )
+
+    if offer.self_transfer:
+        # Un billet par tronçon : leurs extrémités sont celles de ses
+        # segments, donc c'est la CHAÎNE qui doit couvrir le voyage — de
+        # l'aéroport de départ de l'offre jusqu'à lui, sans trou.
+        legs = [
+            leg_of(t[0], t[0][0].from_iata, t[0][-1].to_iata)
+            for t in out_tickets
+        ]
+        chained = all(
+            a.to_iata == b.from_iata for a, b in zip(legs, legs[1:])
+        )
+        spans = (legs[0].from_iata == offer.from_airport
+                 and legs[-1].to_iata == offer.from_airport)
+        if not (chained and spans and all(is_pinnable(l) for l in legs)):
+            return ()
+        return tuple(
+            booking_url(build_tfs([leg], trip="one-way"), locale=locale)
+            for leg in legs
+        )
+
+    outbound = leg_of(out_tickets[0][0], offer.from_airport, offer.to_airport)
+    if not is_pinnable(outbound):
+        return ()
+
+    ret_tickets = parse_segment_refs_field(offer.segments_retour)
+    if ret_tickets:
+        inbound = leg_of(ret_tickets[0][0], offer.to_airport, offer.from_airport)
+        if is_pinnable(inbound):
+            return (booking_url(
+                build_tfs([outbound, inbound], trip="round-trip"),
+                locale=locale,
+            ),)
+
+    # Retour inconnu : on épingle l'aller et on laisse Google proposer les
+    # retours. C'est l'état de connaissance réel, et le dire est plus utile
+    # qu'un lien de réservation qui ne résoudrait rien.
+    bare_return = TfsLeg(
+        date=offer.retour_date, from_iata=offer.to_airport,
+        to_iata=offer.from_airport,
+    )
+    return (search_url(
+        build_tfs([outbound, bare_return], trip="round-trip"), locale=locale,
+    ),)
+
+
 def is_pinnable(leg: TfsLeg) -> bool:
     """Vrai si les segments couvrent le tronçon de bout en bout.
 

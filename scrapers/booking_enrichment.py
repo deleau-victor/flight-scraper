@@ -17,7 +17,7 @@ from models import FlightOffer
 from scrapers.booking_panel import (
     BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
     format_booking_options, format_segment_refs, is_pinnable,
-    parse_segment_refs_field, resolve_return_segments_async,
+    offer_booking_url, parse_segment_refs_field, resolve_return_segments_async,
 )
 from utils import calculate_score, compute_baggage_penalty
 
@@ -100,12 +100,25 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
         )
 
     outbound = leg_of(per_ticket[0][0])
-    bare_return = TfsLeg(
-        date=offer.retour_date,
-        from_iata=offer.to_airport,
-        to_iata=offer.from_airport,
+    ret_tickets = parse_segment_refs_field(offer.segments_retour)
+    # Extrémités de l'OFFRE, pas des segments : déduites des segments,
+    # `is_pinnable` serait vrai par construction (cf. `offer_booking_urls`).
+    known_return = (
+        TfsLeg(date=ret_tickets[0][0][0].date, from_iata=offer.to_airport,
+               to_iata=offer.from_airport, segments=ret_tickets[0][0])
+        if ret_tickets else None
     )
-    return (Ticket(legs=(outbound, bare_return), trip="round-trip", directions=2),)
+    inbound = (
+        known_return
+        if known_return is not None and is_pinnable(known_return)
+        # Retour inconnu — ou connu partiellement, ce que `is_pinnable`
+        # refuse comme partout : non épinglé, et c'est l'étape d'épinglage
+        # qui le découvrira. Le laisser nu est correct ; l'inventer ne le
+        # serait pas.
+        else TfsLeg(date=offer.retour_date, from_iata=offer.to_airport,
+                    to_iata=offer.from_airport)
+    )
+    return (Ticket(legs=(outbound, inbound), trip="round-trip", directions=2),)
 
 
 def select_finalists(
@@ -164,6 +177,13 @@ def apply_panels(
     if not panels:
         return replace(offer, prix_reservable=offer.prix_billet)
 
+    import config
+
+    # `offer` porte déjà `segments_retour` à ce stade : l'appelant le lui a
+    # posé juste avant. Calculer le lien ICI plutôt que dans l'appelant
+    # garantit qu'il décrit l'offre telle qu'elle sera rendue.
+    link = offer_booking_url(offer, locale=config.BOOKING_PANEL_LOCALE)
+
     tickets = tickets_for_offer(offer)
     # C'est `enrich_offer_async` (Task 10) qui garantit le tout-ou-rien : elle
     # n'appelle `apply_panels` qu'avec autant de panneaux que de billets, et
@@ -203,6 +223,7 @@ def apply_panels(
         booking_options=format_booking_options([p.options for p in panels]),
         baggage_penalty=penalty,
         baggage_detail=detail,
+        booking_url=link,
         # Recalculé depuis le prix RÉSERVABLE, comme `score` juste en dessous —
         # sans cette ligne, `prix_total` reste périmé sur le prix affiché alors
         # que le classement a déjà basculé sur le réservable (c'est le bug
@@ -265,6 +286,10 @@ async def enrich_offer_async(
         )
 
     panels, warnings = [], []
+    # Le retour résolu était jeté avec la variable locale `legs`. Le garder est
+    # ce qui sépare un lien vers la RÉSERVATION d'un lien vers une page de
+    # résultats — et il ne coûte rien de plus : le fetch a déjà eu lieu.
+    resolved_return = ""
     for ticket in tickets:
         legs = ticket.legs
         # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
@@ -315,6 +340,7 @@ async def enrich_offer_async(
                 )
                 continue
             legs = legs[:-1] + (replace(legs[-1], segments=segments),)
+            resolved_return = format_segment_refs([[legs[-1]]])
 
         await throttle()
         result = await fetch_panel_async(
@@ -345,7 +371,10 @@ async def enrich_offer_async(
         )
         return replace(offer, prix_reservable=offer.prix_billet), tuple(warnings)
 
-    enriched = apply_panels(offer, panels, requirement)
+    enriched = apply_panels(
+        replace(offer, segments_retour=resolved_return or offer.segments_retour),
+        panels, requirement,
+    )
     for warning in (baggage_unknown_warning(enriched, panels),
                     price_divergence_warning(enriched)):
         if warning is not None:

@@ -614,3 +614,31 @@ async def test_enrich_offers_is_sorted_on_the_bookable_score():
         throttle=_no_throttle,
     )
     assert [o.score for o in enriched] == sorted(o.score for o in enriched)
+
+
+async def test_the_resolved_return_is_kept_on_the_enriched_offer():
+    """Le retour découvert pendant l'enrichissement était jeté avec la
+    variable locale ; le fetch a pourtant déjà été payé."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    enriched, _ = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert enriched.segments_retour == "LIM-MAD-PU-302-20270521"
+    assert "/travel/flights/booking" in enriched.booking_url
+
+
+async def test_a_return_known_from_an_earlier_run_is_neither_refetched_nor_erased():
+    """Le `or offer.segments_retour` : ce run n'a pas eu à résoudre le retour,
+    il ne doit pas pour autant l'effacer. Valeur volontairement différente
+    de celle de RETURN_HTML pour que la conservation soit discriminante."""
+    fetch = _router({"/booking?": PANEL_HTML})
+    known = "LIM-MAD-PU-999-20270521"
+    enriched, _ = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG), segments_retour=known),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(fetch.calls) == 1 and "/booking?" in fetch.calls[0]
+    assert enriched.segments_retour == known

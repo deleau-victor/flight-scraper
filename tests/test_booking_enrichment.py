@@ -368,3 +368,53 @@ def test_apply_panels_without_any_panel_leaves_the_offer_untouched():
     assert enriched.prix_reservable == original.prix_billet
     assert enriched.vendeur == ""
     assert enriched.baggage_penalty == 0.0
+
+
+# ─── retour épinglé et lien de l'offre rendue ───
+
+KNOWN_RETURN = "LIM-MAD-PU-302-20270521"
+
+
+def test_a_known_return_is_pinned_in_the_ticket_instead_of_left_bare():
+    tickets = tickets_for_offer(offer(
+        segments=outbound_segments_field(OUT_LEG), segments_retour=KNOWN_RETURN,
+    ))
+    assert tickets[0].legs[1].segments == (RET_SEG,)
+    assert tickets[0].legs[1].from_iata == "LIM"
+    assert tickets[0].legs[1].to_iata == "MAD"
+
+
+def test_a_partially_known_return_is_left_bare_in_the_ticket():
+    """Un retour CSV qui ne couvre pas LIM→MAD ne doit pas être épinglé :
+    même garde que partout ailleurs, sinon le prix lu serait celui d'un autre
+    itinéraire."""
+    tickets = tickets_for_offer(offer(
+        segments=outbound_segments_field(OUT_LEG),
+        segments_retour="LIM-BOG-AV-52-20270521",
+    ))
+    assert tickets[0].legs[1].segments == ()
+
+
+def test_an_enriched_offer_carries_a_booking_link():
+    enriched = apply_panels(
+        offer(segments=outbound_segments_field(OUT_LEG),
+              segments_retour=KNOWN_RETURN),
+        [PANEL], requirement="checked",
+    )
+    assert "/travel/flights/booking" in enriched.booking_url
+
+
+def test_an_enriched_offer_without_a_known_return_links_to_the_results_page():
+    enriched = apply_panels(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        [PANEL], requirement="checked",
+    )
+    assert "/travel/flights/search" in enriched.booking_url
+
+
+def test_an_unenriched_offer_keeps_its_booking_url_untouched():
+    original = offer(segments=outbound_segments_field(OUT_LEG),
+                     booking_url="https://exemple.test/avant")
+    assert apply_panels(original, [], requirement="checked").booking_url == (
+        "https://exemple.test/avant"
+    )

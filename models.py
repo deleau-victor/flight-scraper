@@ -52,6 +52,10 @@ class FlightOffer:
     # dans `segments`, dont le format joint ses valeurs par « - » et porte
     # l'épinglage (cf. spec §3.3).
     segments_facts: str = ""
+    # Les segments du RETOUR, découverts par `resolve_return_segments_async`
+    # pendant l'enrichissement. Sans ce champ ils étaient jetés, et le lien
+    # reconstructible ne pouvait mener qu'à la page de résultats.
+    segments_retour: str = ""
     prix_reservable: float = 0.0
     vendeur: str = ""
     booking_options: str = ""
@@ -95,6 +99,7 @@ def load_flights_from_csv(filepath: str) -> list[FlightOffer]:
             row["baggage_detail"] = row.get("baggage_detail", "")
             row["segments"] = row.get("segments", "")
             row["segments_facts"] = row.get("segments_facts", "")
+            row["segments_retour"] = row.get("segments_retour", "")
             row["prix_total"] = float(row["prix_total"])
             row["duree_min"] = int(row["duree_min"])
             row["nb_escales"] = int(row["nb_escales"])
