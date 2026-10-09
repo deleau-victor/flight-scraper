@@ -116,6 +116,36 @@ def calculate_layover_minutes(arrival_str: str, departure_str: str) -> int | Non
     return minutes
 
 
+def derive_layover_minutes(before, after) -> int | None:
+    """Minutes au sol entre deux segments, dates comprises.
+
+    `before` et `after` sont des `SegmentFacts`. Les DATES comptent : un vol
+    de nuit arrive à 23:40 et repart à 06:15 le lendemain, soit 6 h 35 au
+    sol. Une soustraction d'heures seules rendrait −17 h 25, et
+    `calculate_layover_minutes` — qui ne voit que des heures — rend déjà None
+    sur un négatif : l'escale disparaîtrait au lieu d'être juste.
+
+    Rend None dès qu'une donnée manque ou que l'ordre est impossible. None
+    signifie « inconnue », jamais « nulle » : les confondre ferait passer un
+    enchaînement irréalisable pour une correspondance serrée.
+    """
+    from datetime import datetime
+
+    if not all((before.arr_date, before.arr_time, after.dep_date, after.dep_time)):
+        return None
+    try:
+        arr = datetime.fromisoformat(
+            f"{before.arr_date}T{before.arr_time[0]:02d}:{before.arr_time[1]:02d}"
+        )
+        dep = datetime.fromisoformat(
+            f"{after.dep_date}T{after.dep_time[0]:02d}:{after.dep_time[1]:02d}"
+        )
+    except (ValueError, TypeError):
+        return None
+    minutes = int((dep - arr).total_seconds() / 60)
+    return minutes if minutes >= 0 else None
+
+
 def get_transport_cost(dep_airport: str) -> int:
     return DEPARTURE_AIRPORTS_COST.get(dep_airport, 0)
 

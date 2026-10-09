@@ -195,3 +195,146 @@ def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
 
     reloaded = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
     assert reloaded[0].layover_codes == []
+
+
+def test_derive_layover_from_two_segments():
+    """13:05 → 17:45 le même jour : 4 h 40."""
+    from scrapers.booking_panel import SegmentFacts
+    from utils import derive_layover_minutes
+
+    before = SegmentFacts(arr_time=(13, 5), arr_date="2027-04-28")
+    after = SegmentFacts(dep_time=(17, 45), dep_date="2027-04-28")
+    assert derive_layover_minutes(before, after) == 280
+
+
+def test_derive_layover_across_midnight():
+    """Un vol de nuit : arrivée 23:40, départ 06:15 le LENDEMAIN.
+
+    Sans les dates, la soustraction rend −1045 min, et
+    `calculate_layover_minutes` rend déjà None sur un négatif : l'escale
+    disparaîtrait au lieu d'être juste. C'est la raison d'être de `arr_date`
+    et `dep_date` dans `SegmentFacts`."""
+    from scrapers.booking_panel import SegmentFacts
+    from utils import derive_layover_minutes
+
+    before = SegmentFacts(arr_time=(23, 40), arr_date="2027-04-28")
+    after = SegmentFacts(dep_time=(6, 15), dep_date="2027-04-29")
+    assert derive_layover_minutes(before, after) == 395
+
+
+def test_derive_layover_returns_none_without_the_data():
+    """Un champ manquant rend None, pas 0 : une escale inconnue n'est pas
+    une escale nulle, et les confondre ferait passer un enchaînement
+    impossible pour une correspondance serrée."""
+    from scrapers.booking_panel import SegmentFacts
+    from utils import derive_layover_minutes
+
+    assert derive_layover_minutes(SegmentFacts(), SegmentFacts()) is None
+    assert derive_layover_minutes(
+        SegmentFacts(arr_time=(13, 5), arr_date="2027-04-28"), SegmentFacts()
+    ) is None
+
+
+def test_derive_layover_returns_none_when_the_order_is_impossible():
+    """Départ avant l'arrivée du vol précédent : la chaîne décrit un trajet
+    que personne ne prend. None, pas un négatif."""
+    from scrapers.booking_panel import SegmentFacts
+    from utils import derive_layover_minutes
+
+    before = SegmentFacts(arr_time=(13, 5), arr_date="2027-04-29")
+    after = SegmentFacts(dep_time=(6, 15), dep_date="2027-04-28")
+    assert derive_layover_minutes(before, after) is None
+
+
+def test_extract_dom_layover_minutes_reads_the_plain_text():
+    """Mesuré : 42 occurrences de « N hr M min layover » sur une capture
+    réelle. Deuxième source indépendante de la même grandeur, donc un
+    contrôle gratuit."""
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    html = (
+        '<li><div class="BbR8Ec">1 stop2 hr 15 min layover BOG</div></li>'
+    )
+    assert extract_dom_layover_minutes(html) == [135]
+
+
+def test_extract_dom_layover_minutes_reads_whole_hours():
+    """« 25 hr layover » : pas de minutes du tout dans le texte."""
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    html = '<li><div class="BbR8Ec">1 stop25 hr layover YUL</div></li>'
+    assert extract_dom_layover_minutes(html) == [1500]
+
+
+def test_extract_dom_layover_minutes_is_empty_on_a_nonstop():
+    from fast_flights_patch import extract_dom_layover_minutes
+
+    assert extract_dom_layover_minutes(
+        '<li><div class="BbR8Ec">Nonstop</div></li>'
+    ) == []
+
+
+_OTHER_WARNED_FLAGS = (
+    "_segment_exception_warned",
+    "_segment_mismatch_warned",
+    "_layover_exception_warned",
+    "_layover_mismatch_warned",
+)
+
+
+def test_layover_disagreement_keeps_the_derived_value(monkeypatch, capsys):
+    """Deux sources, une qui arbitre. On garde la DÉRIVÉE : elle vient de la
+    même source que tout le reste, là où le texte du DOM dépend de la locale
+    — et la locale du panneau est figée à en-US précisément parce que les
+    parseurs n'en gèrent qu'une.
+
+    Le désaccord s'annonce : il signalerait un changement de forme côté
+    Google avant qu'il ne fausse un classement."""
+    import fast_flights_patch as patch
+    from fast_flights_patch import reconcile_layover_minutes
+
+    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
+    assert reconcile_layover_minutes(derived=280, from_dom=135) == 280
+    out = capsys.readouterr().out
+    assert "escale" in out and "280" in out and "135" in out
+
+
+def test_layover_agreement_is_silent(monkeypatch, capsys):
+    import fast_flights_patch as patch
+    from fast_flights_patch import reconcile_layover_minutes
+
+    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
+    assert reconcile_layover_minutes(derived=135, from_dom=135) == 135
+    assert capsys.readouterr().out == ""
+
+
+def test_layover_falls_back_to_the_dom_when_derivation_failed(monkeypatch, capsys):
+    """Dérivée absente (un champ manquait) : le DOM vaut mieux que rien, et
+    ce n'est pas un désaccord — donc pas d'avertissement."""
+    import fast_flights_patch as patch
+    from fast_flights_patch import reconcile_layover_minutes
+
+    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
+    assert reconcile_layover_minutes(derived=None, from_dom=135) == 135
+    assert capsys.readouterr().out == ""
+
+
+def test_layover_disagreement_warns_once_per_process(monkeypatch, capsys):
+    """Deux désaccords : un seul avertissement, et aucun des quatre autres
+    drapeaux du module ne bouge."""
+    import fast_flights_patch as patch
+    from fast_flights_patch import reconcile_layover_minutes
+
+    monkeypatch.setattr(patch, "_layover_disagreement_warned", False)
+    for name in _OTHER_WARNED_FLAGS:
+        monkeypatch.setattr(patch, name, False)
+
+    assert reconcile_layover_minutes(derived=280, from_dom=135) == 280
+    assert "escale" in capsys.readouterr().out
+    assert patch._layover_disagreement_warned is True
+
+    assert reconcile_layover_minutes(derived=300, from_dom=100) == 300
+    assert capsys.readouterr().out == ""
+
+    for name in _OTHER_WARNED_FLAGS:
+        assert getattr(patch, name) is False, name

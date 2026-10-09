@@ -11,6 +11,8 @@ Monkey-patch fast-flights pour :
 À importer AVANT toute utilisation de fast-flights.
 """
 
+import re
+
 import fast_flights.local_playwright as fl_pw
 import fast_flights.flights_impl as fl_impl
 from playwright_stealth import Stealth
@@ -247,6 +249,59 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
             cell = item.css_first(".BbR8Ec")
             out.append(extract_layover_codes(cell.text() if cell else ""))
     return out
+
+
+#: « 2 hr 15 min layover », « 25 hr layover » — les minutes sont optionnelles.
+_DOM_LAYOVER_RE = re.compile(
+    r"(\d+)\s*hr(?:\s*(\d+)\s*min)?\s*layover", re.IGNORECASE
+)
+
+
+def extract_dom_layover_minutes(row_html: str) -> list[int]:
+    """Durées d'escale annoncées en clair par le DOM, en minutes.
+
+    Deuxième source pour une grandeur que `utils.derive_layover_minutes`
+    calcule déjà depuis les heures. Elle ne sert pas à produire la valeur
+    retenue : elle sert à CONTRÔLER celle qu'on produit. C'est la classe de
+    garde-fou qui aurait attrapé plus tôt l'attribution d'un retour LIM→BOG
+    à un tronçon déclaré LIM→CDG.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    cell = LexborHTMLParser(row_html).css_first(".BbR8Ec")
+    if cell is None:
+        return []
+    out = []
+    for hours, minutes in _DOM_LAYOVER_RE.findall(cell.text() or ""):
+        out.append(int(hours) * 60 + (int(minutes) if minutes else 0))
+    return out
+
+
+# Drapeau propre à l'arbitrage des escales : il ne consomme aucun de ceux des
+# patchs d'escales ou de segments, et réciproquement.
+_layover_disagreement_warned = False
+
+
+def reconcile_layover_minutes(*, derived: int | None, from_dom: int | None) -> int | None:
+    """Arbitre entre les deux sources d'une durée d'escale.
+
+    La dérivée gagne quand les deux existent et diffèrent. Le DOM sert de
+    repli quand la dérivation a manqué de données — ce n'est pas un
+    désaccord, donc pas un avertissement.
+    """
+    global _layover_disagreement_warned
+
+    if derived is None:
+        return from_dom
+    if from_dom is not None and derived != from_dom:
+        if not _layover_disagreement_warned:
+            _layover_disagreement_warned = True
+            print(
+                f"⚠️  escale : {derived} min dérivée des heures contre "
+                f"{from_dom} min annoncées par le DOM — la dérivée est "
+                f"retenue (avertissement unique par process)."
+            )
+    return derived
 
 
 # Avertissements de dégradation : affichés une seule fois par process (et non à
