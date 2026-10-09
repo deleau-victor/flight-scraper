@@ -755,9 +755,17 @@ tronçon. La limite était dans notre EXTRACTION, et `build_tfs()` comme
 Les quatre points qui bloquaient sont levés, et l'inconnu du code-share est
 tranché : `sg[22]` porte le vol **tel que Google le nomme pour le `tfs`** — il
 mêle les conventions commerciale et opérante d'un segment à l'autre
-(`CDG-AMS AF1340` puis `AMS-LIM KL743`), et `sg[15]`, la liste des numéros
-code-share, est ignorée. La chaîne se lit dans le blob `AF_initDataCallback`
-`key:'ds:1'`, à l'aller comme au retour.
+(`CDG-AMS AF1340` puis `AMS-LIM KL743`).
+
+`sg[15]` porte, lui, le transporteur **OPÉRANT** : `[['LL','5161',None,'LEVEL']]`
+sur un `CDG-BCN VY8061` commercialisé par Vueling, et `None` quand l'opérant est
+le commercial. Une version antérieure de ce document le décrivait comme « la
+liste des numéros marketing/code-share, ignorée » — c'est l'inverse. Ce qu'il
+faut envoyer dans le `tfs` reste `sg[22]`, mais parce que c'est le vol tel que
+Google le nomme, pas parce que `sg[15]` serait du bruit.
+
+La chaîne se lit dans le blob `AF_initDataCallback` `key:'ds:1'`, à l'aller
+comme au retour.
 
 Vérifié par un run `main.py` ininterrompu sur CDG→LIM : **3 offres enrichies
 sur 3**, dont un prix d'agence sur une correspondance.

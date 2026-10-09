@@ -503,7 +503,9 @@ faite, et c'en était une : `parse_segment_chains` lit la chaîne complète
 dans le blob `AF_initDataCallback` `key:'ds:1'` de la page de résultats,
 avec pour règle d'extraction `sg[3]`→IATA de départ, `sg[6]`→IATA
 d'arrivée, `sg[20]`→`[a,m,j]`, `sg[22]`→`[compagnie, numéro]` — et
-`sg[15]`, liste des numéros marketing/code-share, **ignoré**. Mesuré :
+`sg[15]` qui porte le transporteur **OPÉRANT**, et non — comme une version
+antérieure de cette spec l'écrivait — « la liste des numéros marketing
+/code-share, ignorée » : c'était l'inverse. Mesuré :
 82 vols sur 83 reçoivent leur chaîne complète en passant par le scraper
 réel, dont des chaînes à 3 segments.
 

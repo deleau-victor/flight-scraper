@@ -124,7 +124,8 @@ def test_extract_segments_yields_the_full_chain_for_a_connecting_row():
     chaîne — pas seulement le premier, exposé par
     data-travelimpactmodelwebsiteurl. C'est le piège mesuré : AF1340 porte
     le numéro COMMERCIAL au 1er segment, KL743 (pas AF) au 2e — la preuve
-    que sg[15] (codeshares) a bien été ignoré au profit de sg[22]."""
+    que sg[22] — le vol tel que Google le nomme pour le tfs, donc le
+    COMMERCIAL — a bien été retenu, et non sg[15], qui porte l'OPÉRANT."""
     per_flight = extract_segments_from_html(_chains_html())
     assert len(per_flight) == 4
     assert per_flight[0] == (
@@ -192,7 +193,8 @@ def _chain_blob_html(chains: list[list]) -> str:
 def test_parse_segment_chains_keeps_both_conventions_of_a_codeshare():
     """Le piège mesuré : AF1340 au 1er segment (numéro commercial AF), KL743
     au 2e (numéro OPÉRATEUR KL, pas AF) — sg[22] pris tel quel segment par
-    segment, jamais substitué par sg[15] (codeshares commerciaux)."""
+    segment, jamais substitué par sg[15] — lequel porte le transporteur
+    OPÉRANT, pas un numéro commercial de rechange."""
     chains = parse_segment_chains(_chains_html())
     key = ("CDG", "AMS", "AF", "1340", ("AMS",))
     assert chains[key] == (

@@ -38,8 +38,13 @@ correction et un run à blanc live.
   L'inconnu « lequel des deux numéros de code-share le `tfs` attend » est
   tranché : ni l'un ni l'autre par convention fixe — Google mêle marketing et
   opérateur d'un segment à l'autre (`CDG-AMS AF1340` puis `AMS-LIM KL743`), et
-  `sg[22]` porte le vol tel qu'il le nomme lui-même. `sg[15]`, la liste des
-  numéros code-share, est ignorée.
+  `sg[22]` porte le vol tel qu'il le nomme lui-même, c'est-à-dire le
+  COMMERCIAL. `sg[15]` porte l'OPÉRANT (`[['LL','5161',None,'LEVEL']]`), et
+  `None` quand les deux coïncident — je l'avais documenté à l'envers, comme
+  « des numéros marketing à ignorer ». Mesuré le 2026-10-09 en comparant champ
+  par champ un segment code-share à un segment qui ne l'est pas. Conséquence
+  utile : l'opérant est disponible dans le blob, par segment, sans toucher au
+  DOM (où il vit dans un `<span>` sans classe, non rattachable).
 - **Le run ininterrompu a eu lieu, et il dit non.** CDG→LIM, fenêtre
   2027-04-28 → 2027-05-21, 3 combinaisons, 9 offres, aucune interruption.
   Zéro offre enrichie : `return-segments:mismatch` sur les trois, puis
