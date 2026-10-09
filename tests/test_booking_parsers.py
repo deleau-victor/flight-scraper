@@ -176,6 +176,11 @@ def _chain_segment(frm, to, carrier, number, ymd, *,
                    carrier_name=None):
     """Un segment de chaîne synthétique, à la forme RÉELLE.
 
+    `dep_time` / `arr_time` sont recopiés TELS QUELS en liste, de n'importe
+    quelle longueur : `(8,)` et `(None, 45)` émettent les formes que Google
+    envoie réellement (zéros de fin omis, heure 0 codée None). Se limiter aux
+    couples d'entiers est ce qui avait caché le défaut de `_hm`.
+
     `length` existe parce que les nœuds mesurés font 33 champs ou 26 : un
     nœud court passe le filtre `_is_chain_segment` (qui n'exige que
     `len > 22`) et n'a ni index 30 ni 31. Construire uniquement des nœuds
@@ -1085,3 +1090,68 @@ def test_a_corrupt_facts_field_reads_as_no_facts():
 
     assert parse_segment_facts_field("{pas du json") == {}
     assert parse_segment_facts_field("[1,2,3]") == {}
+
+
+# ─── heures : les formes RÉELLES de Google (zéros omis, heure 0 = None) ───
+
+def _facts_of(**kw):
+    from scrapers.booking_panel import _facts_from_chain_node
+    return _facts_from_chain_node(_chain_segment(
+        "CDG", "AMS", "AF", "1340", "20270428", **kw))
+
+
+def test_hm_reads_the_four_real_google_shapes():
+    """Mesurés sur google_flights_chains.html : `[8]` (CDG-AMS), `[14]`
+    (CDG-YUL), `[None, 45]` (GRU-LIM), `[None, 10]` (MAD-LIM)."""
+    assert _facts_of(dep_time=(8,), arr_time=(14,)).dep_time == (8, 0)
+    assert _facts_of(dep_time=(8,), arr_time=(14,)).arr_time == (14, 0)
+    f = _facts_of(dep_time=(None, 45), arr_time=(None, 10))
+    assert f.dep_time == (0, 45)
+    assert f.arr_time == (0, 10)
+
+
+def test_hm_still_reads_two_ints_and_rejects_garbage():
+    from scrapers.booking_panel import _hm
+    assert _hm([10, 10]) == (10, 10)
+    assert _hm([0, 0]) == (0, 0)
+    for bad in (None, [], [1, 2, 3], ["8"], [8, "5"], [24, 0], [8, 60],
+                [-1, 0], (8, 0), ["x"]):
+        assert _hm(bad) is None, bad
+
+
+def test_the_real_fixture_has_a_displayable_time_on_every_segment():
+    """19 segments, 38 valeurs : 6 étaient rejetées. Aucun segment de la
+    capture réelle ne doit rester sans heure."""
+    from scrapers.booking_panel import parse_segment_index
+    index = parse_segment_index(_chains_html())
+    facts = [f for chain in index.facts.values() for f in chain]
+    assert facts
+    assert all(f.dep_time is not None and f.arr_time is not None
+               for f in facts)
+
+
+def test_a_layover_across_short_form_times_is_derived_not_borrowed_from_the_dom():
+    """La CONSÉQUENCE de `_hm`, pas seulement la lecture : arrivée `[20]`
+    (20:00), départ suivant `[21, 30]` → 90 min. Avant le correctif la
+    dérivée valait None, `reconcile_layover_minutes` rendait alors le DOM
+    sans rien dire, et la valeur stockée venait du texte qu'on refuse de
+    croire. Le DOM annonce ici 200 min : seule la dérivée donne 90."""
+    from fast_flights_patch import _with_layovers
+    from scrapers.booking_panel import parse_segment_index
+    from utils import derive_layover_minutes
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428",
+                       dep_time=(8, 55), arr_time=(20,)),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428",
+                       dep_time=(21, 30), arr_time=(23, 45)),
+    ]
+    index = parse_segment_index(_chain_blob_html([chain]))
+    (facts,) = index.facts.values()
+    assert facts[0].arr_time == (20, 0)
+    assert derive_layover_minutes(facts[0], facts[1]) == 90
+
+    row = ('<li><div class="BbR8Ec">1 stop<div class="sSHqwe" aria-label='
+           '"Layover (1 of 1) is a 3 hr 20 min layover at El Dorado '
+           'International Airport in Bogotá.">3 hr 20 min</div> BOG</div></li>')
+    assert _with_layovers(facts, row)[0].layover_after_min == 90

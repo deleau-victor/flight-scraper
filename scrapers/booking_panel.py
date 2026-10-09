@@ -236,11 +236,17 @@ def _at(node: list, index: int) -> object | None:
 
 
 def _hm(value: object) -> tuple[int, int] | None:
-    """`[10, 10]` → `(10, 10)`. Toute autre forme → None."""
-    if isinstance(value, list) and len(value) == 2:
-        if all(isinstance(v, int) for v in value):
-            return (value[0], value[1])
-    return None
+    """`[10, 10]` → (10, 10). MESURÉ : Google omet les zéros de fin et code
+    l'heure 0 par None — `[8]` vaut 08:00, `[None, 45]` vaut 00:45. Vérifié
+    sur 19 segments contre sg[11] : 19/19 cohérents à l'offset horaire près."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 2:
+        return None
+    h = value[0] if value else 0
+    m = value[1] if len(value) > 1 else 0
+    h, m = (0 if h is None else h), (0 if m is None else m)
+    if not (isinstance(h, int) and isinstance(m, int)):
+        return None
+    return (h, m) if 0 <= h <= 23 and 0 <= m <= 59 else None
 
 
 def _ymd(value: object) -> str | None:
