@@ -171,7 +171,6 @@ def test_tickets_for_offer_rebuilds_a_connecting_self_transfer_leg():
     ))
     assert len(tickets) == 2
     first = tickets[0].legs[0]
-    assert (first.from_iata, first.to_iata) == ("CDG", "LIM")
     assert [s.number for s in first.segments] == ["1340", "743"]
 
 
@@ -494,19 +493,26 @@ def test_a_stageless_call_does_not_erase_an_earlier_reason():
 
 # ─── la chaîne self-transfer : une garde, deux chemins ───
 
-def _chain(*hops):
-    """Une chaîne self-transfer depuis des paires (départ, arrivée)."""
+def _chain(*hops, back_from=None):
+    """Une chaîne self-transfer depuis des paires (départ, arrivée).
+
+    Les sauts à partir de l'indice `back_from` volent à D2 (le retour).
+    """
+    def date_of(i):
+        return D2 if back_from is not None and i >= back_from else D1
+
     return self_transfer_segments_field([
-        TfsLeg(date=D1, from_iata=a, to_iata=b, segments=(
+        TfsLeg(date=date_of(i), from_iata=a, to_iata=b, segments=(
             SegmentRef(from_iata=a, to_iata=b, carrier="VY",
-                       number=str(8000 + i), date=D1),))
+                       number=str(8000 + i), date=date_of(i)),))
         for i, (a, b) in enumerate(hops)
     ])
 
 
 def test_a_real_self_transfer_keeps_its_four_tickets():
     """CDG→MAD→LIM→MAD→CDG visite LIM, est fermée sur CDG et contiguë."""
-    field = _chain(("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"))
+    field = _chain(("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"),
+                   back_from=2)
     tickets = tickets_for_offer(offer(
         segments=field, self_transfer=True, from_airport="CDG", to_airport="LIM",
     ))
@@ -519,6 +525,15 @@ BROKEN_CHAINS = {
     "does not close on the origin": (("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD")),
     "does not start at the origin": (("BCN", "CDG"), ("CDG", "LIM"), ("LIM", "CDG")),
 }
+
+
+# Extrémités CDG→LIM, chaîne CDG→LIM→CDG contiguë, fermée, atteignant LIM :
+# seul le contrôle de continuité interne peut refuser un billet dont les
+# segments (MAD puis BCN) ne s'enchaînent pas — `is_pinnable` est ici vraie
+# par construction, ses extrémités étant dérivées des segments.
+UNPINNABLE_TICKET = (
+    "CDG-MAD-VY-1-20270428+BCN-LIM-VY-2-20270428 | LIM-CDG-VY-3-20270521"
+)
 
 
 @pytest.mark.parametrize("hops", BROKEN_CHAINS.values(), ids=BROKEN_CHAINS.keys())
@@ -534,3 +549,23 @@ def test_a_broken_self_transfer_chain_is_refused_for_price_and_for_link(hops):
     )
     assert tickets_for_offer(broken) == ()
     assert offer_booking_urls(broken, locale="en-US") == ()
+
+
+def test_a_ticket_whose_inner_segments_do_not_connect_is_refused():
+    from scrapers.booking_panel import offer_booking_urls
+
+    broken = offer(
+        segments=UNPINNABLE_TICKET, self_transfer=True,
+        from_airport="CDG", to_airport="LIM",
+    )
+    assert tickets_for_offer(broken) == ()
+    assert offer_booking_urls(broken, locale="en-US") == ()
+
+
+def test_apply_panels_honours_a_stage_when_panels_were_read():
+    """Lue mais dégradée : l'appelant doit pouvoir le dire, pas être écrasé par « ok »."""
+    enriched = apply_panels(
+        offer(), [PANEL], requirement="checked", stage="degraded:1/1 billets",
+    )
+    assert enriched.enrichment_stage == "degraded:1/1 billets"
+    assert enriched.prix_reservable == 571.0

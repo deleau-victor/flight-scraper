@@ -99,12 +99,6 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     if not per_ticket:
         return ()
 
-    def leg_of(segments: tuple[SegmentRef, ...]) -> TfsLeg:
-        return TfsLeg(
-            date=segments[0].date, from_iata=segments[0].from_iata,
-            to_iata=segments[-1].to_iata, segments=segments,
-        )
-
     if offer.self_transfer:
         # Même garde que le lien (`offer_booking_urls`) : une chaîne qui ne
         # décrit pas CE voyage ne se tarife pas.
@@ -191,8 +185,10 @@ def apply_panels(
 ) -> FlightOffer:
     """Applique les panneaux lus à une offre, et la reclasse.
 
-    `stage` est la raison pour laquelle aucun panneau n'a été lu ; sans
-    panneau et sans raison, l'offre garde celle qu'elle portait déjà.
+    `stage` est la raison pour laquelle aucun panneau n'a été lu — ou, avec
+    des panneaux, le constat que la lecture est dégradée (`degraded:…`) ; sans
+    lui, `"ok"`. Sans panneau et sans raison, l'offre garde celle qu'elle
+    portait déjà.
 
     Sans aucun panneau, l'offre garde son prix affiché et ne reçoit aucune
     pénalité : une lecture manquée ne doit pas dégrader une offre.
@@ -248,7 +244,7 @@ def apply_panels(
         baggage_penalty=penalty,
         baggage_detail=detail,
         booking_url=link,
-        enrichment_stage="ok",
+        enrichment_stage=stage or "ok",
         # Recalculé depuis le prix RÉSERVABLE, comme `score` juste en dessous —
         # sans cette ligne, `prix_total` reste périmé sur le prix affiché alors
         # que le classement a déjà basculé sur le réservable (c'est le bug
@@ -315,6 +311,9 @@ async def enrich_offer_async(
         )
 
     panels, warnings = [], []
+    # Billets dont le panneau est exploitable mais dégradé (ligne vendeur
+    # perdue) : lus, donc pas « partial », mais pas « ok » non plus.
+    degraded = 0
     # Le retour résolu était jeté avec la variable locale `legs`. Le garder est
     # ce qui sépare un lien vers la RÉSERVATION d'un lien vers une page de
     # résultats — et il ne coûte rien de plus : le fetch a déjà eu lieu.
@@ -386,6 +385,7 @@ async def enrich_offer_async(
             # mais une ligne vendeur a été perdue en silence par
             # `parse_booking_options` (C2) — si c'était la moins chère,
             # `prix_reservable` revient trop haut sans que rien ne le dise.
+            degraded += 1
             warnings.append(
                 f"{result.stage} {offer.from_airport}→{offer.to_airport} "
                 f"{offer.depart_date}"
@@ -410,6 +410,11 @@ async def enrich_offer_async(
     enriched = apply_panels(
         replace(offer, segments_retour=resolved_return or offer.segments_retour),
         panels, requirement,
+        # Une seule étiquette agrégée ; le détail par billet est dans
+        # `warnings`. Les avertissements bagage et divergence de prix ci-dessous
+        # n'y entrent pas : ils qualifient une lecture réussie, ils n'en
+        # signalent pas une dégradée.
+        stage=(f"degraded:{degraded}/{len(tickets)} billets" if degraded else ""),
     )
     for warning in (baggage_unknown_warning(enriched, panels),
                     price_divergence_warning(enriched)):

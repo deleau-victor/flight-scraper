@@ -1076,10 +1076,17 @@ def self_transfer_legs(
     if not legs:
         return ()
     chained = all(a.to_iata == b.from_iata for a, b in zip(legs, legs[1:]))
+    # `is_pinnable` ne peut rien dire ici : les extrémités d'un tronçon sont
+    # dérivées de ses segments, donc vraies par construction. Ce qu'elle ne
+    # voit pas, c'est un trou DANS un billet (CDG-MAD puis BCN-LIM).
+    intact = all(
+        a.to_iata == b.from_iata
+        for l in legs for a, b in zip(l.segments, l.segments[1:])
+    )
     spans = (legs[0].from_iata == offer.from_airport
              and legs[-1].to_iata == offer.from_airport
              and any(l.to_iata == offer.to_airport for l in legs))
-    if not (chained and spans and all(is_pinnable(l) for l in legs)):
+    if not (chained and intact and spans and all(is_pinnable(l) for l in legs)):
         return ()
     return legs
 

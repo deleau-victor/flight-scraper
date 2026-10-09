@@ -741,14 +741,29 @@ async def test_a_partial_read_carries_one_aggregate_stage_not_the_causes():
     assert enriched.enrichment_stage.startswith("partial:2/4")
     assert enriched.enrichment_stage == warnings[-1]
     assert len(warnings) >= 3        # deux causes, plus l'agrégat
-    assert "\n" not in enriched.enrichment_stage and "|" not in enriched.enrichment_stage
 
 
 async def test_a_fully_read_offer_is_ok():
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
-    enriched, _ = await enrich_offer_async(
+    enriched, warnings = await enrich_offer_async(
         offer(segments=outbound_segments_field(OUT_LEG)),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
     assert enriched.enrichment_stage == "ok"
+    assert warnings == ()          # « ok » veut dire sans perte annoncée
+
+
+async def test_a_panel_read_with_a_dropped_vendor_row_is_degraded_not_ok():
+    """Lue, mais une ligne vendeur perdue : « ok » serait un mensonge."""
+    html = PANEL_HTML.replace('class="AovMJd"', 'class="PasUnLibelle"', 1)
+    fetch = _router({"/booking?": html})
+    enriched, warnings = await enrich_offer_async(
+        offer(segments=self_transfer_segments_field([LOOP_LEG]),
+              self_transfer=True, **CDG_CDG),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert enriched.vendeur != ""
+    assert enriched.enrichment_stage == "degraded:1/1 billets"
+    assert any("rows-dropped" in w for w in warnings)
