@@ -816,3 +816,101 @@ def test_two_tickets_do_not_collapse_into_one():
 
 def test_parse_segment_refs_field_handles_empty():
     assert parse_segment_refs_field("") == ()
+
+
+# ─── SegmentFacts : faits d'affichage d'un nœud de segment ───
+
+def test_segment_facts_read_every_measured_field():
+    """Les douze champs mesurés sur capture réelle (spec §2.2)."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    node = _chain_segment("CDG", "BOG", "AV", "55", "20270428")
+    facts = _facts_from_chain_node(node)
+    assert facts.dep_time == (8, 55)
+    assert facts.arr_time == (13, 5)
+    assert facts.dep_date == "2027-04-28"
+    assert facts.arr_date == "2027-04-28"
+    assert facts.duration_min == 670
+    assert facts.aircraft == "Boeing 787"
+    assert facts.carrier_name == "AV"
+    assert facts.from_airport == "CDG International"
+    assert facts.to_airport == "BOG International"
+    assert facts.legroom == "30 in"
+    assert facts.co2_grams == 502379
+    assert facts.operating is None
+
+
+def test_segment_facts_tolerate_a_short_node():
+    """Mesuré : 1 segment sur 17 porte 26 champs, et passe le filtre
+    `len > 22`. Lire sg[31] sans garde lève IndexError — constaté pendant la
+    mesure, pas supposé.
+
+    Les taux de présence mesurés commandent les assertions : `[14]` est
+    présent 17/17, donc l'espace aux jambes SURVIT sur un nœud court ; seuls
+    `[30]` et `[31]` manquent (16/17). Affirmer `legroom is None` ici serait
+    faux, et ferait « corriger » du code juste."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    facts = _facts_from_chain_node(
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428", length=26)
+    )
+    assert facts.co2_grams is None          # [31] absent du nœud court
+    assert facts.legroom == "30 in"         # [14] présent, mesuré 17/17
+    assert facts.dep_time == (8, 55)        # le cœur reste lisible
+
+
+def test_segment_facts_read_an_empty_aircraft_as_unknown():
+    """Mesuré sur le segment code-share CDG-BCN VY8061 : sg[17] vaut ''.
+    La chaîne vide est une absence, pas un nom d'appareil — sans quoi la
+    frise afficherait une ligne vide là où elle doit ne rien afficher."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    node = _chain_segment("CDG", "BCN", "VY", "8061", "20270428", aircraft="")
+    assert _facts_from_chain_node(node).aircraft is None
+
+
+def test_segment_facts_read_the_operating_carrier():
+    """sg[15] porte l'OPÉRANT : mesuré `[['LL','5161',None,'LEVEL']]` sur un
+    CDG-BCN VY8061 commercialisé par Vueling. sg[22] porte le commercial.
+    Une version antérieure de la spec affirmait l'inverse."""
+    from scrapers.booking_panel import SegmentRef, _facts_from_chain_node
+
+    node = _chain_segment(
+        "CDG", "BCN", "VY", "8061", "20270428",
+        operating=[["LL", "5161", None, "LEVEL"]],
+    )
+    facts = _facts_from_chain_node(node)
+    assert facts.operating == SegmentRef(
+        from_iata="CDG", to_iata="BCN", carrier="LL", number="5161",
+        date="2027-04-28",
+    )
+
+
+def test_segment_facts_degrade_a_malformed_operating_carrier():
+    """sg[15] n'est mesuré que bien formé. Une entrée vide, à un seul
+    élément, ou pas une liste du tout, doit rendre `operating = None` — pas
+    lever, parce qu'une levée ici ferait perdre toute la chaîne au niveau
+    supérieur, donc un prix d'agence pour un nom de compagnie."""
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    for broken in ([[]], [["LL"]], "LEVEL", [None], [["", "5161"]]):
+        node = _chain_segment("CDG", "BCN", "VY", "8061", "20270428",
+                              operating=broken)
+        assert _facts_from_chain_node(node).operating is None, broken
+
+
+def test_segment_facts_warn_once_on_several_operating_carriers(monkeypatch, capsys):
+    """Plusieurs opérants : on retient le premier, mais on le DIT. Choisir en
+    silence masquerait un changement de forme côté Google."""
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import _facts_from_chain_node
+
+    monkeypatch.setattr(booking_panel, "_chain_operating_warned", False)
+    node = _chain_segment(
+        "CDG", "BCN", "VY", "8061", "20270428",
+        operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
+    )
+    assert _facts_from_chain_node(node).operating.carrier == "LL"
+    out = capsys.readouterr().out
+    assert "2 transporteurs" in out
+    assert "chains-dropped" not in out        # les drapeaux restent distincts

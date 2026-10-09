@@ -46,6 +46,41 @@ class SegmentRef:
     date: str                      # ISO, « 2027-04-28 »
 
 
+@dataclass(frozen=True)
+class SegmentFacts:
+    """Ce qu'on AFFICHE d'un segment. Jamais ce qu'on renvoie à Google.
+
+    Séparé de `SegmentRef` délibérément : celui-ci est l'identité tfs, il
+    traverse un format sérialisé à trois niveaux et porte l'épinglage. Y
+    faire entrer « Airbus A320 » imposerait de l'échappement sur le chemin
+    critique du prix réservable, pour un bénéfice d'affichage.
+
+    Tous les champs sont optionnels, et la dégradation est PAR CHAMP :
+    mesuré, `sg[17]` vaut '' sur un segment code-share et 'Boeing 787' sur
+    son voisin. Une frise qui exigerait l'appareil serait vide sur tout le
+    code-share.
+    """
+    dep_time: tuple[int, int] | None = None
+    arr_time: tuple[int, int] | None = None
+    dep_date: str | None = None
+    arr_date: str | None = None
+    duration_min: int | None = None
+    aircraft: str | None = None
+    operating: SegmentRef | None = None
+    carrier_name: str | None = None
+    from_airport: str | None = None
+    to_airport: str | None = None
+    legroom: str | None = None
+    co2_grams: int | None = None
+    # L'escale QUI SUIT ce segment, en minutes. Nulle sur le dernier segment
+    # d'une chaîne. Elle n'est PAS lue dans le nœud — elle n'y est pas : elle
+    # est dérivée des heures de deux segments voisins puis recoupée avec le
+    # texte du DOM (tâche 5). Elle vit ici plutôt que dans une seconde
+    # structure pour que tout ce qui décrit un segment reste indexé par ce
+    # segment.
+    layover_after_min: int | None = None
+
+
 # « …/lookup/flight?itinerary=MAD-LIM-PU-301-20270428 »
 # Le code compagnie peut contenir un chiffre (« U2 », « 4Y ») : [A-Z0-9]{2}.
 _ITINERARY_RE = re.compile(
@@ -190,6 +225,92 @@ def _walk_chains(node: object) -> list[list]:
     return chains
 
 
+def _at(node: list, index: int) -> object | None:
+    """Rend None au-delà de la fin du nœud.
+
+    Mesuré : les longueurs observées sont 26 ou 33, et `_is_chain_segment`
+    n'exige que `len > 22`. Lire sg[31] sans cette garde lève IndexError sur
+    un nœud court — constaté pendant la mesure.
+    """
+    return node[index] if index < len(node) else None
+
+
+def _hm(value: object) -> tuple[int, int] | None:
+    """`[10, 10]` → `(10, 10)`. Toute autre forme → None."""
+    if isinstance(value, list) and len(value) == 2:
+        if all(isinstance(v, int) for v in value):
+            return (value[0], value[1])
+    return None
+
+
+def _ymd(value: object) -> str | None:
+    """`[2027, 4, 28]` → « 2027-04-28 ». Toute autre forme → None."""
+    if isinstance(value, list) and len(value) == 3:
+        if all(isinstance(v, int) for v in value):
+            return f"{value[0]:04d}-{value[1]:02d}-{value[2]:02d}"
+    return None
+
+
+def _operating_from(node: list, date: str | None) -> SegmentRef | None:
+    """Transporteur opérant, lu dans sg[15].
+
+    C'est une LISTE de listes : on prend la première entrée et on avertit une
+    fois s'il y en a plusieurs, plutôt que de choisir en silence. `None` est
+    le cas normal — mesuré, 12 segments sur 17 — parce que sg[15] n'est
+    rempli que lorsque l'opérant diffère du commercial.
+    """
+    global _chain_operating_warned
+
+    entries = _at(node, 15)
+    if not isinstance(entries, list) or not entries:
+        return None
+    if len(entries) > 1 and not _chain_operating_warned:
+        _chain_operating_warned = True
+        print(
+            f"⚠️  _operating_from : sg[15] porte {len(entries)} transporteurs "
+            f"opérants, la première entrée est retenue "
+            f"(avertissement unique par process)."
+        )
+    first = entries[0]
+    if not isinstance(first, list) or len(first) < 2:
+        return None
+    carrier, number = first[0], first[1]
+    if not isinstance(carrier, str) or carrier == "":
+        return None
+    return SegmentRef(
+        from_iata=node[3], to_iata=node[6], carrier=carrier,
+        number=str(number), date=date or "",
+    )
+
+
+def _facts_from_chain_node(node: list) -> SegmentFacts:
+    """Faits d'affichage d'un segment. Peut lever ; l'appelant isole.
+
+    Aucun de ces champs n'est porteur : `parse_segment_index` rend
+    `SegmentFacts()` vide si cette fonction échoue, et garde l'identité.
+    """
+    dep_date = _ymd(_at(node, 20))
+    aircraft = _at(node, 17)
+    flight = _at(node, 22)
+    name = flight[3] if isinstance(flight, list) and len(flight) > 3 else None
+    co2 = _at(node, 31)
+    legroom = _at(node, 14)
+    return SegmentFacts(
+        dep_time=_hm(_at(node, 8)),
+        arr_time=_hm(_at(node, 10)),
+        dep_date=dep_date,
+        arr_date=_ymd(_at(node, 21)),
+        duration_min=_at(node, 11) if isinstance(_at(node, 11), int) else None,
+        aircraft=aircraft if isinstance(aircraft, str) and aircraft else None,
+        operating=_operating_from(node, dep_date),
+        carrier_name=name if isinstance(name, str) and name else None,
+        from_airport=_at(node, 4) if isinstance(_at(node, 4), str) else None,
+        to_airport=_at(node, 5) if isinstance(_at(node, 5), str) else None,
+        legroom=legroom if isinstance(legroom, str) and legroom else None,
+        co2_grams=co2 if isinstance(co2, int) else None,
+    )
+
+
 def _segment_from_chain_node(node: list) -> SegmentRef:
     """Peut lever (`node[20]` n'a pas 3 éléments, `node[22]` est vide, …) :
     `_is_chain_segment` ne valide QUE la forme utilisée pour DÉTECTER une
@@ -272,6 +393,7 @@ def chain_key(
 _chain_blob_warned = False
 _chain_dropped_warned = False
 _chain_collision_warned = False
+_chain_operating_warned = False
 
 
 def parse_segment_chains(
