@@ -338,3 +338,157 @@ def test_layover_disagreement_warns_once_per_process(monkeypatch, capsys):
 
     for name in _OTHER_WARNED_FLAGS:
         assert getattr(patch, name) is False, name
+
+
+# ============ câblage du recoupement + faits sur les vols (tâche 5) ============
+
+from tests.test_booking_parsers import _chain_blob_html, _chain_segment
+
+
+def test_the_layovers_are_wired_onto_the_facts():
+    """Le recoupement de la spec §4.4 doit AVOIR LIEU, pas seulement
+    exister. Sans cet appel, `derive_layover_minutes` et
+    `reconcile_layover_minutes` sont deux fonctions testées et jamais
+    appelées — le garde-fou serait décoratif.
+
+    13:05 → 17:45 fait 280 min, et le DOM annonce la même chose : accord,
+    donc silence. Le dernier segment n'a pas d'escale après lui."""
+    from fast_flights_patch import extract_segment_facts_from_html
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428",
+                       dep_time=(8, 55), arr_time=(13, 5)),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428",
+                       dep_time=(17, 45), arr_time=(20, 50), duration=185),
+    ]
+    html = (
+        '<div jsname="IWWDBc"><ul class="Rk10dc"><li>'
+        '<div class="BbR8Ec">1 stop4 hr 40 min layoverLong layover4 hr 40 min '
+        'BOGEl Dorado International Airport</div>'
+        '<a data-travelimpactmodelwebsiteurl="'
+        'https://www.travelimpactmodel.org/lookup/flight?itinerary='
+        'CDG-BOG-AV-55-20270428">x</a>'
+        '</li></ul></div>'
+        + _chain_blob_html([chain])
+    )
+    (per_flight,) = extract_segment_facts_from_html(html)
+    assert per_flight["CDG-BOG-AV-55-20270428"].layover_after_min == 280
+    assert per_flight["BOG-LIM-AV-51-20270428"].layover_after_min is None
+
+
+_FACTS_FLAGS = ("_facts_exception_warned", "_facts_mismatch_warned")
+_SEVEN_MINUS = (
+    "_segment_exception_warned", "_segment_mismatch_warned",
+    "_layover_exception_warned", "_layover_mismatch_warned",
+    "_layover_disagreement_warned",
+)
+
+
+class _FakeResponse:
+    text = (FIXTURES / "google_flights_layovers.html").read_text(encoding="utf-8")
+    text_markdown = ""
+
+
+def test_facts_extraction_failure_leaves_segments_intact(monkeypatch, capsys):
+    """Les faits ne doivent jamais coûter une identité : si leur lecture lève,
+    les vols gardent leurs segments, et seuls les faits sont vides."""
+    import fast_flights_patch as patch
+    from fast_flights.core import parse_response
+
+    def _raise(html):
+        raise RuntimeError("faits cassés (simulation)")
+
+    monkeypatch.setattr(patch, "extract_segment_facts_from_html", _raise)
+    monkeypatch.setattr(patch, "extract_segments_from_html",
+                        lambda html: [("SEG",)] * 5)
+    for name in _FACTS_FLAGS:
+        monkeypatch.setattr(patch, name, False)
+
+    result = parse_response(_FakeResponse())
+    assert [f.segment_facts for f in result.flights] == [{}] * 5
+    assert [f.segments for f in result.flights] == [("SEG",)] * 5
+    out = capsys.readouterr().out
+    assert "extract_segment_facts_from_html a levé" in out
+    assert patch._facts_exception_warned is True
+    assert patch._facts_mismatch_warned is False
+
+
+def test_facts_count_mismatch_leaves_segments_intact(monkeypatch, capsys):
+    import fast_flights_patch as patch
+    from fast_flights.core import parse_response
+
+    monkeypatch.setattr(patch, "extract_segment_facts_from_html",
+                        lambda html: [{"X": 1}])
+    monkeypatch.setattr(patch, "extract_segments_from_html",
+                        lambda html: [("SEG",)] * 5)
+    for name in _FACTS_FLAGS:
+        monkeypatch.setattr(patch, name, False)
+
+    result = parse_response(_FakeResponse())
+    assert [f.segment_facts for f in result.flights] == [{}] * 5
+    assert [f.segments for f in result.flights] == [("SEG",)] * 5
+    out = capsys.readouterr().out
+    assert "Décompte de faits" in out
+    assert "a levé" not in out
+    assert patch._facts_mismatch_warned is True
+    assert patch._facts_exception_warned is False
+
+
+def test_facts_attach_to_flights_when_counts_agree(monkeypatch, capsys):
+    import fast_flights_patch as patch
+    from fast_flights.core import parse_response
+
+    per_flight = [{f"K{i}": i} for i in range(5)]
+    monkeypatch.setattr(patch, "extract_segment_facts_from_html",
+                        lambda html: per_flight)
+    result = parse_response(_FakeResponse())
+    assert [f.segment_facts for f in result.flights] == per_flight
+
+
+def _others_unmoved(patch, monkeypatch, own):
+    for name in _FACTS_FLAGS + _SEVEN_MINUS:
+        monkeypatch.setattr(patch, name, False)
+    return [n for n in _FACTS_FLAGS + _SEVEN_MINUS if n != own]
+
+
+def test_facts_exception_warns_once_per_process(monkeypatch, capsys):
+    import fast_flights_patch as patch
+    from fast_flights.core import parse_response
+
+    def _raise(html):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(patch, "extract_segment_facts_from_html", _raise)
+    others = _others_unmoved(patch, monkeypatch, "_facts_exception_warned")
+    # on neutralise les segments pour que leurs drapeaux restent à False
+    monkeypatch.setattr(patch, "extract_segments_from_html",
+                        lambda html: [()] * 5)
+
+    parse_response(_FakeResponse())
+    assert "a levé" in capsys.readouterr().out
+    assert patch._facts_exception_warned is True
+
+    parse_response(_FakeResponse())
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(patch, name) is False, name
+
+
+def test_facts_mismatch_warns_once_per_process(monkeypatch, capsys):
+    import fast_flights_patch as patch
+    from fast_flights.core import parse_response
+
+    monkeypatch.setattr(patch, "extract_segment_facts_from_html",
+                        lambda html: [])
+    others = _others_unmoved(patch, monkeypatch, "_facts_mismatch_warned")
+    monkeypatch.setattr(patch, "extract_segments_from_html",
+                        lambda html: [()] * 5)
+
+    parse_response(_FakeResponse())
+    assert "Décompte de faits" in capsys.readouterr().out
+    assert patch._facts_mismatch_warned is True
+
+    parse_response(_FakeResponse())
+    assert capsys.readouterr().out == ""
+    for name in others:
+        assert getattr(patch, name) is False, name

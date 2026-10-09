@@ -863,6 +863,103 @@ def format_segment_refs(tickets: Sequence[Sequence[TfsLeg]]) -> str:
     )
 
 
+def identity_key(ref: SegmentRef) -> str:
+    """Texte d'identité d'un segment, celui-là même que `format_segment_refs`
+    écrit pour chaque segment. Sert de clé aux faits, pour que la relecture
+    les retrouve sans dépendre de l'ordre."""
+    return (
+        f"{ref.from_iata}-{ref.to_iata}-{ref.carrier}-{ref.number}"
+        f"-{ref.date.replace('-', '')}"
+    )
+
+
+def format_segment_facts(facts_by_identity: dict[str, SegmentFacts]) -> str:
+    """Sérialise les faits en JSON, indexés par identité.
+
+    JSON et non le format « - » du champ `segments` : un appareil
+    (« Boeing 737MAX 8 ») porte des espaces et des chiffres, et le format à
+    trois niveaux joint ses valeurs par « - ». L'échappement qu'il faudrait
+    inventer tomberait sur le chemin de l'épinglage, qui porte le prix
+    réservable.
+    """
+    if not facts_by_identity:
+        return ""
+
+    def one(f: SegmentFacts) -> dict:
+        return {
+            "dep_time": list(f.dep_time) if f.dep_time else None,
+            "arr_time": list(f.arr_time) if f.arr_time else None,
+            "dep_date": f.dep_date,
+            "arr_date": f.arr_date,
+            "duration_min": f.duration_min,
+            "aircraft": f.aircraft,
+            "operating": identity_key(f.operating) if f.operating else None,
+            "carrier_name": f.carrier_name,
+            "from_airport": f.from_airport,
+            "to_airport": f.to_airport,
+            "legroom": f.legroom,
+            "co2_grams": f.co2_grams,
+            "layover_after_min": f.layover_after_min,
+        }
+
+    return json.dumps(
+        {k: one(v) for k, v in facts_by_identity.items()},
+        ensure_ascii=False, separators=(",", ":"),
+    )
+
+
+def _ref_from_identity_key(key: str) -> SegmentRef | None:
+    """Inverse d'`identity_key`. None sur une forme inattendue."""
+    parts = key.split("-")
+    if len(parts) != 5 or len(parts[4]) != 8:
+        return None
+    frm, to, carrier, number, ymd = parts
+    return SegmentRef(
+        from_iata=frm, to_iata=to, carrier=carrier, number=number,
+        date=f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}",
+    )
+
+
+def parse_segment_facts_field(raw: str) -> dict[str, SegmentFacts]:
+    """Inverse de `format_segment_facts`.
+
+    Une entrée illisible est ignorée, jamais fatale : les faits sont
+    décoratifs, et une colonne abîmée ne doit pas empêcher de relire une
+    offre dont l'identité, elle, est intacte.
+    """
+    if not raw:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+
+    out: dict[str, SegmentFacts] = {}
+    for key, d in payload.items():
+        if not isinstance(d, dict):
+            continue
+        dep, arr = d.get("dep_time"), d.get("arr_time")
+        op = d.get("operating")
+        out[key] = SegmentFacts(
+            dep_time=tuple(dep) if isinstance(dep, list) and len(dep) == 2 else None,
+            arr_time=tuple(arr) if isinstance(arr, list) and len(arr) == 2 else None,
+            dep_date=d.get("dep_date"),
+            arr_date=d.get("arr_date"),
+            duration_min=d.get("duration_min"),
+            aircraft=d.get("aircraft"),
+            operating=_ref_from_identity_key(op) if isinstance(op, str) else None,
+            carrier_name=d.get("carrier_name"),
+            from_airport=d.get("from_airport"),
+            to_airport=d.get("to_airport"),
+            legroom=d.get("legroom"),
+            co2_grams=d.get("co2_grams"),
+            layover_after_min=d.get("layover_after_min"),
+        )
+    return out
+
+
 def parse_segment_refs_field(
     raw: str,
 ) -> tuple[tuple[tuple[SegmentRef, ...], ...], ...]:

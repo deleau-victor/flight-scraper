@@ -48,6 +48,10 @@ class FlightOffer:
     # segments aux objets Flight, mais ceux-ci sont jetés à la construction de
     # l'offre. Sans ce champ, l'enrichissement n'aurait rien à épingler.
     segments: str = ""
+    # Faits d'affichage, en JSON et indexés par identité de segment — pas
+    # dans `segments`, dont le format joint ses valeurs par « - » et porte
+    # l'épinglage (cf. spec §3.3).
+    segments_facts: str = ""
     prix_reservable: float = 0.0
     vendeur: str = ""
     booking_options: str = ""
@@ -90,6 +94,7 @@ def load_flights_from_csv(filepath: str) -> list[FlightOffer]:
             row["booking_options"] = row.get("booking_options", "")
             row["baggage_detail"] = row.get("baggage_detail", "")
             row["segments"] = row.get("segments", "")
+            row["segments_facts"] = row.get("segments_facts", "")
             row["prix_total"] = float(row["prix_total"])
             row["duree_min"] = int(row["duree_min"])
             row["nb_escales"] = int(row["nb_escales"])

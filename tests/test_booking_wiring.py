@@ -436,3 +436,117 @@ def test_enrich_with_booking_panels_survives_a_validation_error(monkeypatch, cap
 
     assert result == ["offer"]
     assert "BOOKING_PANEL_LOCALE inconnu" in capsys.readouterr().out
+
+
+# ============ les faits sur l'offre et dans le cache (tâche 5) ============
+
+def _a_fact():
+    from scrapers.booking_panel import SegmentFacts
+
+    return SegmentFacts(dep_time=(11, 0), arr_time=(16, 10),
+                        aircraft="Boeing 787 9", co2_grams=1000)
+
+
+def test_build_offer_populates_segments_facts():
+    """Sans cette ligne, le champ, les sérialiseurs et le cache existent et
+    la colonne reste vide à tout jamais."""
+    from scrapers.booking_panel import parse_segment_facts_field
+
+    flight = FakeFlight()
+    flight.segment_facts = {"MAD-LIM-PU-301-20270428": _a_fact()}
+    offer = flight_to_offer(
+        flight, date(2027, 4, 28), date(2027, 5, 21), 24, "MAD", "LIM", "",
+    )
+    assert parse_segment_facts_field(offer.segments_facts) == flight.segment_facts
+
+
+def test_build_offer_tolerates_a_flight_without_facts():
+    flight = FakeFlight()
+    offer = flight_to_offer(
+        flight, date(2027, 4, 28), date(2027, 5, 21), 24, "MAD", "LIM", "",
+    )
+    assert offer.segments_facts == ""
+
+
+def test_self_transfer_merges_the_facts_of_its_four_legs():
+    from scrapers.booking_panel import SegmentFacts, parse_segment_facts_field
+    from scrapers.self_transfer_builder import combine_offers
+
+    class Leg:
+        def __init__(self, price, dep, arr, key, duration="2 hr 0 min"):
+            self.name = "X"
+            self.price = price
+            self.departure = dep
+            self.arrival = arr
+            self.duration = duration
+            self.stops = 0
+            self.segments = ()
+            self.segment_facts = {key: SegmentFacts(aircraft=key)}
+
+    combo = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
+    legs = {
+        (date(2026, 11, 20), "CDG", "MAD"): [Leg(
+            "€45", "8:00 AM on Friday, Nov 20", "10:00 AM on Friday, Nov 20", "A")],
+        (date(2026, 11, 20), "MAD", "LIM"): [Leg(
+            "€450", "4:00 PM on Friday, Nov 20", "11:00 PM on Friday, Nov 20", "B",
+            "12 hr 0 min")],
+        (date(2026, 12, 13), "LIM", "MAD"): [Leg(
+            "€430", "1:00 AM on Sunday, Dec 13", "8:00 AM on Sunday, Dec 13", "C",
+            "12 hr 0 min")],
+        (date(2026, 12, 13), "MAD", "CDG"): [Leg(
+            "€50", "2:00 PM on Sunday, Dec 13", "4:00 PM on Sunday, Dec 13", "D")],
+    }
+    (offer,) = combine_offers([combo], ["MAD"], legs)
+    merged = parse_segment_facts_field(offer.segments_facts)
+    assert sorted(merged) == ["A", "B", "C", "D"]
+
+
+def test_cached_flight_round_trips_its_facts():
+    """Un run à 3 cache / 0 réseau ne doit pas perdre les faits."""
+    import cache
+
+    flight = FakeFlight()
+    flight.segment_facts = {"MAD-LIM-PU-301-20270428": _a_fact()}
+    serialised = cache._flight_obj_to_dict(flight)
+    restored = cache.CachedFlightObj(serialised)
+    assert restored.segment_facts == flight.segment_facts
+
+
+def test_cached_flight_without_facts_loads_as_empty():
+    """Entrée de cache écrite avant ce plan : aucun fait, ce qui est exact."""
+    import cache
+
+    restored = cache.CachedFlightObj({"name": "Plus Ultra", "price": "€676"})
+    assert restored.segment_facts == {}
+
+
+def test_an_older_csv_without_the_facts_column_still_loads(tmp_path):
+    """L'utilisateur a des CSV écrits avant ce plan, et `main_from_csv` les
+    relit. Une colonne absente doit valoir « aucun fait », pas KeyError —
+    sinon ce plan casse des données existantes pour un champ décoratif."""
+    import csv
+
+    from models import FlightOffer, load_flights_from_csv, save_flights_to_csv
+
+    path = tmp_path / "ancien.csv"
+    offer = FlightOffer(
+        source="GF", depart_date="2027-04-28", depart_jour="mer",
+        retour_date="2027-05-21", retour_jour="ven", nuits=23,
+        from_airport="CDG", to_airport="LIM", prix_billet=898.0,
+        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
+        prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
+        duree_fmt="18h50", nb_escales=1,
+    )
+    save_flights_to_csv([offer], str(path))
+
+    # On retire la colonne, comme le ferait un CSV antérieur
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    for row in rows:
+        row.pop("segments_facts", None)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+
+    (reloaded,) = load_flights_from_csv(str(path))
+    assert reloaded.segments_facts == ""

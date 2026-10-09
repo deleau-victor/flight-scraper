@@ -286,6 +286,13 @@ def build_offer_from_legs(
             )
         ])
 
+        from scrapers.booking_panel import format_segment_facts
+
+        merged_facts = {}
+        for leg in (leg1, leg2, leg3, leg4):
+            merged_facts.update(getattr(leg, "segment_facts", {}) or {})
+        facts_field = format_segment_facts(merged_facts)
+
         return FlightOffer(
             source="self_transfer_built",
             depart_date=date_aller_leg1.isoformat(),
@@ -314,6 +321,7 @@ def build_offer_from_legs(
             tendance="",
             legs_detail=legs_detail,
             segments=segments_field,
+            segments_facts=facts_field,
             score=calculate_score(
                 prix_total_billet, duree_aller_min, nb_escales, 
                 dep, arrival, self_transfer=True

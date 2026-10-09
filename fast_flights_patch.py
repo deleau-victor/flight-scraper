@@ -265,6 +265,12 @@ def extract_dom_layover_minutes(row_html: str) -> list[int]:
     retenue : elle sert à CONTRÔLER celle qu'on produit. C'est la classe de
     garde-fou qui aurait attrapé plus tôt l'attribution d'un retour LIM→BOG
     à un tronçon déclaré LIM→CDG.
+
+    Contrat : `row_html` est le HTML d'UNE SEULE ligne (un `li`). Seule la
+    PREMIÈRE cellule `.BbR8Ec` est lue ; les suivantes sont ignorées. Le
+    seul appelant, `_with_layovers`, reçoit `item.html` et respecte ce
+    contrat. Aucune garde ne somme plusieurs cellules, volontairement :
+    elle masquerait une erreur de câblage au lieu de la révéler.
     """
     from selectolax.lexbor import LexborHTMLParser
 
@@ -420,10 +426,86 @@ def extract_segments_from_html(html: str) -> list[tuple]:
     return out
 
 
+def extract_segment_facts_from_html(html: str) -> list[dict]:
+    """Faits d'affichage par vol, dans le même ordre que
+    `extract_segments_from_html`.
+
+    Réplique volontairement son itération (sections IWWDBc/YdtKid, ul.Rk10dc
+    li, troncature de la dernière ligne hors première section) : toute
+    divergence d'ordre attribuerait les faits d'un itinéraire à un autre, ce
+    qui est exactement la classe d'erreur que ce projet existe à éviter.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    from scrapers.booking_panel import (
+        chain_key, identity_key, parse_segment_index, parse_segment_refs,
+    )
+    from utils import extract_layover_codes
+
+    index = parse_segment_index(html)
+    parser = LexborHTMLParser(html)
+    out: list[dict] = []
+    for i, section in enumerate(
+        parser.css('div[jsname="IWWDBc"], div[jsname="YdtKid"]')
+    ):
+        items = section.css("ul.Rk10dc li")
+        if i != 0:
+            items = items[:-1]
+        for item in items:
+            first_segments = parse_segment_refs(item.html or "")
+            if not first_segments:
+                out.append({})
+                continue
+            cell = item.css_first(".BbR8Ec")
+            key = chain_key(
+                first_segments[0],
+                extract_layover_codes(cell.text() if cell else ""),
+            )
+            refs = index.refs.get(key)
+            facts = index.facts.get(key)
+            if refs is None or facts is None:
+                out.append({})
+                continue
+            facts = _with_layovers(facts, item.html or "")
+            out.append({identity_key(r): f for r, f in zip(refs, facts)})
+    return out
+
+
+def _with_layovers(facts: tuple, row_html: str) -> tuple:
+    """Pose `layover_after_min` sur chaque segment sauf le dernier.
+
+    C'est ICI que le recoupement de la spec §4.4 a lieu, et nulle part
+    ailleurs : c'est le seul endroit qui tient à la fois les faits — donc les
+    heures, donc la dérivée — et le HTML de la ligne, donc le texte du DOM.
+    Les deux fonctions de la tâche 4 seraient du code mort sans cet appel.
+    """
+    from dataclasses import replace as dc_replace
+
+    from utils import derive_layover_minutes
+
+    if not facts:
+        return ()
+    dom = extract_dom_layover_minutes(row_html)
+    out = []
+    for i, f in enumerate(facts[:-1]):
+        out.append(dc_replace(
+            f,
+            layover_after_min=reconcile_layover_minutes(
+                derived=derive_layover_minutes(f, facts[i + 1]),
+                from_dom=dom[i] if i < len(dom) else None,
+            ),
+        ))
+    return tuple(out) + (facts[-1],)
+
+
 # Drapeaux propres à ce patch : un avertissement de segments ne doit jamais
 # consommer celui des escales, et réciproquement.
 _segment_exception_warned = False
 _segment_mismatch_warned = False
+# Drapeaux des faits : une cause, un drapeau. Ils ne consomment ni ceux des
+# segments ni ceux des escales, et réciproquement.
+_facts_exception_warned = False
+_facts_mismatch_warned = False
 
 
 def patch_fast_flights_segments():
@@ -439,6 +521,7 @@ def patch_fast_flights_segments():
 
     def parse_response_patched(r, **kwargs):
         global _segment_exception_warned, _segment_mismatch_warned
+        global _facts_exception_warned, _facts_mismatch_warned
         result = _previous_parse_response(r, **kwargs)
         try:
             segments = extract_segments_from_html(r.text)
@@ -463,8 +546,36 @@ def patch_fast_flights_segments():
                         f"de cette réponse (avertissement unique par process)."
                     )
                 segments = [() for _ in result.flights]
-        for flight, segs in zip(result.flights, segments):
+        try:
+            facts = extract_segment_facts_from_html(r.text)
+        except Exception as e:
+            facts = [{} for _ in result.flights]
+            if not _facts_exception_warned:
+                _facts_exception_warned = True
+                print(
+                    f"⚠️  extract_segment_facts_from_html a levé "
+                    f"({type(e).__name__}: {e}) : faits non capturés pour "
+                    f"cette réponse. Les SEGMENTS, eux, restent intacts — "
+                    f"l'épinglage et le prix réservable ne sont pas affectés "
+                    f"(avertissement unique par process)."
+                )
+        else:
+            if len(facts) != len(result.flights):
+                if not _facts_mismatch_warned:
+                    _facts_mismatch_warned = True
+                    print(
+                        f"⚠️  Décompte de faits ({len(facts)}) ≠ nombre de "
+                        f"vols ({len(result.flights)}) : faits vides pour tous "
+                        f"les vols de cette réponse. Attacher des faits "
+                        f"décalés attribuerait l'appareil d'un itinéraire à un "
+                        f"autre (avertissement unique par process)."
+                    )
+                facts = [{} for _ in result.flights]
+        for flight, segs, segment_facts in zip(
+            result.flights, segments, facts
+        ):
             object.__setattr__(flight, "segments", segs)
+            object.__setattr__(flight, "segment_facts", segment_facts)
         return result
 
     fl_core.parse_response = parse_response_patched

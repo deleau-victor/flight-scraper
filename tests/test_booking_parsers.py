@@ -1011,3 +1011,77 @@ def test_the_co2_unit_is_grams_checked_against_the_dom():
     key = ("CDG", "BOG", "AV", "55", ("BOG",))
     total_kg = round(sum(f.co2_grams for f in index.facts[key]) / 1000)
     assert total_kg == 671
+
+
+# ============ sérialisation des faits (tâche 5) ============
+
+def test_segment_facts_survive_a_round_trip_through_the_field():
+    """JSON, et pas le format « - » : un nom d'appareil contient des espaces
+    et un numéro, et le format à trois niveaux joint ses valeurs par « - ».
+    L'échappement nécessaire tomberait sur le chemin de l'épinglage."""
+    from scrapers.booking_panel import (
+        SegmentFacts, SegmentRef, format_segment_facts,
+        identity_key, parse_segment_facts_field,
+    )
+
+    ref = SegmentRef(from_iata="CDG", to_iata="BCN", carrier="VY",
+                     number="8061", date="2027-04-28")
+    facts = SegmentFacts(
+        dep_time=(10, 10), arr_time=(12, 5), dep_date="2027-04-28",
+        arr_date="2027-04-28", duration_min=115, aircraft=None,
+        operating=SegmentRef(from_iata="CDG", to_iata="BCN", carrier="LL",
+                             number="5161", date="2027-04-28"),
+        carrier_name="Vueling", from_airport="Paris-CDG",
+        to_airport="Barcelona-El Prat", legroom="29 in", co2_grams=82958,
+        layover_after_min=135,
+    )
+    assert identity_key(ref) == "CDG-BCN-VY-8061-20270428"
+    raw = format_segment_facts({identity_key(ref): facts})
+    assert parse_segment_facts_field(raw) == {"CDG-BCN-VY-8061-20270428": facts}
+
+
+def test_an_aircraft_name_with_spaces_and_digits_survives_the_field():
+    from scrapers.booking_panel import (
+        SegmentFacts, format_segment_facts, parse_segment_facts_field,
+    )
+
+    facts = SegmentFacts(aircraft="Boeing 737MAX 8 - winglets")
+    raw = format_segment_facts({"CDG-BCN-VY-8061-20270428": facts})
+    assert parse_segment_facts_field(raw)["CDG-BCN-VY-8061-20270428"] == facts
+
+
+def test_an_empty_facts_field_reads_as_no_facts():
+    """Un CSV antérieur à ce plan n'a pas la colonne ; une offre non
+    enrichie l'a vide. Les deux valent « aucun fait », pas une erreur."""
+    from scrapers.booking_panel import (
+        format_segment_facts, parse_segment_facts_field,
+    )
+
+    assert parse_segment_facts_field("") == {}
+    assert format_segment_facts({}) == ""
+
+
+def test_facts_without_a_matching_identity_are_ignored():
+    """Une clé de faits sans identité correspondante — un CSV édité à la
+    main, un format Google qui bouge — doit être ignorée, jamais fatale.
+    Et l'inverse : une identité sans faits reste épinglable, puisque c'est
+    l'identité qui porte le prix."""
+    from scrapers.booking_panel import (
+        SegmentRef, identity_key, parse_segment_facts_field,
+    )
+
+    orphan = parse_segment_facts_field(
+        '{"XXX-YYY-ZZ-1-20270428":{"aircraft":"Boeing 787"}}'
+    )
+    assert "XXX-YYY-ZZ-1-20270428" in orphan      # lue, pas rejetée
+
+    ref = SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                     number="500", date="2027-04-28")
+    assert orphan.get(identity_key(ref)) is None  # rien d'inventé
+
+
+def test_a_corrupt_facts_field_reads_as_no_facts():
+    from scrapers.booking_panel import parse_segment_facts_field
+
+    assert parse_segment_facts_field("{pas du json") == {}
+    assert parse_segment_facts_field("[1,2,3]") == {}
