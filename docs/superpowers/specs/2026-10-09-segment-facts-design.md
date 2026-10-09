@@ -25,8 +25,8 @@ Dans ce sous-projet :
 - recouper les durées d'escale par deux sources ;
 - persister les **segments du retour**, aujourd'hui résolus puis jetés ;
 - peupler **`booking_url`**, qui a `""` pour défaut et n'est jamais renseigné ;
-- passer `MIN_LAYOVER_HOURS` de 4 à 2,5 pour que la copie de la maquette
-  devienne vraie ;
+- faire dépendre le **plancher d'escale** de ce que l'utilisateur emporte
+  (§5.3), au lieu d'un nombre unique ;
 - corriger deux énoncés que la maquette porte et qui sont faux.
 
 Hors de ce sous-projet, et pourquoi :
@@ -252,7 +252,7 @@ donc elle se lit avec le même code et se range dans un `SegmentRef`.
 
 ---
 
-## 5. Segments du retour, et `booking_url`
+## 5. Rendre l'offre actionnable : retour, lien, plancher d'escale
 
 ### 5.1 Persister le retour
 
@@ -279,6 +279,73 @@ Deux cas, et la différence doit être visible dans l'interface :
 | Aller **et** retour épinglés | page de **réservation**, vendeurs listés |
 | Aller seul épinglé | page de **résultats**, retours à choisir |
 | Self-transfer | **un lien par billet** — la maquette le dit déjà : « répétez pour chaque billet » |
+
+### 5.3 Le plancher d'escale dépend du bagage
+
+Une version antérieure de cette spec faisait passer `MIN_LAYOVER_HOURS` de 4 à
+2,5, au motif que la maquette annonce « au moins 2 h 30 ». Mauvais raisonnement :
+j'alignais le code sur une copie au lieu de regarder ce que l'escale doit
+absorber.
+
+**Ce qui suit est un raisonnement sur les opérations au sol, pas une mesure** —
+contrairement au reste de cette spec, et il faut que ça reste distinguable.
+
+En self-transfer, les deux billets sont des contrats séparés : aucun
+enregistrement de bout en bout, aucune valise transférée. Avec un bagage en
+soute, le temps au sol doit donc contenir une chaîne d'opérations obligatoires :
+
+| Étape | Ordre de grandeur |
+| --- | --- |
+| débarquer et rejoindre l'immigration | 15 min |
+| immigration, si elle sépare les deux vols | 30 min |
+| récupérer la valise au tapis | 30 min |
+| rejoindre les départs, éventuellement un autre terminal | 20 min |
+| **couperet** : enregistrement du 2ᵉ billet, international | **T − 60 min** |
+
+Soit environ **2 h 35 sans le moindre retard**. Un plancher à 2 h 30 ne laisse
+donc pas une marge insuffisante : il n'en laisse **aucune**, et la correspondance
+est déjà perdue si le premier vol arrive avec vingt minutes de retard.
+
+Sans bagage en soute, la chaîne tombe : pas de tapis, pas de dépôt,
+enregistrement en ligne. 2 h 30 redevient raisonnable.
+
+D'où deux valeurs plutôt qu'une, pilotées par un paramètre qui existe déjà :
+
+```python
+# config.py — remplace MIN_LAYOVER_HOURS
+MIN_LAYOVER_HOURS_CABIN = 2.5      # ni tapis ni dépôt : seul le couperet compte
+MIN_LAYOVER_HOURS_CHECKED = 4      # tapis + dépôt + couperet, avec une marge
+MAX_LAYOVER_HOURS = 28             # inchangé
+```
+
+```python
+# utils.py, à côté de compute_baggage_penalty — qui lit déjà config à l'appel
+def min_layover_minutes() -> int:
+    """Plancher d'escale en self-transfer, selon ce que l'utilisateur emporte.
+
+    Lu par attribut (`config.X`) et non par `from config import X` : le second
+    FIGE le nom à l'import, ce qui empêcherait tout réglage par requête — et
+    c'est précisément ce que le multi-utilisateur demandera.
+    """
+    if config.BAGGAGE_REQUIREMENT == "checked":
+        return int(config.MIN_LAYOVER_HOURS_CHECKED * 60)
+    return int(config.MIN_LAYOVER_HOURS_CABIN * 60)
+```
+
+Le garde-fou de `self_transfer_builder.py:230-232` appelle cette fonction. C'est
+son unique point d'application, donc le changement est circonscrit.
+
+**Propriété à noter : avec la configuration en place (`BAGGAGE_REQUIREMENT =
+"checked"`), le plancher reste 4 h.** Ce changement ne modifie donc aucune offre
+aujourd'hui ; il détend seulement le mode cabine, et les attentes des tests
+existants (« une escale de 1 h doit être écartée », « 4 h..28 h ») restent
+vraies telles quelles.
+
+**Copie de la maquette à corriger.** « Nous ne retenons que des correspondances
+d'au moins 2 h 30 » devient conditionnel : 4 h avec une valise en soute, 2 h 30
+sans. C'est plus honnête, et c'est accessoirement un argument — la règle montre
+que le produit sait *pourquoi* le temps au sol compte, au lieu d'afficher un
+seuil arbitraire.
 
 ---
 
@@ -417,6 +484,6 @@ dans le sous-projet 2, où le contrat se décide.
 | 2026-10-09 | **Les pondérations du score sont réglables par l'utilisateur**, comme la maquette. Gratuit : le score est une fonction pure de faits persistés, donc re-pondérer ne redemande aucun scraping. |
 | 2026-10-09 | **Budget maximum et durée de vol maximum conservés**, côté utilisateur. |
 | 2026-10-09 | **Coûts d'acheminement conservés** — la maquette les porte (`transport: 40`). |
-| 2026-10-09 | **`MIN_LAYOVER_HOURS` passe de 4 à 2,5** pour que « au moins 2 h 30 », annoncé par la maquette, devienne vrai. Changement de valeur assumé : plus d'offres, correspondances plus tendues. |
+| 2026-10-09 | **Le plancher d'escale dépend du bagage** : 2 h 30 en cabine seule, 4 h avec une soute (§5.3). Remplace une version antérieure de cette spec qui abaissait le plancher unique à 2 h 30 — elle alignait le code sur une copie de maquette au lieu de regarder la chaîne d'opérations au sol, dont le couperet d'enregistrement à T−60 consomme déjà l'essentiel. Sans effet sur la configuration en place, qui reste à 4 h. |
 | 2026-10-09 | **`indus.md` est périmé et sans valeur.** La maquette fait foi. |
 | 2026-10-09 | **Appareil et transporteur opérant retenus** après mesure, ainsi que CO₂ et espace aux jambes — « gratuits à prendre, ça pourrait servir ». |
