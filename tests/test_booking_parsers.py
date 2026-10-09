@@ -931,3 +931,83 @@ def test_segment_facts_warn_once_on_several_operating_carriers(monkeypatch, caps
 
     # Les drapeaux restent distincts : celui-ci n'en consomme aucun autre.
     assert {name: getattr(booking_panel, name) for name in others} == before
+
+
+def test_parse_segment_index_returns_facts_alongside_identities():
+    """Les faits sont indexés par la MÊME clé que les identités, pour que la
+    frise retrouve les siens sans dépendre de l'ordre."""
+    from scrapers.booking_panel import chain_key, parse_segment_index
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428"),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428",
+                       duration=185, aircraft="Airbus A320", co2_grams=168962),
+    ]
+    index = parse_segment_index(_chain_blob_html([chain]))
+    key = ("CDG", "BOG", "AV", "55", ("BOG",))
+    assert [s.number for s in index.refs[key]] == ["55", "51"]
+    assert [f.aircraft for f in index.facts[key]] == ["Boeing 787", "Airbus A320"]
+    assert index.facts[key][1].co2_grams == 168962
+
+
+def test_parse_segment_chains_still_returns_identities_only():
+    """L'ancienne signature est conservée : quinze tests et deux appelants en
+    dépendent, et le blob ne doit être parcouru qu'une fois."""
+    from scrapers.booking_panel import parse_segment_chains, parse_segment_index
+
+    html = _chain_blob_html([[_chain_segment("CDG", "LIM", "AF", "500", "20270428")]])
+    assert parse_segment_chains(html) == parse_segment_index(html).refs
+
+
+def test_a_failure_to_read_facts_never_costs_an_identity(monkeypatch, capsys):
+    """La contrainte dure de la spec (§4.3). Sans ce test, elle n'est qu'une
+    intention dans un commentaire.
+
+    Un appareil mal formé qui ferait écarter la chaîne annulerait le travail
+    sur les correspondances épinglables : plus de chaîne, donc plus
+    d'épinglage, donc plus de prix d'agence — pour un nom d'avion."""
+    import scrapers.booking_panel as booking_panel
+    from scrapers.booking_panel import parse_segment_index
+
+    def _exploding_facts(node):
+        raise ValueError("forme inattendue")
+
+    monkeypatch.setattr(booking_panel, "_chain_facts_warned", False)
+    monkeypatch.setattr(booking_panel, "_facts_from_chain_node", _exploding_facts)
+    chain = [_chain_segment("CDG", "LIM", "AF", "500", "20270428")]
+    index = parse_segment_index(_chain_blob_html([chain]))
+
+    key = ("CDG", "LIM", "AF", "500", ())
+    assert [s.number for s in index.refs[key]] == ["500"]    # l'identité vit
+    assert index.facts[key] == (booking_panel.SegmentFacts(),)
+    out = capsys.readouterr().out
+    assert "lecture des faits en échec" in out
+    assert "chains-dropped" not in out
+
+
+def test_the_co2_unit_is_grams_checked_against_the_dom():
+    """Rien dans le blob ne documente l'unité de sg[31]. Ce qui l'établit,
+    c'est la concordance avec le « N kg CO2e » que le DOM annonce pour la
+    même ligne — mesuré 8 fois sur 8, à ±0 kg.
+
+    Sans ce test, une lecture en kilogrammes passerait la revue et la frise
+    afficherait « 502 379 kg » sur un Paris-Bogotá."""
+    from scrapers.booking_panel import parse_segment_index
+
+    chain = [
+        _chain_segment("CDG", "BOG", "AV", "55", "20270428", co2_grams=502379),
+        _chain_segment("BOG", "LIM", "AV", "51", "20270428", co2_grams=168962),
+    ]
+    html = (
+        '<li class="pIav2d">'
+        '<div class="BbR8Ec">1 stop4 hr 40 min layover BOG</div>'
+        '<div>671 kg CO2e</div>'
+        '<a data-travelimpactmodelwebsiteurl="'
+        'https://www.travelimpactmodel.org/lookup/flight?itinerary='
+        'CDG-BOG-AV-55-20270428">x</a></li>'
+        + _chain_blob_html([chain])
+    )
+    index = parse_segment_index(html)
+    key = ("CDG", "BOG", "AV", "55", ("BOG",))
+    total_kg = round(sum(f.co2_grams for f in index.facts[key]) / 1000)
+    assert total_kg == 671

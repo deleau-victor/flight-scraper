@@ -386,21 +386,46 @@ def chain_key(
 # Drapeaux propres au blob ds:1 — jamais partagés avec
 # `_segment_exception_warned` / `_segment_mismatch_warned` de
 # `fast_flights_patch.py`, qui couvrent l'EXTRACTION PAR LIGNE (le premier
-# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Quatre causes
-# distinctes de dégradation, quatre drapeaux distincts, chacun averti une
+# segment, via `parse_segment_refs`), pas le blob ds:1 lui-même. Cinq causes
+# distinctes de dégradation, cinq drapeaux distincts, chacun averti une
 # seule fois par process : « aucune dégradation silencieuse » exige qu'elles
 # restent discernables les unes des autres, pas seulement du silence.
-# Les trois premiers appartiennent à `parse_segment_chains` ; le quatrième,
-# `_chain_operating_warned`, à `_operating_from`.
+# Les trois premiers appartiennent à `parse_segment_index` (le corps de ce qui
+# fut `parse_segment_chains`) ; le quatrième, `_chain_operating_warned`, à
+# `_operating_from` ; le cinquième, `_chain_facts_warned`, aussi à
+# `parse_segment_index` (lecture des faits d'une chaîne).
 _chain_blob_warned = False
 _chain_dropped_warned = False
 _chain_collision_warned = False
 _chain_operating_warned = False
+_chain_facts_warned = False
+
+
+@dataclass(frozen=True)
+class ChainIndex:
+    """Identités et faits d'une page, indexés par la même clé.
+
+    Deux dictionnaires plutôt qu'un seul de couples : les identités ont des
+    consommateurs qui n'ont que faire des faits (`build_tfs`, `is_pinnable`,
+    le cache), et les faire voyager ensemble obligerait chacun à déballer ce
+    qu'il ignore.
+    """
+    refs: dict[tuple[str, str, str, str, tuple[str, ...]],
+               tuple[SegmentRef, ...]]
+    facts: dict[tuple[str, str, str, str, tuple[str, ...]],
+                tuple[SegmentFacts, ...]]
 
 
 def parse_segment_chains(
     html: str,
-) -> dict[tuple[str, str, str, str], tuple[SegmentRef, ...]]:
+) -> dict[tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]]:
+    """Identités seules. Conservée pour ses appelants, qui n'ont pas besoin
+    des faits : `fast_flights_patch.extract_segments_from_html` et
+    `parse_itinerary_rows` n'épinglent que des identités."""
+    return parse_segment_index(html).refs
+
+
+def parse_segment_index(html: str) -> ChainIndex:
     """Chaînes de vol complètes, lues dans le blob `AF_initDataCallback`
     (`key: 'ds:1'`) d'une page de résultats.
 
@@ -432,12 +457,13 @@ def parse_segment_chains(
     `parse_segment_refs`, comportement déjà correct pour un vol direct.
     """
     global _chain_blob_warned, _chain_dropped_warned, _chain_collision_warned
+    global _chain_facts_warned
 
     # Seul cas bénin : vérifié AVANT tout travail risqué, pour router vers le
     # silence sans jamais passer par une exception qu'il faudrait ensuite
     # distinguer des vraies dérives de format par le texte du message.
     if _DS1_KEY_RE.search(html) is None:
-        return {}
+        return ChainIndex(refs={}, facts={})
 
     try:
         payload = _extract_ds1_payload(html)
@@ -459,10 +485,13 @@ def parse_segment_chains(
                 f"pour cette page, parse_segment_refs reste le repli "
                 f"(avertissement unique par process)."
             )
-        return {}
+        return ChainIndex(refs={}, facts={})
 
-    index: dict[
+    refs: dict[
         tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]
+    ] = {}
+    facts: dict[
+        tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentFacts, ...]
     ] = {}
     dropped = 0
     for chain in chains:
@@ -481,7 +510,7 @@ def parse_segment_chains(
             continue
 
         key = chain_key(segments[0], _layover_iatas(segments))
-        if key in index:
+        if key in refs:
             # La clé porte maintenant la suite des escales (cf. `chain_key`),
             # ce qui écarte la collision qui se produisait en production :
             # `CDG-BCN VY8061 + BCN-LIM LL2611` contre
@@ -504,7 +533,26 @@ def parse_segment_chains(
                     f"(avertissement unique par process)."
                 )
             continue
-        index[key] = segments
+
+        # Les faits ne doivent JAMAIS coûter une identité : une levée ici est
+        # une perte d'affichage, alors qu'écarter la chaîne serait une perte
+        # de prix d'agence. Ce `try` est la contrainte dure de la spec (§4.3),
+        # et `test_a_failure_to_read_facts_never_costs_an_identity` est ce qui
+        # la rend vraie plutôt qu'intentionnelle.
+        try:
+            facts_for_chain = tuple(_facts_from_chain_node(n) for n in chain)
+        except Exception:
+            facts_for_chain = tuple(SegmentFacts() for _ in chain)
+            if not _chain_facts_warned:
+                _chain_facts_warned = True
+                print(
+                    f"⚠️  parse_segment_index : lecture des faits en échec pour "
+                    f"{key} — identité conservée, faits vides, la frise "
+                    f"dégradera champ par champ "
+                    f"(avertissement unique par process)."
+                )
+        refs[key] = segments
+        facts[key] = facts_for_chain
 
     if dropped and not _chain_dropped_warned:
         _chain_dropped_warned = True
@@ -514,7 +562,7 @@ def parse_segment_chains(
             f"individuellement ; les autres chaînes de cette page restent "
             f"exploitables (avertissement unique par process)."
         )
-    return index
+    return ChainIndex(refs=refs, facts=facts)
 
 
 @dataclass(frozen=True)
