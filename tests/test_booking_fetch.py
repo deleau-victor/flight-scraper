@@ -163,6 +163,8 @@ def _reset_return_flag(monkeypatch):
     import scrapers.booking_panel as bp
 
     for nom in ("_return_rows_dropped_warned", "_panel_reloaded_warned",
+                "_profil_non_configure_warned", "_profil_introuvable_warned",
+                "_panel_self_transfer_warned",
                 "_chain_blob_warned", "_chain_dropped_warned",
                 "_chain_collision_warned", "_chain_operating_warned",
                 "_chain_facts_warned"):
@@ -678,3 +680,131 @@ async def test_panel_reloaded_warns_once_and_spares_its_siblings(
                 "_chain_dropped_warned", "_chain_collision_warned",
                 "_chain_operating_warned", "_chain_facts_warned"):
         assert getattr(bp, nom) is False, nom
+
+
+# ─── Le profil de session : la moitié non-automatisée de l'interaction ───
+
+def test_choisir_profil_retient_un_repertoire_existant(monkeypatch, capsys):
+    """Un chemin valide passe tel quel, et sans un mot : le cas nominal ne
+    doit pas bavarder à chaque passe."""
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    choisi = bp._choisir_profil("/un/profil", est_repertoire=lambda _: True)
+    assert choisi == "/un/profil"
+    assert capsys.readouterr().out == ""
+
+
+def test_choisir_profil_annonce_l_absence_de_session(monkeypatch, capsys):
+    """Pas de profil demandé : on dégrade, et on le DIT.
+
+    Le panneau anonyme est bien formé et ses prix sont justes — c'est
+    exactement ce qui rend la perte invisible. Mesuré : ~4 vendeurs au lieu
+    de ~13, et le meilleur des manquants était 100 € sous le meilleur visible.
+    """
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    assert bp._choisir_profil(None, est_repertoire=lambda _: True) is None
+    sortie = capsys.readouterr().out
+    assert "profil:absent" in sortie
+    assert bp.PROFIL_ENV in sortie
+
+
+def test_choisir_profil_distingue_un_profil_demande_mais_introuvable(
+    monkeypatch, capsys,
+):
+    """Un chemin configuré qui n'existe pas est une FAUTE, pas un réglage.
+
+    Les deux cas dégradent pareil, mais celui-ci vient d'une faute de frappe,
+    d'un profil pas encore préparé ou d'un `/tmp` nettoyé. Le confondre avec
+    « pas de session demandée » ferait passer la panne pour une intention —
+    et le chemin fautif doit être nommé pour être corrigeable.
+    """
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    assert bp._choisir_profil(
+        "/parti/en/fumee", est_repertoire=lambda _: False) is None
+    sortie = capsys.readouterr().out
+    assert "profil:introuvable" in sortie
+    assert "/parti/en/fumee" in sortie
+    # Le drapeau de l'autre cause n'a pas été consommé.
+    assert bp._profil_non_configure_warned is False
+
+
+def test_les_deux_drapeaux_de_profil_sont_uniques_par_process(
+    monkeypatch, capsys,
+):
+    """Averti une fois chacun, et sans se consommer l'un l'autre."""
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    for _ in range(3):
+        bp._choisir_profil(None, est_repertoire=lambda _: True)
+        bp._choisir_profil("/absent", est_repertoire=lambda _: False)
+    sortie = capsys.readouterr().out
+    assert sortie.count("profil:absent") == 1
+    assert sortie.count("profil:introuvable") == 1
+
+
+# ─── Le gabarit riche expose des offres à billets séparés ───
+
+def test_nom_vendeur_coupe_le_libelle_self_transfer(monkeypatch, capsys):
+    """Mesuré le 2026-10-10 : `div.AovMJd` colle au nom le libellé
+    self-transfer et le texte entier de la boîte de dialogue, soit 160
+    caractères pour un vendeur qui s'appelle « eSky ».
+
+    `_VENDOR_LABEL_RE` ne peut pas s'en protéger seul : son `.+?` est non
+    gourmand, mais l'ancre `$` le force à consommer jusqu'au bout.
+    """
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    brut = ("eSkySeparate tickets booked togetherClose dialogThis trip "
+            "includes tickets from multiple airlines.")
+    assert bp._nom_vendeur(brut) == "eSky"
+    assert "panel:self-transfer" in capsys.readouterr().out
+
+
+def test_nom_vendeur_laisse_un_vendeur_ordinaire_intact(monkeypatch, capsys):
+    """Le cas nominal ne doit ni être tronqué ni bavarder."""
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    assert bp._nom_vendeur(" eDreams ") == "eDreams"
+    assert capsys.readouterr().out == ""
+
+
+def test_le_panneau_retient_une_offre_a_billets_separes_en_la_nommant(
+    monkeypatch, capsys,
+):
+    """Bout en bout : la ligne est RETENUE, son nom est propre, et sa nature
+    est annoncée.
+
+    L'écarter serait pire — l'offre est réelle et réservable. Mais une offre
+    à billets séparés ne porte pas les mêmes garanties de correspondance
+    qu'un billet unique, et `BookingOption` ne distingue pas encore les deux.
+    """
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    html = _panel_rows(
+        _GOOD_ROW.format(vendor="eDreams", price="471"),
+        _GOOD_ROW.format(
+            vendor="eSkySeparate tickets booked togetherClose dialog",
+            price="1,150"),
+    )
+    options = bp.parse_booking_options(html)
+    assert [o.vendor for o in options] == ["eDreams", "eSky"]
+    assert [o.price for o in options] == [471.0, 1150.0]
+    assert "panel:self-transfer" in capsys.readouterr().out
+
+
+def test_le_drapeau_self_transfer_est_unique_par_process(monkeypatch, capsys):
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    for _ in range(3):
+        bp._nom_vendeur("eSkySeparate tickets booked together")
+    assert capsys.readouterr().out.count("panel:self-transfer") == 1

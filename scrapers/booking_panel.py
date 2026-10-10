@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
+import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
@@ -662,6 +664,56 @@ def _collapse(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+#: Le gabarit riche colle au nom du vendeur le libellé self-transfer ET le
+#: texte entier de sa boîte de dialogue. Mesuré le 2026-10-10 :
+#: « Book with eSkySeparate tickets booked togetherClose dialogThis trip
+#: includes tickets from multiple airlines. Missed connections may be
+#: protected by the booking provider. » — 160 caractères pour un vendeur qui
+#: s'appelle « eSky ». En-US comme `_VENDOR_LABEL_RE`, et pour la même
+#: raison : c'est la locale qu'on demande.
+_SELF_TRANSFER_MARK = "Separate tickets booked together"
+
+_panel_self_transfer_warned = False
+
+
+def _warn_panel_self_transfer() -> None:
+    """Annonce qu'une ligne « billets séparés » a été aplatie en vendeur ordinaire.
+
+    Le gabarit riche expose des offres self-transfer dans le panneau, ce que
+    le gabarit pauvre ne faisait jamais — Google les y nomme lui-même
+    « Separate tickets booked together ». `BookingOption` ne modélise pas
+    cette nature : la ligne est donc retenue comme un vendeur comme un autre.
+
+    Le prix est juste et l'offre est réservable, donc la retenir vaut mieux
+    que l'écarter. Mais une offre à billets séparés ne porte pas les mêmes
+    garanties de correspondance qu'un billet unique, et confondre les deux
+    dans un classement est une décision qui n'a jamais été prise. D'où cet
+    avertissement, unique par process, en attendant que le champ existe.
+    """
+    global _panel_self_transfer_warned
+    if _panel_self_transfer_warned:
+        return
+    _panel_self_transfer_warned = True
+    print("ℹ️  panel:self-transfer — le panneau porte une offre à billets "
+          "séparés, retenue comme un vendeur ordinaire : son prix est juste "
+          "mais ses garanties de correspondance diffèrent, et "
+          "`BookingOption` ne les distingue pas encore (information unique "
+          "par process).")
+
+
+def _nom_vendeur(brut: str) -> str:
+    """Le nom du vendeur seul, sans le libellé self-transfer ni sa dialogue.
+
+    `_VENDOR_LABEL_RE` capture jusqu'à la fin du nœud : son `.+?` est non
+    gourmand mais l'ancre `$` le force quand même à tout avaler. La paresse
+    ne borne rien ici — c'est l'appelant qui doit couper.
+    """
+    nom, marque, _ = brut.strip().partition(_SELF_TRANSFER_MARK)
+    if marque:
+        _warn_panel_self_transfer()
+    return nom.strip()
+
+
 def parse_booking_options(html: str) -> tuple[BookingOption, ...]:
     """Les vendeurs du panneau, dans l'ordre où Google les classe.
 
@@ -689,7 +741,7 @@ def parse_booking_options(html: str) -> tuple[BookingOption, ...]:
         if price_match is None:
             continue
         options.append(BookingOption(
-            vendor=match.group(1).strip(),
+            vendor=_nom_vendeur(match.group(1)),
             price=float(price_match.group(1).replace(",", "")),
             is_airline=match.group(2) is not None,
         ))
@@ -1392,58 +1444,154 @@ async def _await_panel(
     await wait(budget_ms)
 
 
+#: Chemin d'un profil Firefox portant une session Google. Une variable
+#: d'environnement, pas une constante du dépôt : ce profil porte une session
+#: VIVANTE, donc il vit dehors, et le préparer reste un geste manuel — copier
+#: un profil en cours d'utilisation est intrinsèquement racé, et ce n'est pas
+#: au scraper de le faire à chaque passe.
+PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
+
+#: Les cookies de consentement RGPD, nécessaires seulement en anonyme : un
+#: profil préparé les porte déjà. Sans eux, /booking redirige vers
+#: consent.google.com et le panneau n'existe jamais.
+CONSENTEMENT = (
+    {"name": "CONSENT", "value": "YES+cb.20210720-07-p0.en+FX+410",
+     "domain": ".google.com", "path": "/"},
+    {"name": "SOCS", "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
+     "domain": ".google.com", "path": "/"},
+)
+
+_profil_non_configure_warned = False
+_profil_introuvable_warned = False
+
+
+def _warn_profil_non_configure() -> None:
+    """Annonce qu'on scrape sans session, donc avec un panneau appauvri.
+
+    MESURÉ le 2026-10-10 : le nombre de vendeurs du panneau dépend d'une
+    INTERACTION entre deux facteurs, et aucun des deux ne suffit seul.
+
+        loggé   navigator.webdriver        vendeurs
+        oui     True  (geckodriver)            4
+        non     False (stealth)                4
+        oui     False (stealth)               13   ← eDreams à 471 €
+
+    Sans profil on reste sur la deuxième ligne : 4 vendeurs au lieu de 13,
+    et le moins cher des neuf manquants était 100 € SOUS le meilleur qu'on
+    voit. C'est une dégradation entièrement silencieuse — le panneau est
+    bien formé, les prix lus sont justes, rien ne lève — donc elle doit se
+    dire. Information unique par process.
+    """
+    global _profil_non_configure_warned
+    if _profil_non_configure_warned:
+        return
+    _profil_non_configure_warned = True
+    print(f"ℹ️  profil:absent — aucune session Google ({PROFIL_ENV} non "
+          "défini) : ~4 vendeurs au lieu de ~13 par panneau. Les prix lus "
+          "restent justes, mais les meilleurs tarifs OTA manquent "
+          "(information unique par process).")
+
+
+def _warn_profil_introuvable(chemin: str) -> None:
+    """Annonce qu'un profil a été DEMANDÉ mais n'existe pas.
+
+    Drapeau distinct de `_warn_profil_non_configure`, et qui ne le consomme
+    pas : ne pas demander de session est un choix, en demander une qui
+    manque est une faute — faute de frappe, profil pas encore préparé, ou
+    nettoyage de `/tmp`. Les deux dégradent de la même façon, mais confondre
+    l'intentionnel et l'accidentel dans un seul message ferait passer la
+    faute pour un réglage.
+    """
+    global _profil_introuvable_warned
+    if _profil_introuvable_warned:
+        return
+    _profil_introuvable_warned = True
+    print(f"⚠️  profil:introuvable — {PROFIL_ENV} vaut « {chemin} », qui "
+          "n'est pas un répertoire. Scraping anonyme : ~4 vendeurs au lieu "
+          "de ~13 (avertissement unique par process).")
+
+
+def _choisir_profil(
+    valeur: str | None, *, est_repertoire: Callable[[str], bool],
+) -> str | None:
+    """Le profil à ouvrir, ou `None` pour un profil neuf et anonyme.
+
+    `est_repertoire` est injecté parce que la décision doit être vérifiable
+    sans toucher au disque — et le cas qui compte est le chemin configuré
+    mais absent, qui ne doit pas se confondre avec « pas de profil
+    demandé ».
+    """
+    if not valeur:
+        _warn_profil_non_configure()
+        return None
+    if not est_repertoire(valeur):
+        _warn_profil_introuvable(valeur)
+        return None
+    return valeur
+
+
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
-    Reprend la configuration anti-détection de `fast_flights_patch` : flag
-    AutomationControlled, playwright-stealth, cookies de consentement RGPD.
+    **Firefox** et non Chromium, sur un profil **persistant** : c'est la
+    seule configuration mesurée qui rende le panneau complet (le tableau
+    d'interaction est dans `_warn_profil_non_configure`).
+
+    `playwright-stealth` y est load-bearing, pas décoratif : il met
+    `navigator.webdriver` à `False`, et c'est la MOITIÉ de l'interaction qui
+    débloque les treize vendeurs. Le retirer ferait retomber à quatre sans
+    lever quoi que ce soit. Même remarque pour le moteur : le même profil
+    authentifié piloté par geckodriver, qui ne masque pas le drapeau, rend
+    quatre lignes.
+
+    Ni `user_agent` ni `--disable-blink-features` ici, et ce sont des
+    retraits solidaires du passage à Gecko : `REALISTIC_UA` est un UA
+    **Chrome**, incohérent avec le moteur annoncé, et le flag est propre à
+    Chromium.
     """
     from playwright.async_api import TimeoutError as PlaywrightTimeoutError
     from playwright.async_api import async_playwright
     from playwright_stealth import Stealth
 
-    from fast_flights_patch import REALISTIC_UA
-
+    profil = _choisir_profil(
+        os.environ.get(PROFIL_ENV), est_repertoire=os.path.isdir)
     stealth = Stealth()
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            args=["--disable-blink-features=AutomationControlled"],
-        )
-        try:
-            context = await browser.new_context(
+    # `TemporaryDirectory` est un gestionnaire SYNCHRONE : il ne peut pas
+    # figurer dans le même `async with` que `async_playwright`. Il enveloppe
+    # donc, et il n'est là que pour le cas anonyme — un profil persistant
+    # exige un répertoire, même quand on ne veut rien y conserver.
+    with tempfile.TemporaryDirectory() as neuf:
+        async with async_playwright() as p:
+            context = await p.firefox.launch_persistent_context(
+                profil or neuf, headless=True,
                 locale="en-US", timezone_id="Europe/Paris",
-                user_agent=REALISTIC_UA,
+                viewport={"width": 1920, "height": 1080},
             )
-            await stealth.apply_stealth_async(context)
-            await context.add_cookies([
-                {"name": "CONSENT",
-                 "value": "YES+cb.20210720-07-p0.en+FX+410",
-                 "domain": ".google.com", "path": "/"},
-                {"name": "SOCS",
-                 "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
-                 "domain": ".google.com", "path": "/"},
-            ])
-            page = await context.new_page()
-            await page.goto(url, timeout=45000)
             try:
-                await _await_panel(
-                    wait=lambda ms: page.locator(ready).first.wait_for(
-                        timeout=ms),
-                    reload_page=lambda: page.reload(timeout=45000),
-                )
-            except PlaywrightTimeoutError as e:
-                # Même tag `panel:exception:TimeoutError` pour trois pannes
-                # différentes (cf. diagnose_timeout) : on enrichit le message
-                # de l'exception EXISTANTE plutôt que d'en lever une autre —
-                # `type(e).__name__` doit rester "TimeoutError" à l'identique.
-                # L'enrichissement lui-même peut échouer (I5, cf.
-                # _enrich_timeout_diagnostic) : il ne doit alors pas le faire
-                # à la place de `e`.
-                await _enrich_timeout_diagnostic(e, page.content)
-                raise
-            return await page.content()
-        finally:
-            await browser.close()
+                await stealth.apply_stealth_async(context)
+                if profil is None:
+                    await context.add_cookies(list(CONSENTEMENT))
+                page = await context.new_page()
+                await page.goto(url, timeout=45000)
+                try:
+                    await _await_panel(
+                        wait=lambda ms: page.locator(ready).first.wait_for(
+                            timeout=ms),
+                        reload_page=lambda: page.reload(timeout=45000),
+                    )
+                except PlaywrightTimeoutError as e:
+                    # Même tag `panel:exception:TimeoutError` pour trois pannes
+                    # différentes (cf. diagnose_timeout) : on enrichit le message
+                    # de l'exception EXISTANTE plutôt que d'en lever une autre —
+                    # `type(e).__name__` doit rester "TimeoutError" à l'identique.
+                    # L'enrichissement lui-même peut échouer (I5, cf.
+                    # _enrich_timeout_diagnostic) : il ne doit alors pas le faire
+                    # à la place de `e`.
+                    await _enrich_timeout_diagnostic(e, page.content)
+                    raise
+                return await page.content()
+            finally:
+                await context.close()
 
 
 # Sixième drapeau du module, et d'une autre famille que les cinq du blob ds:1
