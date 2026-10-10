@@ -669,13 +669,15 @@ def parse_booking_options(html: str) -> tuple[BookingOption, ...]:
     documente sous « How options are ranked »), mais le prix retenu par le
     classement est le MINIMUM, pas le premier : la première ligne est la
     compagnie, et c'est généralement la plus chère.
-    """
-    container = LexborHTMLParser(html).css_first("div.UUyzUc")
-    if container is None:
-        return ()
 
+    Balaie TOUT le document, pas un seul conteneur. Le panneau réel porte
+    DEUX blocs de vendeurs (5 + 8 lignes mesurées le 2026-10-10), et le
+    second contient des OTAs aux prix voisins du meilleur mais à la
+    réputation différente — un arbitrage qui appartient à l'utilisateur,
+    donc une liste qu'on n'a pas le droit de tronquer.
+    """
     options: list[BookingOption] = []
-    for row in container.css("div.gN1nAc"):
+    for row in LexborHTMLParser(html).css("div.gN1nAc"):
         label_node = row.css_first("div.AovMJd")
         if label_node is None:
             continue
@@ -1027,7 +1029,16 @@ _SEARCH_ENDPOINT = "https://www.google.com/travel/flights/search"
 #: Le panneau est peuplé quand au moins une ligne vendeur existe. Mesuré
 #: jusqu'à 12 s après l'arrivée sur /booking : attendre ce sélecteur plutôt
 #: que dormir est ce qui avait fait passer la fiabilité de 2/9 à 8/9.
-PANEL_READY = "div.UUyzUc div.gN1nAc"
+#:
+#: MESURÉ le 2026-10-10 : l'ancêtre `div.UUyzUc` a été RETIRÉ parce qu'il
+#: n'existe pas sur tous les gabarits. Google sert la même classe de ligne
+#: (`div.gN1nAc`) sous des parents différents — `div.UUyzUc` sur le gabarit
+#: qu'on reçoit, `.AnvSgb` et `.VUq8W` sur celui à 13 vendeurs observé dans
+#: un Firefox système, où `document.querySelector("div.UUyzUc")` rend
+#: `null`. Avec l'ancêtre, ce gabarit-là faisait expirer l'attente sur une
+#: page qui portait pourtant treize lignes, puis rendait 0 option : une
+#: panne totale, muette, et qu'on aurait cherchée du côté du réseau.
+PANEL_READY = "div.gN1nAc"
 ROWS_READY = "li.pIav2d"
 
 #: MESURÉ le 2026-10-10, 16 passes sur 4 routes (BRU/CDG/ORY/MAD → LIM) :
@@ -1548,13 +1559,13 @@ async def fetch_panel_async(
     # de la taire ; le panneau reste exploitable avec les lignes lues.
     #
     # I4 — le recompte doit regarder le MÊME sous-arbre que
-    # `parse_booking_options` (`css_first("div.UUyzUc")`, un seul conteneur),
-    # pas `PANEL_READY` (« div.UUyzUc div.gN1nAc ») qui descend TOUT le
-    # document : un second conteneur `UUyzUc` ferait alors gonfler le
-    # dénominateur sans qu'aucune ligne du premier conteneur n'ait été
-    # perdue, et le message nommerait une perte qui n'existe pas.
-    container = LexborHTMLParser(html).css_first("div.UUyzUc")
-    total_rows = len(container.css("div.gN1nAc")) if container is not None else len(options)
+    # `parse_booking_options`, sans quoi le dénominateur nomme une perte qui
+    # n'existe pas. L'invariant porte sur la COHÉRENCE des deux portées, pas
+    # sur leur étendue : les deux balaient désormais tout le document, parce
+    # que le panneau réel porte deux blocs de vendeurs et qu'on les veut
+    # tous les deux. Le sélecteur est donc littéralement le même des deux
+    # côtés — c'est ce qui rend l'invariant tenable plutôt que déclaratif.
+    total_rows = len(LexborHTMLParser(html).css("div.gN1nAc"))
     stage = (
         "ok" if total_rows == len(options)
         else f"panel:rows-dropped:{len(options)}/{total_rows}"

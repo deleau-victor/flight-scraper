@@ -424,14 +424,19 @@ async def test_fetch_panel_names_a_row_dropped_for_a_missing_price():
 
 # ─── I4 : le recompte doit regarder le MÊME sous-arbre que parse_booking_options ───
 
-async def test_fetch_panel_recount_is_scoped_to_the_first_container_only():
-    """Deux conteneurs `UUyzUc` frères, 2 lignes puis 3 : `parse_booking_options`
-    (`css_first`) ne lit QUE le premier, donc 2 options. Avant I4, le
-    recompte balayait tout le document (`PANEL_READY` = « div.UUyzUc
-    div.gN1nAc »), comptait les 5 lignes des DEUX conteneurs, et annonçait
-    `panel:rows-dropped:2/5` — alors qu'aucune ligne n'a été perdue dans le
-    conteneur réellement lu. Le second conteneur, hors scope, ne doit pas
-    peser sur le dénominateur.
+async def test_fetch_panel_reads_every_vendor_block_not_just_the_first():
+    """Deux blocs de vendeurs frères, 2 lignes puis 3 : les CINQ sont lues.
+
+    Le panneau réel en porte deux (5 + 8 lignes, mesuré le 2026-10-10), et
+    le second contient des OTAs aux prix voisins du meilleur mais à la
+    réputation différente. Ne lire que le premier privait l'utilisateur
+    d'un arbitrage qui lui appartient.
+
+    I4 tient toujours, et c'est ce que vérifie `stage == "ok"` : le
+    recompte regarde le MÊME sous-arbre que le parseur. L'invariant porte
+    sur la cohérence des deux portées, pas sur leur étendue — si seule
+    l'une des deux s'élargissait, on lirait `panel:rows-dropped:2/5` et le
+    message nommerait une perte qui n'a pas eu lieu.
     """
     html = (
         _panel_rows(
@@ -448,8 +453,56 @@ async def test_fetch_panel_recount_is_scoped_to_the_first_container_only():
         [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher(html)
     )
     assert result.panel is not None
-    assert len(result.panel.options) == 2
+    assert [o.vendor for o in result.panel.options] == [
+        "Plus Ultra", "lastminute.com", "Logitravel", "Gotogate", "Kiwi.com",
+    ]
     assert result.stage == "ok"
+
+
+async def test_fetch_panel_reads_rows_under_an_unknown_wrapper_class():
+    """Les lignes sous un parent INCONNU doivent être lues quand même.
+
+    Google sert la même classe de ligne (`div.gN1nAc`) sous des parents
+    différents selon le gabarit : `div.UUyzUc` sur celui qu'on reçoit,
+    `.AnvSgb` et `.VUq8W` sur celui à 13 vendeurs observé dans un Firefox
+    système — où `document.querySelector("div.UUyzUc")` rend `null`.
+
+    Avant ce correctif, ce gabarit faisait expirer l'attente (`PANEL_READY`
+    exigeait l'ancêtre) PUIS rendait 0 option sur une page qui portait
+    pourtant treize lignes : une panne totale et muette, qu'on aurait
+    cherchée du côté du réseau. Aucun nom de parent ne doit être exigé.
+    """
+    html = (
+        '<div class="AnvSgb">'
+        + _GOOD_ROW.format(vendor="Plus UltraAirline", price="676")
+        + _GOOD_ROW.format(vendor="eDreams", price="471")
+        + '</div><div class="VUq8W">'
+        + _GOOD_ROW.format(vendor="Opodo", price="584")
+        + "</div>"
+    )
+    result = await fetch_panel_async(
+        [OUT_LEG], trip="one-way", locale="en-US", fetch=_fetcher(html)
+    )
+    assert result.panel is not None
+    assert [o.vendor for o in result.panel.options] == [
+        "Plus Ultra", "eDreams", "Opodo",
+    ]
+    # Le minimum est bien l'OTA, pas la compagnie en tête de liste.
+    assert min(o.price for o in result.panel.options) == 471.0
+    assert result.stage == "ok"
+
+
+def test_panel_ready_requires_no_ancestor():
+    """`PANEL_READY` sert d'attente de disponibilité AVANT tout parsing.
+
+    S'il nomme un parent, un gabarit qui n'a pas ce parent fait expirer
+    l'attente sur une page complète, et l'échec se présente comme un
+    `panel:exception:TimeoutError` — c'est-à-dire comme une panne réseau.
+    """
+    import scrapers.booking_panel as bp
+
+    assert bp.PANEL_READY == "div.gN1nAc"
+    assert "UUyzUc" not in bp.PANEL_READY
 
 
 # ─── I5b : distinguer trois causes derrière panel:exception:TimeoutError ───
