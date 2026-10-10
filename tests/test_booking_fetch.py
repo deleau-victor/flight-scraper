@@ -152,6 +152,124 @@ async def test_resolve_return_segments_picks_the_cheapest_row():
     assert segments[0].number == "400"
 
 
+def _reset_return_flag(monkeypatch):
+    """Remet le drapeau de retour ET les cinq du blob ds:1, pour qu'un test
+    puisse affirmer qu'aucun n'a bougé — « les drapeaux ne se consomment
+    jamais entre eux » est une contrainte du projet, pas une intention."""
+    import scrapers.booking_panel as bp
+
+    for nom in ("_return_rows_dropped_warned", "_chain_blob_warned",
+                "_chain_dropped_warned", "_chain_collision_warned",
+                "_chain_operating_warned", "_chain_facts_warned"):
+        monkeypatch.setattr(bp, nom, False)
+
+
+def _ligne(numero, prix_html):
+    return (
+        f'<li class="pIav2d"><div class="YMlIz FpEdX">{prix_html}</div>'
+        f'<div data-travelimpactmodelwebsiteurl='
+        f'"x?itinerary=LIM-MAD-PU-{numero}-20270521"></div></li>'
+    )
+
+
+async def test_an_unreadable_price_makes_us_pin_a_dearer_return_and_we_say_so(
+    monkeypatch, capsys,
+):
+    """Le défaut, et sa conséquence, épinglés ensemble.
+
+    Le retour le moins cher porte « 400 € » — chiffres AVANT le symbole, le
+    format fr-FR, que le motif calé sur l'en-US ne reconnaît pas. Il est donc
+    écarté, et on retient 700 en croyant retenir le moins cher.
+
+    Ce n'est pas une perte d'affichage : le prix que Google montre sur la
+    ligne aller est le meilleur total TOUS RETOURS CONFONDUS. Épingler un
+    retour plus cher fait donc remonter le panneau au-dessus du prix affiché,
+    et c'est ce qu'on observait sans pouvoir le nommer.
+
+    On ne répare pas la lecture du prix ici — on rend la perte VISIBLE.
+    """
+    _reset_return_flag(monkeypatch)
+    html = (
+        '<div jsname="IWWDBc"><ul class="Rk10dc">'
+        + _ligne("400", "400 €")      # le moins cher, illisible
+        + _ligne("700", "&#8364;700")
+        + _ligne("900", "&#8364;900")
+        + "</ul></div>"
+    )
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    )
+    assert segments[0].number == "700"          # et non "400"
+    out = capsys.readouterr().out
+    assert "return-rows-dropped:2/3" in out
+    assert "1 sans prix lisible" in out
+    assert "LIM→MAD" in out and "2027-05-21" in out
+
+
+async def test_a_return_row_without_segments_is_counted(monkeypatch, capsys):
+    """Le premier des deux filtres. Une ligne dont l'attribut
+    d'émissions est absent n'a pas de segments lisibles : elle disparaît du
+    choix sans que rien ne le dise."""
+    _reset_return_flag(monkeypatch)
+    html = (
+        '<div jsname="IWWDBc"><ul class="Rk10dc">'
+        '<li class="pIav2d"><div class="YMlIz FpEdX">&#8364;300</div></li>'
+        + _ligne("700", "&#8364;700")
+        + _ligne("900", "&#8364;900")
+        + "</ul></div>"
+    )
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    )
+    assert segments[0].number == "700"
+    out = capsys.readouterr().out
+    assert "return-rows-dropped:2/3" in out
+    assert "1 ligne(s) sans segments lisibles" in out
+
+
+async def test_a_clean_return_list_says_nothing(monkeypatch, capsys):
+    """Aucune ligne écartée : silence. Un avertissement qui sortirait
+    à chaque run n'apprendrait plus rien à personne."""
+    _reset_return_flag(monkeypatch)
+    html = ('<div jsname="IWWDBc"><ul class="Rk10dc">'
+            + _ligne("400", "&#8364;400") + _ligne("700", "&#8364;700")
+            + "</ul></div>")
+    segments = await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    )
+    assert segments[0].number == "400"
+    assert capsys.readouterr().out == ""
+
+
+async def test_return_rows_dropped_warns_once_and_spares_its_siblings(
+    monkeypatch, capsys,
+):
+    """Deux appels, un seul message — et aucun des cinq drapeaux du
+    blob ds:1 n'a bougé. Un test qui n'appellerait qu'une fois passerait
+    contre une implémentation qui avertit à chaque appel."""
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    html = ('<div jsname="IWWDBc"><ul class="Rk10dc">'
+            + _ligne("400", "400 €") + _ligne("700", "&#8364;700")
+            + _ligne("900", "&#8364;900") + "</ul></div>")
+    await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    )
+    assert "return-rows-dropped" in capsys.readouterr().out
+
+    await resolve_return_segments_async(
+        [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher(html)
+    )
+    assert capsys.readouterr().out == ""
+
+    assert bp._return_rows_dropped_warned is True
+    for nom in ("_chain_blob_warned", "_chain_dropped_warned",
+                "_chain_collision_warned", "_chain_operating_warned",
+                "_chain_facts_warned"):
+        assert getattr(bp, nom) is False, nom
+
+
 async def test_resolve_return_segments_returns_none_when_no_row():
     segments = await resolve_return_segments_async(
         [OUT_LEG, RET_LEG_BARE], locale="en-US", fetch=_fetcher("<div></div>")

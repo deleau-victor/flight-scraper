@@ -1350,6 +1350,52 @@ async def fetch_html_async(url: str, ready: str) -> str:
             await browser.close()
 
 
+# Sixième drapeau du module, et d'une autre famille que les cinq du blob ds:1
+# ci-dessus : celui-ci couvre le CHOIX DU RETOUR, pas la lecture d'une chaîne.
+# Il reste averti une seule fois par process, et ne consomme aucun des autres.
+_return_rows_dropped_warned = False
+
+
+def _warn_return_rows_dropped(
+    leg: TfsLeg, offertes: int, sans_segments: int, sans_prix: int,
+) -> None:
+    """Annonce que le retour a été choisi sur un SOUS-ENSEMBLE des propositions.
+
+    `resolve_return_segments_async` filtre deux fois — les lignes sans segments
+    lisibles, puis celles sans prix lisible — puis retient le moins cher de ce
+    qui survit. Si la ligne la moins chère est tombée dans l'un des deux
+    filtres, on épingle un retour PLUS CHER en croyant épingler le moins cher,
+    et rien ne le disait.
+
+    Le symptôme en aval est `price-above-displayed`, et il est contre-intuitif :
+    le prix que Google affiche sur une ligne aller est le meilleur total TOUS
+    RETOURS CONFONDUS. Épingler un autre retour que celui-là fait donc remonter
+    le panneau au-dessus du titre — même quand la remise d'agence est bien
+    réelle. Mesuré sur CDG→LIM : 945 € réservable contre 898 € affiché, alors
+    que la ligne compagnie du panneau vaut exactement le prix affiché dès qu'on
+    regarde le bon itinéraire (vérifié sur MAD→LIM : 676 € des deux côtés).
+
+    Le projet avait déjà ce garde-fou sur l'AUTRE `min()` du module —
+    `panel:rows-dropped:k/n`, pour les lignes vendeur, posé parce qu'un
+    minimum calculé sur un ensemble amputé remonte trop haut sans le dire.
+    Le même raisonnement n'avait jamais été appliqué ici.
+    """
+    global _return_rows_dropped_warned
+
+    if _return_rows_dropped_warned:
+        return
+    _return_rows_dropped_warned = True
+    retenues = offertes - sans_segments - sans_prix
+    print(
+        f"⚠️  return-rows-dropped:{retenues}/{offertes} pour "
+        f"{leg.from_iata}→{leg.to_iata} {leg.date} — {sans_segments} ligne(s) "
+        f"sans segments lisibles, {sans_prix} sans prix lisible. Le retour a "
+        f"été choisi sur ce sous-ensemble : s'il en manquait le moins cher, le "
+        f"retour épinglé coûte plus que celui du prix affiché "
+        f"(avertissement unique par process)."
+    )
+
+
 async def resolve_return_segments_async(
     legs: Sequence[TfsLeg], *, locale: str, fetch: Fetcher = fetch_html_async,
 ) -> tuple[SegmentRef, ...] | None:
@@ -1364,7 +1410,9 @@ async def resolve_return_segments_async(
     """
     tfs = build_tfs(legs, trip="round-trip")
     html = await fetch(search_url(tfs, locale=locale), ROWS_READY)
-    rows = [row for row in parse_itinerary_rows(html) if row.segments]
+    offertes = parse_itinerary_rows(html)
+    rows = [row for row in offertes if row.segments]
+    sans_segments = len(offertes) - len(rows)
     if not rows:
         return None
 
@@ -1372,6 +1420,8 @@ async def resolve_return_segments_async(
     # donc sans objet. C'est le cas de la fixture fr-FR, dont le prix
     # « 681 € » ne correspond pas au format en-US.
     if len(rows) == 1:
+        if sans_segments:
+            _warn_return_rows_dropped(legs[-1], len(offertes), sans_segments, 0)
         return rows[0].segments
 
     # Plusieurs candidats : il faut des prix pour choisir. Si aucun n'est
@@ -1379,6 +1429,11 @@ async def resolve_return_segments_async(
     # verra `return-segments:empty`. Rendre la première ligne en la présentant
     # comme la moins chère serait un résultat faux présenté avec confiance.
     priced = [row for row in rows if row.price is not None]
+    sans_prix = len(rows) - len(priced)
+    if sans_segments or sans_prix:
+        _warn_return_rows_dropped(
+            legs[-1], len(offertes), sans_segments, sans_prix
+        )
     if not priced:
         return None
     return min(priced, key=lambda row: row.price).segments
