@@ -1030,6 +1030,17 @@ _SEARCH_ENDPOINT = "https://www.google.com/travel/flights/search"
 PANEL_READY = "div.UUyzUc div.gN1nAc"
 ROWS_READY = "li.pIav2d"
 
+#: MESURÉ le 2026-10-10, 16 passes sur 4 routes (BRU/CDG/ORY/MAD → LIM) :
+#: quand le panneau arrive, il arrive en 1,0 à 6,4 s. 12 s est donc le DOUBLE
+#: du pire succès observé.
+#:
+#: Les 30 s précédentes n'achetaient rien. Aucun succès n'a jamais dépassé
+#: 6,4 s, et deux passes laissées à 40 s n'ont rien rendu : 31 % des réponses
+#: (5 sur 16) sont servies SANS la charge utile du panneau — 1,73-1,75 Mo
+#: contre 1,83-1,93 Mo, sans recouvrement. Ce n'est pas un rendu lent, c'est
+#: une autre réponse, et l'attendre plus longtemps ne la fait pas apparaître.
+PANEL_WAIT_MS = 12000
+
 
 def _url(endpoint: str, tfs: str, *, locale: str) -> str:
     return f"{endpoint}?tfs={tfs}&hl={locale}&gl=FR&curr=EUR"
@@ -1300,6 +1311,76 @@ async def _enrich_timeout_diagnostic(
     error.args = (f"{error} — {diagnose_timeout(html)}",)
 
 
+# Septième drapeau du module. Il ne couvre ni la lecture d'une chaîne (les cinq
+# du blob ds:1) ni le choix du retour (le sixième) : celui-ci annonce qu'une
+# RÉPONSE SANS PANNEAU a été rattrapée.
+_panel_reloaded_warned = False
+
+
+def _warn_panel_reloaded() -> None:
+    """Annonce qu'une réponse sans panneau a été rattrapée par rechargement.
+
+    MESURÉ : 31 % des réponses (5 sur 16, sur 4 routes) arrivent sans la charge
+    utile du panneau. Ce n'est pas de la lenteur — deux passes laissées à 40 s
+    n'ont rien rendu — mais une réponse différente, reconnaissable à sa taille.
+
+    Un rattrapage réussi n'est pas une dégradation : les prix lus sont les
+    bons. Mais le taux mérite d'être visible, parce qu'il vient du serveur et
+    peut changer sans nous. Averti une seule fois par process, comme les six
+    autres, et sans en consommer aucun.
+    """
+    global _panel_reloaded_warned
+    if _panel_reloaded_warned:
+        return
+    _panel_reloaded_warned = True
+    print(
+        "ℹ️  panel:reloaded — réponse sans panneau rattrapée par rechargement. "
+        "Mesuré à 31 % des réponses le 2026-10-10 ; le rattrapage coûte ~4 s "
+        "là où l'attente seule échouait au bout de 30 s "
+        "(information unique par process)."
+    )
+
+
+async def _await_panel(
+    *,
+    wait: Callable[[int], Awaitable[None]],
+    reload_page: Callable[[], Awaitable[None]],
+    budget_ms: int = PANEL_WAIT_MS,
+) -> None:
+    """Attend le panneau, et réessaie UNE fois après rechargement.
+
+    Séparée du transport pour être testable sans navigateur : elle ne connaît
+    que deux opérations, « attendre » et « recharger ». `fetch_html_async`
+    n'est jamais couvert par les tests — il est remplacé par l'injection
+    `fetch=` —, donc la politique de réessai vivrait sans filet si elle restait
+    à l'intérieur.
+
+    MESURÉ : un `reload()` de la même URL dans la MÊME page répare une réponse
+    sans panneau en ~4 s. L'ancien code détruisait le navigateur entier (son
+    `finally`) et laissait l'appelant tout relancer — le rattrapage le plus
+    coûteux possible pour la panne la plus fréquente.
+
+    Effet de bord voulu sur les routes qu'on n'a pas pu mesurer (AQP, CUZ) :
+    une page réellement lente obtient DEUX fenêtres de 12 s plus un
+    rechargement, donc plus de temps qu'avec les 30 s d'avant. Le changement
+    est à la fois plus rapide sur la panne courante et plus tolérant sur le cas
+    lent.
+
+    Un second échec remonte tel quel : c'est l'appelant qui l'enrichit, pour
+    que `type(e).__name__` reste "TimeoutError" à l'identique.
+    """
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    try:
+        await wait(budget_ms)
+        return
+    except PlaywrightTimeoutError:
+        pass
+    _warn_panel_reloaded()
+    await reload_page()
+    await wait(budget_ms)
+
+
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
@@ -1334,7 +1415,11 @@ async def fetch_html_async(url: str, ready: str) -> str:
             page = await context.new_page()
             await page.goto(url, timeout=45000)
             try:
-                await page.locator(ready).first.wait_for(timeout=30000)
+                await _await_panel(
+                    wait=lambda ms: page.locator(ready).first.wait_for(
+                        timeout=ms),
+                    reload_page=lambda: page.reload(timeout=45000),
+                )
             except PlaywrightTimeoutError as e:
                 # Même tag `panel:exception:TimeoutError` pour trois pannes
                 # différentes (cf. diagnose_timeout) : on enrichit le message

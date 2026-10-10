@@ -1,9 +1,13 @@
 """Récupération du panneau, transport injecté — aucun réseau."""
 from pathlib import Path
 
+import pytest
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
 from scrapers.booking_panel import (
     BaggageAllowance, BookingOption, ItineraryRow, PanelResult, SegmentRef,
-    TfsLeg, _enrich_timeout_diagnostic, booking_url, diagnose_timeout,
+    TfsLeg, _await_panel, _enrich_timeout_diagnostic, booking_url,
+    diagnose_timeout,
     fetch_panel_async, is_pinnable, parse_itinerary_rows,
     resolve_return_segments_async, search_url,
 )
@@ -158,9 +162,10 @@ def _reset_return_flag(monkeypatch):
     jamais entre eux » est une contrainte du projet, pas une intention."""
     import scrapers.booking_panel as bp
 
-    for nom in ("_return_rows_dropped_warned", "_chain_blob_warned",
-                "_chain_dropped_warned", "_chain_collision_warned",
-                "_chain_operating_warned", "_chain_facts_warned"):
+    for nom in ("_return_rows_dropped_warned", "_panel_reloaded_warned",
+                "_chain_blob_warned", "_chain_dropped_warned",
+                "_chain_collision_warned", "_chain_operating_warned",
+                "_chain_facts_warned"):
         monkeypatch.setattr(bp, nom, False)
 
 
@@ -513,3 +518,110 @@ async def test_enrich_timeout_diagnostic_leaves_the_error_intact_when_content_fa
 
     assert error.args == original_args
     assert str(error) == "panneau jamais peuplé"
+
+
+class _Attente:
+    """Un faux « attendre » : échoue les `echecs` premières fois.
+
+    Il enregistre les budgets reçus, parce qu'une politique qui réessaie avec
+    le bon nombre d'essais mais le mauvais budget passerait un test qui ne
+    compte que les appels.
+    """
+
+    def __init__(self, echecs):
+        self.echecs, self.appels, self.budgets = echecs, 0, []
+
+    async def __call__(self, ms):
+        self.appels += 1
+        self.budgets.append(ms)
+        if self.appels <= self.echecs:
+            raise PlaywrightTimeoutError("panneau absent")
+
+
+class _Recharge:
+    def __init__(self):
+        self.appels = 0
+
+    async def __call__(self):
+        self.appels += 1
+
+
+async def test_a_panel_that_is_there_is_read_without_reloading(
+    monkeypatch, capsys,
+):
+    """Le cas majoritaire — 11 fois sur 16 — ne doit rien coûter de plus.
+
+    Et le budget passé est vérifié : c'est la seule façon de prouver que la
+    constante MESURÉE est celle qu'on emploie, et non une valeur en dur
+    oubliée à côté.
+    """
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    attente, recharge = _Attente(0), _Recharge()
+    await _await_panel(wait=attente, reload_page=recharge)
+    assert attente.appels == 1
+    assert recharge.appels == 0
+    assert attente.budgets == [bp.PANEL_WAIT_MS] == [12000]
+    assert capsys.readouterr().out == ""
+
+
+async def test_a_response_without_panel_is_recovered_by_one_reload(
+    monkeypatch, capsys,
+):
+    """Le défaut mesuré : 31 % des réponses arrivent sans le panneau.
+
+    Ce n'est pas de la lenteur — deux passes laissées à 40 s n'ont rien rendu
+    — mais une autre réponse. Un rechargement la répare en ~4 s, là où
+    l'ancien code détruisait le navigateur entier.
+    """
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    attente, recharge = _Attente(1), _Recharge()
+    await _await_panel(wait=attente, reload_page=recharge)
+    assert recharge.appels == 1
+    assert attente.appels == 2
+    assert attente.budgets == [bp.PANEL_WAIT_MS, bp.PANEL_WAIT_MS]
+    assert "panel:reloaded" in capsys.readouterr().out
+
+
+async def test_a_second_timeout_propagates_unchanged_for_the_caller(
+    monkeypatch, capsys,
+):
+    """Contrat du module : `type(e).__name__` doit rester "TimeoutError".
+
+    Trois pannes distinctes partagent le tag `panel:exception:TimeoutError`,
+    et c'est l'appelant qui enrichit le message de l'exception EXISTANTE. Une
+    politique qui lèverait son propre type casserait ce diagnostic.
+
+    On vérifie aussi qu'on ne recharge PAS en boucle : un seul rattrapage.
+    """
+    _reset_return_flag(monkeypatch)
+    attente, recharge = _Attente(2), _Recharge()
+    with pytest.raises(PlaywrightTimeoutError) as leve:
+        await _await_panel(wait=attente, reload_page=recharge)
+    assert type(leve.value).__name__ == "TimeoutError"
+    assert recharge.appels == 1
+    assert attente.appels == 2
+
+
+async def test_panel_reloaded_warns_once_and_spares_its_siblings(
+    monkeypatch, capsys,
+):
+    """Deux rattrapages, un seul message — et aucun des six autres
+    drapeaux n'a bougé. Un test qui ne rattraperait qu'une fois passerait
+    contre une implémentation qui annonce à chaque fois."""
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    for _ in range(2):
+        await _await_panel(wait=_Attente(1), reload_page=_Recharge())
+    sorties = capsys.readouterr().out
+    assert sorties.count("panel:reloaded") == 1
+
+    assert bp._panel_reloaded_warned is True
+    for nom in ("_return_rows_dropped_warned", "_chain_blob_warned",
+                "_chain_dropped_warned", "_chain_collision_warned",
+                "_chain_operating_warned", "_chain_facts_warned"):
+        assert getattr(bp, nom) is False, nom
