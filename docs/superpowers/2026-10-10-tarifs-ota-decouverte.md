@@ -21,10 +21,10 @@ Le nombre de vendeurs dépend d'une **interaction** entre deux facteurs.
 Aucun des deux ne suffit seul — et c'est pour ça que la journée a été longue.
 
 | session Google | `navigator.webdriver` | vendeurs | meilleur prix |
-|---|---|---|---|
-| oui | `True` (geckodriver) | 4 | 571 € |
-| non | `False` (stealth) | 4 | 571 € |
-| **oui** | **`False`** (stealth) | **13** | **471 €** |
+| -------------- | --------------------- | -------- | ------------- |
+| oui            | `True` (geckodriver)  | 4        | 571 €         |
+| non            | `False` (stealth)     | 4        | 571 €         |
+| **oui**        | **`False`** (stealth) | **13**   | **471 €**     |
 
 La configuration qui marche, et la seule mesurée qui le fasse :
 

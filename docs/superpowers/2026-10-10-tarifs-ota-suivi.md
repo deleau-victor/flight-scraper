@@ -10,11 +10,11 @@ c'est-à-dire précisément ce que le scraper existe pour trouver. Journée du
 Le nombre de vendeurs dépend d'une **interaction** entre deux facteurs. Aucun
 des deux ne suffit seul.
 
-| session Google | `navigator.webdriver` | vendeurs | meilleur prix |
-|---|---|---|---|
-| oui | `True` (geckodriver) | 4 | 571 € |
-| non | `False` (stealth) | 4 | 571 € |
-| **oui** | **`False`** (stealth) | **13** | **471 €** (eDreams) |
+| session Google | `navigator.webdriver` | vendeurs | meilleur prix       |
+| -------------- | --------------------- | -------- | ------------------- |
+| oui            | `True` (geckodriver)  | 4        | 571 €               |
+| non            | `False` (stealth)     | 4        | 571 €               |
+| **oui**        | **`False`** (stealth) | **13**   | **471 €** (eDreams) |
 
 La configuration qui rend le panneau complet, et c'est la seule mesurée qui le
 fasse : Playwright **firefox** + `launch_persistent_context` sur un profil
