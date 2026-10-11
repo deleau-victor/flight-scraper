@@ -1451,9 +1451,9 @@ async def _await_panel(
 #: au scraper de le faire à chaque passe.
 PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
 
-#: Les cookies de consentement RGPD, nécessaires seulement en anonyme : un
-#: profil préparé les porte déjà. Sans eux, /booking redirige vers
-#: consent.google.com et le panneau n'existe jamais.
+#: Les cookies de consentement RGPD. Sans eux, /booking redirige vers
+#: consent.google.com et le panneau n'existe jamais — mesuré : 0 ligne
+#: vendeur, et l'URL finale part sur consent.google.com/m.
 CONSENTEMENT = (
     {"name": "CONSENT", "value": "YES+cb.20210720-07-p0.en+FX+410",
      "domain": ".google.com", "path": "/"},
@@ -1530,6 +1530,46 @@ def _choisir_profil(
     return valeur
 
 
+_session_inoperante_warned = False
+
+
+def _warn_session_inoperante() -> None:
+    """Annonce qu'un profil est là mais que sa session ne porte plus.
+
+    C'est le risque résiduel du transport authentifié, et il est SILENCIEUX
+    par construction : quand Google fait tourner les cookies, le profil
+    existe toujours — donc `profil:absent` ne se déclenche pas — le panneau
+    reste bien formé, et ses prix restent justes. Seul le nombre de vendeurs
+    chute, et il fluctue de 3 à 13 d'une réponse à l'autre : il ne peut donc
+    pas servir de signal.
+    """
+    global _session_inoperante_warned
+    if _session_inoperante_warned:
+        return
+    _session_inoperante_warned = True
+    print(f"⚠️  profil:inopérant — un profil est configuré ({PROFIL_ENV}) "
+          "mais Google sert le panneau appauvri : la session a probablement "
+          "expiré. ~4 vendeurs au lieu de ~13. Reprépare le profil depuis "
+          "un Firefox connecté (avertissement unique par process).")
+
+
+def _session_inoperante(html: str) -> bool:
+    """Le gabarit PAUVRE a-t-il été servi ?
+
+    `div.UUyzUc` ne vit que sur lui : le gabarit riche parente les mêmes
+    lignes `div.gN1nAc` sous `.AnvSgb` et `.VUq8W`, et `div.UUyzUc` y est
+    absent. Mesuré des deux côtés le 2026-10-10 — présent une fois sur les
+    réponses à 4 vendeurs, et `querySelector("div.UUyzUc")` rend `null` sur
+    celles à 13.
+
+    Teste l'ÉLÉMENT, jamais la chaîne : le nom de classe figure dans les
+    feuilles de style des DEUX gabarits, donc `"UUyzUc" in html` est vrai
+    partout et ne prouve rien. C'est exactement la faute qui a coûté deux
+    conclusions fausses le 2026-10-10.
+    """
+    return LexborHTMLParser(html).css_first("div.UUyzUc") is not None
+
+
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
@@ -1569,8 +1609,14 @@ async def fetch_html_async(url: str, ready: str) -> str:
             )
             try:
                 await stealth.apply_stealth_async(context)
-                if profil is None:
-                    await context.add_cookies(list(CONSENTEMENT))
+                # Injectés dans TOUS les cas, pas seulement en anonyme. Un
+                # profil préparé les porte normalement, mais un profil
+                # incomplet — ou périmé au point de les avoir perdus —
+                # partirait sur consent.google.com et le panneau n'existerait
+                # jamais : panne obscure là où deux cookies la suppriment.
+                # Réécrire un consentement déjà accordé par une valeur
+                # équivalente est sans effet.
+                await context.add_cookies(list(CONSENTEMENT))
                 page = await context.new_page()
                 await page.goto(url, timeout=45000)
                 try:
@@ -1589,7 +1635,14 @@ async def fetch_html_async(url: str, ready: str) -> str:
                     # à la place de `e`.
                     await _enrich_timeout_diagnostic(e, page.content)
                     raise
-                return await page.content()
+                html = await page.content()
+                # Un profil présent dont la session ne porte plus est la
+                # seule panne de ce transport qui ne lève ni ne manque
+                # rien : on la nomme ici, où l'on sait encore qu'un profil
+                # a été demandé.
+                if profil is not None and _session_inoperante(html):
+                    _warn_session_inoperante()
+                return html
             finally:
                 await context.close()
 

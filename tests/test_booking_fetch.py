@@ -164,7 +164,7 @@ def _reset_return_flag(monkeypatch):
 
     for nom in ("_return_rows_dropped_warned", "_panel_reloaded_warned",
                 "_profil_non_configure_warned", "_profil_introuvable_warned",
-                "_panel_self_transfer_warned",
+                "_panel_self_transfer_warned", "_session_inoperante_warned",
                 "_chain_blob_warned", "_chain_dropped_warned",
                 "_chain_collision_warned", "_chain_operating_warned",
                 "_chain_facts_warned"):
@@ -808,3 +808,54 @@ def test_le_drapeau_self_transfer_est_unique_par_process(monkeypatch, capsys):
     for _ in range(3):
         bp._nom_vendeur("eSkySeparate tickets booked together")
     assert capsys.readouterr().out.count("panel:self-transfer") == 1
+
+
+# ─── Un profil périmé est la seule panne qui ne lève ni ne manque rien ───
+
+def test_session_inoperante_reconnait_le_gabarit_pauvre():
+    """`div.UUyzUc` ne vit que sur le gabarit à 4 vendeurs."""
+    import scrapers.booking_panel as bp
+
+    assert bp._session_inoperante(
+        _panel_rows(_GOOD_ROW.format(vendor="lastminute.com", price="571")))
+
+
+def test_session_inoperante_accepte_le_gabarit_riche():
+    """Le gabarit riche parente les mêmes lignes sous `.AnvSgb` : mesuré le
+    2026-10-10, `querySelector("div.UUyzUc")` y rend `null`."""
+    import scrapers.booking_panel as bp
+
+    html = ('<div class="AnvSgb">'
+            + _GOOD_ROW.format(vendor="eDreams", price="471")
+            + "</div>")
+    assert bp._session_inoperante(html) is False
+
+
+def test_session_inoperante_ignore_le_nom_de_classe_dans_une_feuille_de_style():
+    """Le nom de classe figure dans le CSS des DEUX gabarits.
+
+    `"UUyzUc" in html` est donc vrai même sur une page riche — c'est la
+    faute qui a coûté deux conclusions fausses le 2026-10-10, et le seul
+    garde-fou est de compter des ÉLÉMENTS.
+    """
+    import scrapers.booking_panel as bp
+
+    html = ('<style>.UUyzUc{display:flex}.gN1nAc{padding:0}</style>'
+            '<div class="AnvSgb">'
+            + _GOOD_ROW.format(vendor="eDreams", price="471")
+            + "</div>")
+    assert "UUyzUc" in html                      # la chaîne est bien là
+    assert bp._session_inoperante(html) is False  # l'élément, non
+
+
+def test_le_drapeau_de_session_inoperante_est_unique_par_process(
+    monkeypatch, capsys,
+):
+    import scrapers.booking_panel as bp
+
+    _reset_return_flag(monkeypatch)
+    for _ in range(3):
+        bp._warn_session_inoperante()
+    sortie = capsys.readouterr().out
+    assert sortie.count("profil:inopérant") == 1
+    assert bp.PROFIL_ENV in sortie
