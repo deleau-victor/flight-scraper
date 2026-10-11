@@ -93,6 +93,46 @@ sous-projet 1. Mais il change la nature du fichier de recherche : c'est le
 
 ---
 
+## Le contrat d'entrée
+
+Le fichier de recherche n'est pas une commodité de ligne de commande : c'est
+l'interface avec l'API .NET, et il est versionné dès la v1.
+
+```json
+{
+  "contract": "search/v1",
+  "start_date": "2027-04-28",
+  "end_date": "2027-05-21",
+  "durations": [21, 22, 23, 24, 25, 26, 27],
+  "departure_weekdays": ["wed", "thu", "fri", "sat"],
+  "return_weekdays": ["fri", "sat", "sun", "mon"],
+  "departure_airports": ["CDG", "ORY", "BVA", "CRL", "BRU"],
+  "arrival_airports": ["LIM", "CUZ", "AQP"],
+  "max_duration_hours": 30,
+  "min_price": 200,
+  "max_price": 5000,
+  "baggage": "checked"
+}
+```
+
+**Les jours sont des noms, et c'est une décision de correction.** Aujourd'hui
+`ALLOWED_DEPARTURE_WEEKDAYS = [2, 3, 4, 5]` suit `date.weekday()` en Python :
+**lundi = 0**. Or `System.DayOfWeek` en .NET vaut **dimanche = 0**. Un contrat
+transportant des entiers décalerait tous les jours autorisés d'une case, **en
+silence** : les deux côtés trouveraient leurs valeurs parfaitement légales, et
+aucune validation ne pourrait l'attraper. Le programme rendrait simplement des
+résultats pour les mauvais jours — un bug qui survit des mois parce qu'il ne
+casse rien. Des noms rendent l'erreur impossible, et la conversion vers
+l'index Python vit en un seul endroit, testable.
+
+**Nommage en anglais, des deux côtés.** Le contrat et `SearchParams` sont en
+anglais. Les 38 champs français de `FlightOffer` (`prix_billet`, `duree_min`,
+`escale`…) migrent vers l'anglais **au sous-projet 3**, porté par la création
+du schéma de base : renommer est gratuit au moment où l'on définit des
+colonnes, alors que ce serait un commit de pur brassage fait séparément.
+
+---
+
 ## Sous-projet 1 — Paramètres de recherche et contrat d'entrée
 
 **Livre :**
@@ -135,7 +175,9 @@ onze modes ad hoc de `main.py`.
 
 **Livre :** le schéma (recherches, runs, offres, progression, historique de
 prix), la boucle de worker avec `SKIP LOCKED`, l'adaptateur ligne →
-`SearchParams`, et le remplacement du CSV comme médium entre phases.
+`SearchParams`, le remplacement du CSV comme médium entre phases, et la
+**migration des 38 champs de `FlightOffer` vers l'anglais** — portée ici parce
+que le renommage est gratuit au moment de définir les colonnes.
 
 **Dépend de 1** (jeu de champs figé) **et de 2** (un run a une identité et
 rend un résultat structuré).
@@ -212,14 +254,25 @@ Ce sont eux qui se perdent le plus vite.
     correction pendant un refactor précédent ; et leur fonction est
     aujourd'hui mieux assurée par des sondes jetables.
 
+11. **Nommage en anglais, contrat compris.** Le contrat et `SearchParams`
+    naissent en anglais ; `FlightOffer` migre au sous-projet 3, porté par la
+    création du schéma. Évite une couche de traduction, et donc un endroit de
+    plus où un nom peut diverger entre les deux dépôts.
+
+12. **Les jours de semaine voyagent en noms, pas en entiers.** Python compte
+    lundi = 0 (`date.weekday()`), .NET dimanche = 0 (`System.DayOfWeek`). Des
+    entiers décaleraient tout d'une case sans qu'aucune validation ne puisse
+    le voir.
+
 ### Frontière entre recherche et déploiement
 
 Règle retenue : **un paramètre de recherche est ce qu'un utilisateur
 choisit ; un réglage de déploiement est ce que la réalité impose.**
 
-**Dans `SearchParams` (11 champs) :** `date_debut`, `date_fin`, `durees`,
-`jours_depart`, `jours_retour`, `aeroports_depart`, `aeroports_arrivee`,
-`duree_max_heures`, `prix_min`, `prix_max`, `bagage`.
+**Dans `SearchParams` (11 champs, en anglais) :** `start_date`, `end_date`,
+`durations`, `departure_weekdays`, `return_weekdays`, `departure_airports`,
+`arrival_airports`, `max_duration_hours`, `min_price`, `max_price`,
+`baggage`.
 
 **Hors de l'objet, avec leur raison :**
 
