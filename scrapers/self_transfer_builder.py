@@ -15,10 +15,11 @@ from config import (
     PARALLEL_WORKERS,
 )
 from models import FlightOffer
+from trip_adapter import to_legacy_combos
 from utils import (
     parse_price, parse_duration_to_minutes, format_duration,
     calculate_layover_minutes,
-    calculate_score, generate_combinations, min_layover_minutes,
+    calculate_score, min_layover_minutes,
 )
 from cache import get_one_way_cache, save_one_way_cache
 
@@ -352,10 +353,13 @@ def try_combinations(
     return valid_offers
 
 
-def _target_combos(google_flights_results: list[FlightOffer] | None) -> list[tuple]:
+def _target_combos(
+    google_flights_results: list[FlightOffer] | None, request,
+) -> list[tuple]:
     """Combos à explorer : les meilleurs du run Google, ou un échantillon."""
     if not google_flights_results:
-        combos = generate_combinations()[:SELF_TRANSFER_MAX_COMBOS]
+        combos = to_legacy_combos(
+            request.candidates())[:SELF_TRANSFER_MAX_COMBOS]
         print(f"📊 {len(combos)} combinaisons (échantillon)\n")
         return combos
 
@@ -379,6 +383,7 @@ def _target_combos(google_flights_results: list[FlightOffer] | None) -> list[tup
 
 async def run_self_transfer_builder_async(
     google_flights_results: list[FlightOffer] | None,
+    request,
     hubs: list[str],
 ) -> list[FlightOffer]:
     """Trois passes : collect (pur) → fetch (réseau, parallèle) → combine (pur)."""
@@ -391,7 +396,7 @@ async def run_self_transfer_builder_async(
         return []
     print(f"🛰️  Hubs : {hubs}")
 
-    combos = _target_combos(google_flights_results)
+    combos = _target_combos(google_flights_results, request)
     if not combos:
         print("⚠️  Aucun combo à explorer → self-transfer sauté.")
         return []
@@ -422,10 +427,13 @@ async def run_self_transfer_builder_async(
 
 
 def run_self_transfer_builder(
-    google_flights_results: list[FlightOffer] | None = None,
+    google_flights_results: list[FlightOffer] | None,
+    request,
+    *,
     hubs: list[str] | None = None,
 ) -> list[FlightOffer]:
     """Wrapper sync. `hubs=None` → `SELF_TRANSFER_HUBS` s'il est défini, sinon []."""
     if hubs is None:
         hubs = list(SELF_TRANSFER_HUBS or [])
-    return asyncio.run(run_self_transfer_builder_async(google_flights_results, hubs))
+    return asyncio.run(
+        run_self_transfer_builder_async(google_flights_results, request, hubs))

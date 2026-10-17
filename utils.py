@@ -3,10 +3,6 @@
 import re
 from datetime import date, datetime, timedelta
 from config import (
-    START_DATE, END_DATE, TRIP_DURATIONS,
-    ALLOWED_DEPARTURE_WEEKDAYS, ALLOWED_RETURN_WEEKDAYS,
-    DEPARTURE_AIRPORTS,
-    ARRIVAL_AIRPORTS,
     COST_PER_HOUR_OVER_REF, DURATION_REFERENCE_HOURS,
     COST_PER_EXTRA_STOP, SELF_TRANSFER_PENALTY,
 )
@@ -250,22 +246,6 @@ def calculate_score(
 
     return (prix + duree_penalty + escale_penalty + self_transfer_pen
             + baggage_penalty)
-
-
-def generate_combinations() -> list[tuple]:
-    """Génère les (date_aller, date_retour, duration, dep, arrival) valides"""
-    combos = []
-    current = START_DATE
-    while current <= END_DATE:
-        if current.weekday() in ALLOWED_DEPARTURE_WEEKDAYS:
-            for duration in TRIP_DURATIONS:
-                return_date = current + timedelta(days=duration)
-                if return_date.weekday() in ALLOWED_RETURN_WEEKDAYS:
-                    for dep in DEPARTURE_AIRPORTS:
-                        for arrival in ARRIVAL_AIRPORTS:
-                            combos.append((current, return_date, duration, dep, arrival))
-        current += timedelta(days=1)
-    return combos
 
 
 # Google concatène « <durée> <IATA><nom complet de l'aéroport> » dans la cellule

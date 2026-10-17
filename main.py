@@ -91,7 +91,7 @@ def enrich_with_booking_panels(final: list) -> list:
     return enriched
 
 
-def _run_phase1_then_phase2() -> list:
+def _run_phase1_then_phase2(request) -> list:
     """Phase 1 (calendar matrix) → filter → top-N → Phase 2 (fast-flights ciblé)."""
     from prefilter import prefilter_routes_async
     from scrapers.calendar_picker_scraper import (
@@ -120,22 +120,23 @@ def _run_phase1_then_phase2() -> list:
               "ALLOWED_RETURN_WEEKDAYS, TRIP_DURATIONS, MIN/MAX_PRICE.")
         return []
 
-    return run_google_flights_scraper(combos_override=combos)
+    return run_google_flights_scraper(request, combos_override=combos)
 
 
-def main():
+def main(request):
     """Run complet : Phase 1 calendar → Phase 2 fast-flights → self-transfer → ranking"""
     os.makedirs(DATA_DIR, exist_ok=True)
 
     if USE_CALENDAR_PHASE:
-        google_results = _run_phase1_then_phase2()
+        google_results = _run_phase1_then_phase2(request)
     else:
-        google_results = run_google_flights_scraper()
+        google_results = run_google_flights_scraper(request)
 
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
     print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
 
-    self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
+    self_transfer_results = run_self_transfer_builder(
+        google_results, request, hubs=resolve_hubs())
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
@@ -148,13 +149,14 @@ def main():
     print(f"\n\n✅ Terminé. CSVs disponibles dans {DATA_DIR}/")
 
 
-def main_legacy():
+def main_legacy(request):
     """Pipeline legacy : skip Phase 1, fast-flights sur toutes les combinaisons."""
     os.makedirs(DATA_DIR, exist_ok=True)
-    google_results = run_google_flights_scraper()
+    google_results = run_google_flights_scraper(request)
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
 
-    self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
+    self_transfer_results = run_self_transfer_builder(
+        google_results, request, hubs=resolve_hubs())
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
@@ -163,7 +165,7 @@ def main_legacy():
     print_final_report(final)
 
 
-def main_calendar_only():
+def main_calendar_only(request):
     """Phase 1 seule. Dump CSV des cellules brutes (debug / scouting)."""
     import csv
     from prefilter import prefilter_routes_async
@@ -193,13 +195,13 @@ def main_calendar_only():
     print(f"\n💾 {len(cells)} cellules sauvées dans {out_path}")
 
 
-def main_google_only():
+def main_google_only(request):
     os.makedirs(DATA_DIR, exist_ok=True)
 
     if USE_CALENDAR_PHASE:
-        google_results = _run_phase1_then_phase2()
+        google_results = _run_phase1_then_phase2(request)
     else:
-        google_results = run_google_flights_scraper()
+        google_results = run_google_flights_scraper(request)
 
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
     print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
@@ -223,7 +225,7 @@ def main_google_only():
     print_final_report(final)
 
 
-def main_self_transfer_only():
+def main_self_transfer_only(request):
     google_results = load_flights_from_csv(GOOGLE_FLIGHTS_CSV)
     if not google_results:
         print("❌ Pas de CSV Google Flights, lance d'abord le run complet ou --google-only")
@@ -236,7 +238,8 @@ def main_self_transfer_only():
         msg += f" ({dropped} filtrés hors config)"
     print(msg)
 
-    self_transfer_results = run_self_transfer_builder(google_results, hubs=resolve_hubs())
+    self_transfer_results = run_self_transfer_builder(
+        google_results, request, hubs=resolve_hubs())
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
@@ -245,7 +248,7 @@ def main_self_transfer_only():
     print_final_report(final)
 
 
-def main_from_csv():
+def main_from_csv(request):
     google_results = load_flights_from_csv(GOOGLE_FLIGHTS_CSV)
     self_transfer_results = load_flights_from_csv(SELF_TRANSFER_CSV)
 
@@ -359,5 +362,5 @@ if __name__ == "__main__":
         sys.exit(cli.EXIT_UNSUPPORTED)
 
     mode = next((a for a in argv if a in modes), None)
-    (modes[mode] if mode else main)()
+    (modes[mode] if mode else main)(request)
     sys.exit(0)

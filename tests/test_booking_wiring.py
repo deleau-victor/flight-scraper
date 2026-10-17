@@ -10,6 +10,7 @@ dépôt réel — les noms réels sont `flight_to_offer`
 from datetime import date
 
 from scrapers.fast_flights_scraper import flight_to_offer
+from tests.test_search_request import requete_aller_retour
 
 
 class FakeFlight:
@@ -151,7 +152,7 @@ def test_main_enriches_the_final_ranking_before_reporting(monkeypatch):
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
-    main.main()
+    main.main(requete_aller_retour())
 
     assert seen["final"] == ["enriched"]
 
@@ -171,7 +172,7 @@ def test_main_legacy_enriches_the_final_ranking_before_reporting(monkeypatch):
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
-    main.main_legacy()
+    main.main_legacy(requete_aller_retour())
 
     assert seen["final"] == ["enriched"]
 
@@ -191,7 +192,7 @@ def test_main_google_only_enriches_the_final_ranking_before_reporting(monkeypatc
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
-    main.main_google_only()
+    main.main_google_only(requete_aller_retour())
 
     assert seen["final"] == ["enriched"]
 
@@ -211,7 +212,7 @@ def test_main_self_transfer_only_enriches_the_final_ranking_before_reporting(mon
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
-    main.main_self_transfer_only()
+    main.main_self_transfer_only(requete_aller_retour())
 
     assert seen["final"] == ["enriched"]
 
@@ -247,7 +248,7 @@ def test_main_from_csv_does_not_enrich(monkeypatch, capsys):
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
-    main.main_from_csv()
+    main.main_from_csv(requete_aller_retour())
 
     assert seen["final"] == ["raw"]
     assert "sans enrichissement" in capsys.readouterr().out

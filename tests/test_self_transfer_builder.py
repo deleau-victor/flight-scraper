@@ -17,5 +17,7 @@ def test_run_self_transfer_builder_skips_when_no_hubs_configured(monkeypatch, ca
     """
     monkeypatch.setattr(self_transfer_builder, "SELF_TRANSFER_HUBS", None)
 
-    assert run_self_transfer_builder([]) == []
+    from tests.test_search_request import requete_aller_retour
+
+    assert run_self_transfer_builder([], requete_aller_retour()) == []
     assert "⚠️" in capsys.readouterr().out

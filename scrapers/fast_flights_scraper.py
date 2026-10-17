@@ -18,10 +18,11 @@ from config import (
     PARALLEL_WORKERS, USE_CACHE, USE_PREFILTER,
 )
 from models import FlightOffer
+from trip_adapter import to_legacy_combos
 from utils import (
     parse_price, parse_duration_to_minutes, format_duration,
     infer_layover,
-    calculate_score, generate_combinations,
+    calculate_score,
 )
 from cache import get_round_trip_cache, save_round_trip_cache, cache_stats
 from prefilter import prefilter_routes_async, is_date_in_hot_zones
@@ -370,6 +371,7 @@ async def process_combo(
 
 
 async def run_google_flights_scraper_async(
+    request,
     combos_override: list | None = None,
 ) -> list[FlightOffer]:
     global _semaphore
@@ -387,7 +389,7 @@ async def run_google_flights_scraper_async(
         if USE_PREFILTER:
             valid_routes = await prefilter_routes_async()
 
-        all_combos = generate_combinations()
+        all_combos = to_legacy_combos(request.candidates())
 
         if valid_routes:
             combos = []
@@ -449,6 +451,9 @@ async def run_google_flights_scraper_async(
     return results
 
 
-def run_google_flights_scraper(combos_override: list | None = None) -> list[FlightOffer]:
+def run_google_flights_scraper(
+    request, *, combos_override: list | None = None,
+) -> list[FlightOffer]:
     """Wrapper sync"""
-    return asyncio.run(run_google_flights_scraper_async(combos_override))
+    return asyncio.run(
+        run_google_flights_scraper_async(request, combos_override))

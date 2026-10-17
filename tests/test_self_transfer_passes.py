@@ -4,6 +4,7 @@ from datetime import date
 
 from scrapers import self_transfer_builder
 from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async, combine_offers
+from tests.test_search_request import requete_aller_retour
 
 COMBO_A = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
 COMBO_B = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "CUZ")
@@ -432,7 +433,8 @@ async def test_full_pipeline_without_network(monkeypatch):
 def test_run_self_transfer_builder_without_hub_does_not_raise():
     from scrapers.self_transfer_builder import run_self_transfer_builder
 
-    assert run_self_transfer_builder([], hubs=[]) == []
+    assert run_self_transfer_builder(
+        [], requete_aller_retour(), hubs=[]) == []
 
 
 def test_resolve_hubs_honours_explicit_override(monkeypatch, capsys):
@@ -517,13 +519,13 @@ def test_main_passes_resolved_hubs_to_self_transfer_builder(monkeypatch):
 
     seen = {}
 
-    def fake_builder(google_results, hubs=None):
+    def fake_builder(google_results, request, hubs=None):
         seen["hubs"] = hubs
         return []
 
     monkeypatch.setattr(main, "run_self_transfer_builder", fake_builder)
 
-    main.main()
+    main.main(requete_aller_retour())
 
     assert seen["hubs"] == ["MAD", "BCN"]
 
@@ -541,13 +543,13 @@ def test_main_legacy_passes_resolved_hubs_to_self_transfer_builder(monkeypatch):
 
     seen = {}
 
-    def fake_builder(google_results, hubs=None):
+    def fake_builder(google_results, request, hubs=None):
         seen["hubs"] = hubs
         return []
 
     monkeypatch.setattr(main, "run_self_transfer_builder", fake_builder)
 
-    main.main_legacy()
+    main.main_legacy(requete_aller_retour())
 
     assert seen["hubs"] == ["MAD", "BCN"]
 
@@ -567,13 +569,13 @@ def test_main_self_transfer_only_passes_resolved_hubs_to_self_transfer_builder(
 
     seen = {}
 
-    def fake_builder(google_results, hubs=None):
+    def fake_builder(google_results, request, hubs=None):
         seen["hubs"] = hubs
         return []
 
     monkeypatch.setattr(main, "run_self_transfer_builder", fake_builder)
 
-    main.main_self_transfer_only()
+    main.main_self_transfer_only(requete_aller_retour())
 
     assert seen["hubs"] == ["MAD", "BCN"]
 
