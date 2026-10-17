@@ -183,6 +183,41 @@ def get_one_way_cache(date_dep: date, from_ap: str, to_ap: str):
         return None
 
 
+def _chemin_leg(query) -> str:
+    """Fichier d'une requête de tronçon.
+
+    La clé vient du TYPE (`LegQuery.cle_cache`) et non d'une composition
+    locale : c'est ce qui garantit qu'un aller simple et un aller-retour de
+    mêmes dates ne peuvent pas se percuter. Les `:` sont remplacés parce
+    qu'ils ne sont pas portables en nom de fichier.
+    """
+    return f"{ONE_WAY_CACHE}/{query.cle_cache.replace(':', '_')}.json"
+
+
+def get_leg_cache(query):
+    """Vols en cache pour cette requête, ou `None` si jamais écrite.
+
+    `None` et `[]` sont DISTINCTS : « aucun vol » est un résultat qui a
+    coûté une requête, et le recacher évite de la repayer.
+    """
+    _ensure_cache_dirs()
+    filepath = _chemin_leg(query)
+    if not os.path.exists(filepath):
+        return None
+    with open(filepath, encoding="utf-8") as f:
+        data = json.load(f)
+    if not _is_cache_valid(data.get("cached_at", "")):
+        return None
+    return data.get("flights", [])
+
+
+def save_leg_cache(query, flights: list) -> None:
+    _ensure_cache_dirs()
+    with open(_chemin_leg(query), "w", encoding="utf-8") as f:
+        json.dump({"cached_at": datetime.now().isoformat(),
+                   "flights": flights}, f, default=str)
+
+
 def save_one_way_cache(date_dep: date, from_ap: str, to_ap: str, flights: list):
     _ensure_cache_dirs()
     key = _one_way_key(date_dep, from_ap, to_ap)
