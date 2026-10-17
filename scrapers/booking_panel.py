@@ -1137,10 +1137,12 @@ def offer_booking_url(offer, *, locale: str) -> str:
 
 def self_transfer_legs(
     offer, tickets: Sequence[Sequence[Sequence[SegmentRef]]],
-) -> tuple[TfsLeg, ...]:
-    """Les tronçons d'une offre self-transfer, ou `()` si la chaîne ne tient pas.
+) -> tuple[tuple[TfsLeg, ...], ...]:
+    """Les BILLETS d'une offre self-transfer, ou `()` si la chaîne ne tient pas.
 
-    Un billet par tronçon : leurs extrémités sont celles de leurs segments,
+    Rend un groupe de tronçons par billet : un court-courrier en porte un,
+    un long-courrier aller-retour en porte deux. Les extrémités de chaque
+    tronçon sont celles de ses segments,
     donc c'est la CHAÎNE qui doit couvrir le voyage — contiguë, fermée sur
     l'aéroport de départ de l'offre, et passant par son aéroport d'arrivée.
     Une chaîne qui ne le fait pas décrit un AUTRE voyage : le tarifer ou
@@ -1150,13 +1152,21 @@ def self_transfer_legs(
     celui du prix (`tickets_for_offer`) : une garde réécrite d'un côté
     divergerait de l'autre, et c'est le classement qui serait faux.
     """
-    legs = tuple(
-        TfsLeg(
-            date=t[0][0].date, from_iata=t[0][0].from_iata,
-            to_iata=t[0][-1].to_iata, segments=t[0],
+    # Un groupe de tronçons par BILLET, et TOUS les tronçons du billet.
+    # Ne lire que `t[0]` perdait le retour d'un billet aller-retour : la
+    # chaîne cessait d'être contiguë, la garde rendait `()`, et chaque
+    # offre self-transfer se retrouvait sans lien de réservation ni remise
+    # OTA. Le groupement est conservé parce que c'est lui qui dit ce qui
+    # s'achète d'un bloc — un billet A/R se tarife en `round-trip`.
+    billets = tuple(
+        tuple(
+            TfsLeg(date=tronc[0].date, from_iata=tronc[0].from_iata,
+                   to_iata=tronc[-1].to_iata, segments=tronc)
+            for tronc in t
         )
         for t in tickets
     )
+    legs = tuple(leg for billet in billets for leg in billet)
     if not legs:
         return ()
     chained = all(a.to_iata == b.from_iata for a, b in zip(legs, legs[1:]))
@@ -1172,7 +1182,7 @@ def self_transfer_legs(
              and any(l.to_iata == offer.to_airport for l in legs))
     if not (chained and intact and spans):
         return ()
-    return legs
+    return billets
 
 
 def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
@@ -1197,12 +1207,18 @@ def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
         )
 
     if offer.self_transfer:
-        legs = self_transfer_legs(offer, out_tickets)
-        if not legs:
+        billets = self_transfer_legs(offer, out_tickets)
+        if not billets:
             return ()
+        # Un lien par BILLET, et le long-courrier s'ouvre en aller-retour :
+        # le lier en deux allers simples afficherait deux fois la surtaxe
+        # unidirectionnelle que ce montage existe pour éviter.
         return tuple(
-            booking_url(build_tfs([leg], trip="one-way"), locale=locale)
-            for leg in legs
+            booking_url(
+                build_tfs(list(billet),
+                          trip="round-trip" if len(billet) > 1 else "one-way"),
+                locale=locale)
+            for billet in billets
         )
 
     outbound = leg_of(out_tickets[0][0], offer.from_airport, offer.to_airport)
@@ -1247,11 +1263,20 @@ def is_pinnable(leg: TfsLeg) -> bool:
     )
 
 
-#: Une heure telle que Google la sert. `\s*` est OBLIGATOIRE et non
-#: cosmétique : l'espace avant AM/PM est U+202F (espace fine insécable),
-#: que `\s` couvre mais qu'une espace littérale ne couvre pas. Mesuré le
-#: 2026-10-17 sur une page de retours réelle.
-_HEURE_RE = re.compile(r"\d{1,2}:\d{2}\s*(?:AM|PM)")
+#: Un horaire COMPLET tel que `span.eoY5cb` le porte : heure, « on », et
+#: date courte — « 8:00 AM on Fri, Nov 20 ». C'est exactement le format
+#: qu'attend `parse_time_str`, qui coupe sur « on ».
+#:
+#: On ne balaie PAS le texte du nœud à la recherche d'heures nues : Google
+#: écrit chaque horaire trois fois (span visible, `role="text"`, span
+#: caché), si bien qu'une extraction par indice positionnel prend deux
+#: copies du départ et croit tenir l'arrivée. Mesuré sur
+#: `google_flights_chains.html` : six horaires pour deux valeurs.
+#:
+#: Les `\s` sont obligatoires et non cosmétiques : Google sépare par U+202F
+#: (fine insécable) et U+00A0 (insécable), que `strptime` refuse toutes
+#: deux. D'où la normalisation à l'espace ordinaire au moment de la lecture.
+_HORAIRE_RE = re.compile(r"\d{1,2}:\d{2}\s*(?:AM|PM)\s*on\s*\w{3},\s*\w{3}\s*\d{1,2}")
 
 
 @dataclass(frozen=True)
@@ -1265,13 +1290,19 @@ class ItineraryRow:
     """
     price: float | None
     segments: tuple[SegmentRef, ...]
-    #: Les deux premiers horaires de la ligne, dans l'ordre où Google les
-    #: écrit, NORMALISÉS à l'espace ordinaire pour que `strptime` les
-    #: accepte. `None` quand la ligne n'en porte pas deux de lisibles :
-    #: c'est une donnée absente, pas une donnée défavorable, et l'appelant
-    #: décide de son importance.
-    heure_depart: str | None = None
-    heure_arrivee: str | None = None
+    #: Départ et arrivée, COMPLETS et DATÉS — « 8:00 AM on Fri, Nov 20 » —
+    #: normalisés à l'espace ordinaire pour que `strptime` les accepte.
+    #:
+    #: La DATE est load-bearing et non décorative : un long-courrier vers
+    #: l'est atterrit le lendemain, donc reconstruire l'arrivée à partir de
+    #: la date de départ produit une arrivée antérieure au départ — et une
+    #: correspondance calculée à l'envers.
+    #:
+    #: `None` quand la ligne n'en porte pas deux de lisibles : c'est une
+    #: donnée absente, pas une donnée défavorable, et l'appelant décide de
+    #: son importance.
+    depart_date_heure: str | None = None
+    arrivee_date_heure: str | None = None
 
 
 def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
@@ -1313,16 +1344,22 @@ def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
                 segments[0], extract_layover_codes(cell.text() if cell else ""),
             )
             segments = chains.get(key, segments)
-        heures = [
-            # U+202F → espace ordinaire : `strptime` attend la seconde.
-            " ".join(h.split())
-            for h in _HEURE_RE.findall(node.text() or "")
-        ]
-        assez = len(heures) >= 2
+        # Lus dans les spans STRUCTURÉS et non dans le texte aplati : c'est
+        # ce qui distingue le départ de l'arrivée, là où le texte du nœud
+        # répète chaque horaire trois fois.
+        horaires = []
+        for span in node.css("span.eoY5cb"):
+            # `split()` sur un str Python coupe sur TOUTE espace Unicode,
+            # U+202F et U+00A0 comprises : c'est la normalisation.
+            plat = " ".join((span.text() or "").split())
+            trouve = _HORAIRE_RE.search(plat)
+            if trouve:
+                horaires.append(trouve.group(0))
+        assez = len(horaires) >= 2
         rows.append(ItineraryRow(
             price=price, segments=segments,
-            heure_depart=heures[0] if assez else None,
-            heure_arrivee=heures[1] if assez else None,
+            depart_date_heure=horaires[0] if assez else None,
+            arrivee_date_heure=horaires[1] if assez else None,
         ))
     return tuple(rows)
 

@@ -1,73 +1,88 @@
-"""Les lignes de retour doivent livrer leurs horaires, normalisés.
+"""Les lignes d'itinéraire livrent leurs horaires COMPLETS et DATÉS.
 
-Sondé sur une page réelle le 2026-10-17 : les lignes `li.pIav2d` portent
-bien les horaires, mais `ItineraryRow` ne les exposait pas. Sans l'heure
-d'arrivée du retour, la correspondance au hub (leg3→leg4) n'est pas
-calculable et toute la stratégie aller-retour s'effondre.
+Pourquoi ce fichier a été réécrit : sa première version testait une fixture
+SYNTHÉTIQUE, écrite à la main après avoir sondé une page réelle mais sans
+en garder la structure. Elle ne portait qu'un exemplaire de chaque horaire,
+là où Google en écrit trois (span visible, `role="text"`, span caché). Une
+extraction par indice positionnel sur le texte du nœud prenait donc DEUX
+COPIES DU DÉPART, et l'« heure d'arrivée » valait l'heure de départ.
+
+Conséquence sur le run : la correspondance au hub au retour était
+surestimée de toute la durée du long-courrier, soit dix à douze heures.
+Des offres impossibles étaient acceptées, des offres valides rejetées.
+
+La règle qui en sort, et qui vaut au-delà de ce fichier : **un parseur de
+HTML Google se teste sur une capture réelle.** Une fixture synthétique ne
+peut servir qu'à ajouter un cas limite PAR-DESSUS. Le dépôt possédait déjà
+deux captures qui invalidaient le code.
 """
 
 import pathlib
 
 from scrapers.booking_panel import parse_itinerary_rows
 
-FIXTURE = (pathlib.Path(__file__).parent / "fixtures"
-           / "return_rows_with_times.html").read_text(encoding="utf-8")
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+REELLE = (FIXTURES / "google_flights_chains.html").read_text(encoding="utf-8")
+SYNTHETIQUE = (FIXTURES / "return_rows_with_times.html").read_text(encoding="utf-8")
 
 
-def test_une_ligne_livre_son_heure_de_depart_et_d_arrivee():
-    rows = parse_itinerary_rows(FIXTURE)
-    assert rows[0].heure_depart == "7:05 AM"
-    assert rows[0].heure_arrivee == "5:05 PM"
+def test_l_arrivee_n_est_pas_le_depart_sur_une_capture_reelle():
+    """Le défaut que la fixture synthétique cachait.
 
-
-def test_l_espace_fine_insecable_est_normalisee():
-    """Google sépare l'heure de AM/PM par U+202F (espace fine insécable).
-
-    `strptime`, avec une espace littérale dans son format, échoue dessus —
-    et `parse_time_str` rendrait alors `None` pour CHAQUE retour, donc
-    `calculate_layover_minutes` rendrait `None`, donc
-    `build_offer_from_legs` écarterait toutes les offres. En silence.
+    Sur `google_flights_chains.html`, le texte du premier nœud porte
+    ['8:00 AM', '8:00 AM', '6:10 PM', '6:10 PM', '8:00 AM', '6:10 PM'] :
+    six horaires pour deux valeurs. L'arrivée réelle est 6:10 PM.
     """
-    rows = parse_itinerary_rows(FIXTURE)
-    assert " " not in rows[0].heure_depart
-    assert rows[0].heure_depart == "7:05 AM"       # espace ORDINAIRE
-    # Et la normalisation doit survivre à un aller-retour par strptime.
-    from datetime import datetime
-    assert datetime.strptime(f"{rows[0].heure_depart} May 21 2027",
-                             "%I:%M %p %b %d %Y")
+    rows = parse_itinerary_rows(REELLE)
+    assert rows[0].depart_date_heure.startswith("8:00 AM")
+    assert rows[0].arrivee_date_heure.startswith("6:10 PM")
+    assert rows[0].depart_date_heure != rows[0].arrivee_date_heure
 
 
-def test_une_ligne_sans_horaire_lisible_rend_none_sans_casser_les_autres():
-    """Une ligne abîmée ne doit pas emporter la page."""
-    rows = parse_itinerary_rows(FIXTURE)
-    assert len(rows) == 4
-    assert rows[2].heure_depart is None
-    assert rows[2].heure_arrivee is None
-    assert rows[0].heure_depart == "7:05 AM"       # les autres sont intactes
+def test_les_horaires_portent_leur_date():
+    """Sans la date, `parse_time_str` rend `None` — il coupe sur « on ».
+
+    Et surtout, un long-courrier vers l'est atterrit LE LENDEMAIN : recoller
+    une date unique aux deux bouts produit une arrivée antérieure au
+    départ, donc une correspondance calculée à l'envers.
+    """
+    from utils import parse_time_str
+
+    rows = parse_itinerary_rows(REELLE)
+    assert rows[0].depart_date_heure == "8:00 AM on Fri, Nov 20"
+    assert rows[0].arrivee_date_heure == "6:10 PM on Fri, Nov 20"
+    # Et le format doit réellement traverser le parseur du dépôt.
+    assert parse_time_str(rows[0].depart_date_heure) is not None
+    assert parse_time_str(rows[0].arrivee_date_heure) is not None
+
+
+def test_les_espaces_insecables_sont_normalisees():
+    """Google sépare par U+202F (fine insécable) ET U+00A0 (insécable).
+
+    `strptime`, avec des espaces littérales dans son format, échoue sur les
+    deux — et `parse_time_str` rendrait alors `None` pour CHAQUE ligne,
+    donc toutes les offres seraient écartées en silence.
+    """
+    rows = parse_itinerary_rows(REELLE)
+    for valeur in (rows[0].depart_date_heure, rows[0].arrivee_date_heure):
+        assert " " not in valeur
+        assert "\xa0" not in valeur
+
+
+def test_une_ligne_sans_horaire_date_rend_none_sans_casser_les_autres():
+    """Une ligne abîmée ne doit pas emporter la page.
+
+    La fixture synthétique sert ICI, et seulement ici : elle ajoute des cas
+    limites — ligne illisible, ligne à moitié lue — qu'aucune capture
+    réelle ne contient.
+    """
+    rows = parse_itinerary_rows(SYNTHETIQUE)
+    assert all(r.depart_date_heure is None for r in rows)
+    assert all(r.arrivee_date_heure is None for r in rows)
+    # Les prix, eux, restent lus : la garantie préexistante est intacte.
+    assert [r.price for r in rows[:2]] == [733.0, 812.0]
 
 
 def test_le_prix_reste_lu_comme_avant():
-    """Garantie préexistante que l'ajout ne doit pas perdre."""
-    rows = parse_itinerary_rows(FIXTURE)
-    assert rows[0].price == 733.0
-    assert rows[1].price == 812.0
-
-
-def test_une_ligne_a_moitie_lue_ne_passe_pas_pour_complete():
-    """Le cas qui discrimine la garde `>= 2`.
-
-    Une ligne qui ne porte QUE son heure de départ est inutilisable : sans
-    l'arrivée, la correspondance au hub n'est pas calculable. Accepter la
-    première heure et aller chercher la seconde lèverait un IndexError au
-    milieu d'un run — ou, pire selon l'écriture, construirait une offre
-    dont l'arrivée serait le départ.
-
-    Aucune des trois autres lignes de la fixture ne couvre ce cas : la
-    troisième n'a AUCUNE heure, donc elle rend `None` quelle que soit la
-    garde. Il fallait une ligne à exactement une heure.
-    """
-    rows = parse_itinerary_rows(FIXTURE)
-    partielle = rows[3]
-    assert partielle.price == 950.0        # la ligne existe bien
-    assert partielle.heure_depart is None
-    assert partielle.heure_arrivee is None
+    rows = parse_itinerary_rows(REELLE)
+    assert rows[0].price is not None

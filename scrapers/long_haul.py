@@ -13,9 +13,7 @@ retours.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
-
-from utils import parse_price
+from utils import parse_price, parse_time_str
 
 
 @dataclass(frozen=True)
@@ -45,18 +43,25 @@ class OptionLongCourrier:
     prix_total: float
 
 
-def _horaire_date(heure: str, jour: date) -> str:
-    """Recolle sa date à une heure nue.
+def _coherent(depart: str, arrivee: str) -> bool:
+    """L'arrivée suit-elle le départ ?
 
-    `parse_time_str` coupe sur « on » et parse `"%I:%M %p %b %d %Y"` : une
-    heure sans date rend `None`, donc `calculate_layover_minutes` rendrait
-    `None`, donc TOUTES les offres seraient écartées. En silence.
+    Invariant gratuit à vérifier, et qui n'existait pas. Sans lui, un
+    retour incohérent atteignait la construction d'offre où
+    `calculate_layover_minutes` rendait `None` sur le delta négatif — ce
+    qui ressemble à « horaires illisibles » et masque la vraie cause.
+
+    Un horaire non parsable n'est PAS une incohérence : on ne tranche que
+    sur ce qu'on sait lire.
     """
-    return f"{heure} on {jour.strftime('%a, %b %d')}"
+    a, b = parse_time_str(depart), parse_time_str(arrivee)
+    if a is None or b is None:
+        return True
+    return b >= a
 
 
 async def resolve_long_haul_async(
-    query, options, *, k: int = 2, resoudre, date_retour: date,
+    query, options, *, k: int = 2, resoudre,
 ) -> tuple[list[OptionLongCourrier], list[str]]:
     """Complète les `k` options les moins chères de leur retour.
 
@@ -80,20 +85,35 @@ async def resolve_long_haul_async(
         try:
             ligne = await resoudre(query, aller)
         except Exception as exc:
+            # Le type ET la cause : « ValueError » seul ne distingue pas
+            # un aller non épinglable d'un timeout, et les deux appellent
+            # des actions différentes. Tronqué, parce qu'une exception
+            # Playwright porte vingt-cinq lignes de journal.
+            cause = str(exc).splitlines()[0] if str(exc).strip() else ""
+            detail = f": {cause[:60]}" if cause else ""
             avertissements.append(
-                f"retour:irresolu {route} ({type(exc).__name__})")
+                f"retour:irresolu {route} ({type(exc).__name__}{detail})")
             continue
-        if ligne is None or not ligne.heure_depart or not ligne.heure_arrivee:
+        if (ligne is None or not ligne.depart_date_heure
+                or not ligne.arrivee_date_heure):
             avertissements.append(
                 f"retour:irresolu {route} — horaires illisibles")
+            continue
+        if not _coherent(ligne.depart_date_heure, ligne.arrivee_date_heure):
+            avertissements.append(
+                f"retour:irresolu {route} — horaires incohérents "
+                f"(arrivée avant départ)")
             continue
         completees.append(OptionLongCourrier(
             aller=aller,
             retour=RetourResolu(
                 name=getattr(ligne, "name", "") or getattr(aller, "name", ""),
                 price="€0",
-                departure=_horaire_date(ligne.heure_depart, date_retour),
-                arrival=_horaire_date(ligne.heure_arrivee, date_retour),
+                # Tels quels : ils arrivent DÉJÀ datés. Les recomposer à
+                # partir d'une date unique plaçait l'atterrissage d'un
+                # long-courrier vers l'est avant son décollage.
+                departure=ligne.depart_date_heure,
+                arrival=ligne.arrivee_date_heure,
                 duration="",
                 segments=tuple(getattr(ligne, "segments", ()) or ()),
             ),

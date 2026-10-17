@@ -64,14 +64,17 @@ class _Ligne:
     """La forme minimale qu'attend `resolve_long_haul_async`, relisible
     depuis le cache. Un `ItineraryRow` complet n'est pas sérialisable tel
     quel — ses `SegmentRef` sont des objets — et seuls les horaires sont
-    nécessaires au calcul de correspondance."""
-    heure_depart: str | None
-    heure_arrivee: str | None
+    nécessaires au calcul de correspondance.
+
+    Les horaires sont COMPLETS et DATÉS : la date est load-bearing, un
+    long-courrier vers l'est atterrissant le lendemain."""
+    depart_date_heure: str | None
+    arrivee_date_heure: str | None
     name: str = ""
     segments: tuple = ()
 
 
-async def _resoudre_long_courrier(query, options, *, k, date_retour):
+async def _resoudre_long_courrier(query, options, *, k, fetch=None):
     """Résolveur réel : épingle l'aller et lit les retours offerts.
 
     Isolé dans sa propre fonction pour que `fetch_legs_async` reste
@@ -79,13 +82,28 @@ async def _resoudre_long_courrier(query, options, *, k, date_retour):
     """
     from cache import get_return_cache, save_return_cache
     from scrapers.booking_panel import (
-        ROWS_READY, TfsLeg, build_tfs, fetch_html_async,
+        ROWS_READY, TfsLeg, build_tfs, fetch_html_async, is_pinnable,
         parse_itinerary_rows, search_url,
     )
     from scrapers.long_haul import resolve_long_haul_async
     from self_transfer_query import cle_retour
 
+    fetch = fetch or fetch_html_async
+
     async def une(query_, aller):
+        segments_aller = tuple(getattr(aller, "segments", ()) or ())
+        sonde = TfsLeg(date=query_.depart.isoformat(),
+                       from_iata=query_.origine, to_iata=query_.destination,
+                       segments=segments_aller)
+        if not is_pinnable(sonde):
+            # Deux pannes évitées d'un coup. Un `tfs` sans segment
+            # n'épingle NI l'aller NI le retour : Google rendrait la liste
+            # générale des allers, et on prendrait l'horaire d'un ALLER
+            # pour celui du retour. Et `cle_retour` produirait une clé sans
+            # numéros de vol, donc deux allers distincts partageraient leur
+            # cache — le piège même que la clé existe pour fermer.
+            raise ValueError("aller non épinglable")
+
         cle = cle_retour(query_, aller)
         if USE_CACHE:
             vu = get_return_cache(cle)
@@ -93,34 +111,45 @@ async def _resoudre_long_courrier(query, options, *, k, date_retour):
                 return _Ligne(**vu) if vu else None
 
         legs = [
-            TfsLeg(date=query_.depart.isoformat(),
-                   from_iata=query_.origine, to_iata=query_.destination,
-                   segments=tuple(getattr(aller, "segments", ()) or ())),
+            sonde,
             TfsLeg(date=query_.retour.isoformat(),
                    from_iata=query_.destination, to_iata=query_.origine,
                    segments=()),
         ]
-        html = await fetch_html_async(
+        html = await fetch(
             search_url(build_tfs(legs, trip="round-trip"), locale="en-US"),
             ROWS_READY)
-        lignes = [r for r in parse_itinerary_rows(html) if r.heure_depart]
+        lignes = [r for r in parse_itinerary_rows(html)
+                  if r.depart_date_heure and r.arrivee_date_heure]
         if not lignes:
             if USE_CACHE:
                 save_return_cache(cle, {})
             return None
-        # Le moins cher, comme `resolve_return_segments_async` : c'est déjà
-        # l'hypothèse du prix que Google affiche sur la ligne aller.
-        meilleure = min(
-            lignes, key=lambda r: r.price if r.price is not None else 0)
-        donnees = {"heure_depart": meilleure.heure_depart,
-                   "heure_arrivee": meilleure.heure_arrivee,
+        # Le moins cher LISIBLE, et jamais une donnée absente déguisée en
+        # donnée favorable. Traiter `price=None` comme 0 € faisait gagner
+        # systématiquement la ligne sans prix — donc des horaires
+        # arbitraires, donc une correspondance jugée sur le mauvais
+        # itinéraire. Même règle que `resolve_return_segments_async` : un
+        # seul candidat se prend tel quel, plusieurs se départagent sur un
+        # prix lisible, et aucun prix lisible échoue plutôt que de trancher.
+        if len(lignes) == 1:
+            meilleure = lignes[0]
+        else:
+            tarifees = [r for r in lignes if r.price is not None]
+            if not tarifees:
+                if USE_CACHE:
+                    save_return_cache(cle, {})
+                return None
+            meilleure = min(tarifees, key=lambda r: r.price)
+        donnees = {"depart_date_heure": meilleure.depart_date_heure,
+                   "arrivee_date_heure": meilleure.arrivee_date_heure,
                    "name": ""}
         if USE_CACHE:
             save_return_cache(cle, donnees)
         return _Ligne(**donnees)
 
     return await resolve_long_haul_async(
-        query, options, k=k, resoudre=une, date_retour=date_retour)
+        query, options, k=k, resoudre=une)
 
 
 async def fetch_legs_async(
@@ -163,7 +192,7 @@ async def fetch_legs_async(
                 # Les options A/R ne sont pas consommables telles quelles :
                 # il leur manque l'horaire du retour.
                 options, warns = await resoudre(
-                    key, flights or [], k=2, date_retour=key.retour)
+                    key, flights or [], k=2)
                 async with lock:
                     results[key] = options
                     avertissements.extend(warns)
@@ -250,6 +279,7 @@ def combine_offers(
                     candidates.extend(try_combinations(
                         legs1, long_courriers, legs4,
                         leg1_date, leg4_date,
+                        date_aller, date_retour,
                         duration, dep, arrival, hub, request,
                     ))
 
@@ -320,6 +350,7 @@ def search_leg(query: LegQuery, max_results: int) -> list:
 def build_offer_from_legs(
     leg1, long_courrier, leg4,
     date_aller_leg1: date, date_retour_leg4: date,
+    date_aller_long: date, date_retour_long: date,
     duration: int, dep: str, arrival: str, hub: str,
     request,
 ) -> FlightOffer | None:
@@ -334,10 +365,13 @@ def build_offer_from_legs(
     try:
         leg2 = long_courrier.aller
         leg3 = long_courrier.retour
-        # Le long-courrier part le jour de l'arrivée au hub et revient le
-        # jour du retour : ce sont les dates de la requête A/R elle-même.
-        date_aller_leg2 = date_aller_leg1
-        date_retour_leg3 = date_retour_leg4
+        # Les dates du long-courrier viennent de SA requête A/R et non de
+        # celles du court-courrier : leg1 peut partir la VEILLE et leg4
+        # revenir le LENDEMAIN, auquel cas les dériver décalait le
+        # long-courrier d'un jour — dans `legs_detail` lu par l'utilisateur
+        # et, plus grave, dans `retour_date` qui part au classement.
+        date_aller_leg2 = date_aller_long
+        date_retour_leg3 = date_retour_long
         layover_aller = calculate_layover_minutes(leg1.arrival, leg2.departure)
         layover_retour = calculate_layover_minutes(leg3.arrival, leg4.departure)
         
@@ -459,7 +493,8 @@ def build_offer_from_legs(
 
 def try_combinations(
     legs1_list, long_courriers, legs4_list,
-    leg1_date, leg4_date, duration, dep, arrival, hub, request,
+    leg1_date, leg4_date, date_aller_long, date_retour_long,
+    duration, dep, arrival, hub, request,
 ) -> list[FlightOffer]:
     """Croise leg1 × long-courrier × leg4.
 
@@ -474,6 +509,7 @@ def try_combinations(
             for l4 in legs4_list:
                 offer = build_offer_from_legs(
                     l1, lc, l4, leg1_date, leg4_date,
+                    date_aller_long, date_retour_long,
                     duration, dep, arrival, hub, request,
                 )
                 if offer:

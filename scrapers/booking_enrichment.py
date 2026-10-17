@@ -108,9 +108,16 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     if offer.self_transfer:
         # Même garde que le lien (`offer_booking_urls`) : une chaîne qui ne
         # décrit pas CE voyage ne se tarife pas.
+        # Un billet à DEUX tronçons est un aller-retour : le facturer en
+        # deux allers simples irait chercher deux prix unidirectionnels
+        # pour le long-courrier et écraserait le prix A/R — la surtaxe que
+        # ce montage existe pour fuir, réintroduite par l'enrichissement.
+        # `directions` est aussi l'unité de facturation du bagage.
         return tuple(
-            Ticket(legs=(leg,), trip="one-way", directions=1)
-            for leg in self_transfer_legs(offer, per_ticket)
+            Ticket(legs=tuple(billet),
+                   trip="round-trip" if len(billet) > 1 else "one-way",
+                   directions=len(billet))
+            for billet in self_transfer_legs(offer, per_ticket)
         )
 
     outbound = TfsLeg(

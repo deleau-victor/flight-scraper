@@ -961,3 +961,71 @@ def test_un_troncon_non_epinglable_annule_tout_le_champ():
                   segments=())
     bon = _leg_nomme("MAD", "LIM", "2027-04-28", "PU301")
     assert self_transfer_segments_field([[muet], [bon]]) == ""
+
+
+# ===== la COUTURE producteur → consommateurs, sur la forme à 3 billets =====
+# Le changement de forme a été propagé par SIGNATURE : le producteur a ses
+# tests, les consommateurs ont les leurs, et le défaut vivait entre les
+# deux. `self_transfer_legs` ne lisait que le premier tronçon de chaque
+# billet, donc un billet A/R perdait son retour, la chaîne cessait d'être
+# contiguë, et la garde rendait `()`. Résultat en run réel : aucun lien de
+# réservation et aucune remise OTA sur CHAQUE offre self-transfer.
+
+def _offre_trois_billets():
+    from models import FlightOffer
+    from scrapers.booking_enrichment import self_transfer_segments_field
+    from scrapers.booking_panel import SegmentRef, TfsLeg
+
+    def leg(frm, to, jour, c, n):
+        return TfsLeg(date=jour, from_iata=frm, to_iata=to,
+                      segments=(SegmentRef(frm, to, c, n, jour),))
+
+    champ = self_transfer_segments_field([
+        [leg("CDG", "MAD", "2027-04-28", "IB", "3400")],
+        [leg("MAD", "LIM", "2027-04-28", "PU", "301"),
+         leg("LIM", "MAD", "2027-05-21", "PU", "302")],
+        [leg("MAD", "CDG", "2027-05-21", "IB", "3401")],
+    ])
+    return FlightOffer(
+        source="self_transfer_built", depart_date="2027-04-28",
+        depart_jour="Wed", retour_date="2027-05-21", retour_jour="Fri",
+        nuits=23, from_airport="CDG", to_airport="LIM",
+        prix_billet=662.0, prix_str="€662", compagnies="Iberia + Plus Ultra",
+        escale="MAD (self-transfer)", duree_min=900, duree_fmt="15h00",
+        nb_escales=1, self_transfer=True, segments=champ, score=662.0,
+    )
+
+
+def test_un_billet_a_deux_troncons_reste_lisible_par_ses_consommateurs():
+    """Le test de couture qui manquait, et qui aurait attrapé le défaut."""
+    from scrapers.booking_enrichment import tickets_for_offer
+    from scrapers.booking_panel import offer_booking_urls
+
+    offre = _offre_trois_billets()
+    billets = tickets_for_offer(offre)
+
+    assert len(billets) == 3, billets
+    assert [len(b.legs) for b in billets] == [1, 2, 1]
+    # Et un lien par billet, donc trois.
+    assert len(offer_booking_urls(offre, locale="en-US")) == 3
+
+
+def test_le_long_courrier_est_facture_comme_un_aller_retour():
+    """Sinon l'enrichissement OTA irait chercher DEUX prix d'aller simple
+    pour le long-courrier et écraserait le prix A/R — la surtaxe
+    unidirectionnelle que ce sous-projet existe pour fuir, réintroduite par
+    la porte de l'enrichissement.
+
+    `directions` est aussi l'unité de facturation du bagage : un A/R compte
+    pour deux trajets, pas un.
+    """
+    from scrapers.booking_enrichment import tickets_for_offer
+
+    billets = tickets_for_offer(_offre_trois_billets())
+    long_courrier = [b for b in billets if len(b.legs) == 2]
+    assert len(long_courrier) == 1
+    assert long_courrier[0].trip == "round-trip"
+    assert long_courrier[0].directions == 2
+    # Les court-courriers restent des allers simples.
+    courts = [b for b in billets if len(b.legs) == 1]
+    assert all(b.trip == "one-way" and b.directions == 1 for b in courts)

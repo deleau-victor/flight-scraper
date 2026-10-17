@@ -90,7 +90,7 @@ def test_without_day_before_or_after(monkeypatch):
     assert LegQuery(date(2026, 12, 14), None, "MAD", "CDG") not in queries
 
 
-async def _resoudre_muet(query, options, *, k, date_retour):
+async def _resoudre_muet(query, options, *, k):
     """Résolveur injecté : la couture `search` seule ne protège pas du
     réseau, puisque le long-courrier passe par une SECONDE couture.
 
@@ -422,8 +422,14 @@ def test_combine_offers_prefers_cheaper_day_after_leg4():
 
     assert len(offers) == 1
     offer = offers[0]
-    assert offer.prix_billet == 45 + 450 + 430 + 15
+    assert offer.prix_billet == 45 + 880 + 15
     assert "leg4 (2026-12-14)" in offer.legs_detail
+    # La docstring affirmait « retour_date vient de leg3, inchangé par
+    # construction » SANS jamais l'asserter — et le code, lui, dérivait la
+    # date du long-courrier de celle de leg4. Le voyage revient le 13 ;
+    # seul le tronçon court-courrier glisse au 14.
+    assert offer.retour_date == "2026-12-13", offer.retour_date
+    assert "leg3 (2026-12-13)" in offer.legs_detail
 
 
 def test_combine_offers_ignores_day_shift_legs_when_flag_disabled(monkeypatch):
@@ -471,7 +477,7 @@ async def test_full_pipeline_without_network(monkeypatch):
     def search(query, max_results):
         return known_legs.get(query, [])
 
-    async def resoudre(query, options, *, k, date_retour):
+    async def resoudre(query, options, *, k):
         # La fixture porte déjà des options complétées : les relayer.
         return list(options[:k]), []
 
@@ -800,7 +806,7 @@ async def test_un_aller_retour_passe_par_la_resolution_du_retour(_sans_throttle)
     pas d'horaire de retour."""
     from scrapers.long_haul import OptionLongCourrier, RetourResolu
 
-    async def resoudre(query, options, *, k, date_retour):
+    async def resoudre(query, options, *, k):
         return [OptionLongCourrier(
             aller=_VolAR(),
             retour=RetourResolu("Plus Ultra", "€0",
@@ -822,7 +828,7 @@ async def test_un_aller_simple_ne_passe_pas_par_la_resolution(_sans_throttle):
     doublerait le coût du court-courrier pour rien."""
     appels = []
 
-    async def resoudre(query, options, *, k, date_retour):
+    async def resoudre(query, options, *, k):
         appels.append(query)
         return [], []
 
@@ -838,7 +844,7 @@ async def test_un_aller_simple_ne_passe_pas_par_la_resolution(_sans_throttle):
 async def test_les_avertissements_du_retour_remontent(_sans_throttle):
     """Sans remontée, `retour:irresolu` resterait invisible et on ne
     saurait pas distinguer « pas de vol » de « pas lu »."""
-    async def resoudre(query, options, *, k, date_retour):
+    async def resoudre(query, options, *, k):
         return [], ["retour:aucun MAD⇄LIM 2027-04-28 — aucune option complétée sur 2"]
 
     q = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")
@@ -903,6 +909,7 @@ def test_le_total_additionne_trois_prix_et_non_quatre():
         _option(600.0),
         _court(90, "2:00 AM on Sat, May 22", "4:10 AM on Sat, May 22"),
         date(2027, 4, 28), date(2027, 5, 21),
+        date(2027, 4, 28), date(2027, 5, 21),
         23, "CDG", "LIM", "MAD", _requete_large(),
     )
     assert offre is not None
@@ -923,6 +930,7 @@ def test_une_correspondance_de_retour_impossible_ecarte_l_offre():
         _court(90, "8:00 AM on Fri, May 21",  # mais leg4 part 8:00 AM
                "10:10 AM on Fri, May 21"),
         date(2027, 4, 28), date(2027, 5, 21),
+        date(2027, 4, 28), date(2027, 5, 21),
         23, "CDG", "LIM", "MAD", _requete_large(),
     )
     assert offre is None
@@ -937,6 +945,7 @@ def test_le_croisement_porte_sur_trois_troncons_et_non_quatre():
         [_court(84, "6:00 AM on Wed, Apr 28", "8:10 AM on Wed, Apr 28")],
         [_option(600.0), _option(650.0)],
         [_court(90, "2:00 AM on Sat, May 22", "4:10 AM on Sat, May 22")],
+        date(2027, 4, 28), date(2027, 5, 21),
         date(2027, 4, 28), date(2027, 5, 21),
         23, "CDG", "LIM", "MAD", _requete_large(),
     )
