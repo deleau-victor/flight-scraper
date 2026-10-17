@@ -1247,6 +1247,13 @@ def is_pinnable(leg: TfsLeg) -> bool:
     )
 
 
+#: Une heure telle que Google la sert. `\s*` est OBLIGATOIRE et non
+#: cosmétique : l'espace avant AM/PM est U+202F (espace fine insécable),
+#: que `\s` couvre mais qu'une espace littérale ne couvre pas. Mesuré le
+#: 2026-10-17 sur une page de retours réelle.
+_HEURE_RE = re.compile(r"\d{1,2}:\d{2}\s*(?:AM|PM)")
+
+
 @dataclass(frozen=True)
 class ItineraryRow:
     """Une ligne de résultats : son prix affiché et ses segments connus.
@@ -1258,6 +1265,13 @@ class ItineraryRow:
     """
     price: float | None
     segments: tuple[SegmentRef, ...]
+    #: Les deux premiers horaires de la ligne, dans l'ordre où Google les
+    #: écrit, NORMALISÉS à l'espace ordinaire pour que `strptime` les
+    #: accepte. `None` quand la ligne n'en porte pas deux de lisibles :
+    #: c'est une donnée absente, pas une donnée défavorable, et l'appelant
+    #: décide de son importance.
+    heure_depart: str | None = None
+    heure_arrivee: str | None = None
 
 
 def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
@@ -1299,7 +1313,17 @@ def parse_itinerary_rows(html: str) -> tuple[ItineraryRow, ...]:
                 segments[0], extract_layover_codes(cell.text() if cell else ""),
             )
             segments = chains.get(key, segments)
-        rows.append(ItineraryRow(price=price, segments=segments))
+        heures = [
+            # U+202F → espace ordinaire : `strptime` attend la seconde.
+            " ".join(h.split())
+            for h in _HEURE_RE.findall(node.text() or "")
+        ]
+        assez = len(heures) >= 2
+        rows.append(ItineraryRow(
+            price=price, segments=segments,
+            heure_depart=heures[0] if assez else None,
+            heure_arrivee=heures[1] if assez else None,
+        ))
     return tuple(rows)
 
 
