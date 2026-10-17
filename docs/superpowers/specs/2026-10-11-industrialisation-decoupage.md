@@ -267,6 +267,21 @@ pour découvrir une topologie, avec 52 % d'échec. Décision prise : une API
 d'horaires payante dédiée, et non un scraping de FlightRadar24, dont
 l'éditeur vend précisément ces données.
 
+**1quater — Enrichissement complet et liens OTA.** Spec écrite :
+[2026-10-17-enrichissement-complet-design.md](2026-10-17-enrichissement-complet-design.md).
+Le dernier run n'a enrichi que 8 offres sur 55, soit 15 %, alors que
+l'enrichissement est ce qui permet de CLASSER : comparer des prix remisés à
+des prix affichés rend le classement faux par construction. Quatre causes —
+la coupe top-25 qui écarte 30 offres, 6 chaînes de segments tronquées, 4
+timeouts, et 7 offres self-transfer déjà corrigées. S'y ajoute une capacité
+nouvelle : la capture des liens OTA, qui n'existent nulle part dans le DOM
+et ne s'obtiennent qu'en cliquant.
+
+**Pourquoi 1quater avant 1ter :** celui-ci porte la valeur du produit —
+trouver le meilleur prix — là où la source d'horaires porte sa vitesse. Un
+outil lent qui trouve les bons prix vaut mieux qu'un outil rapide qui les
+rate.
+
 **Pourquoi 1bis avant 1ter :** si la Phase 0 cesse de sonder les prix, le
 constructeur self-transfer devient seul juge du coût. Il faut donc qu'il
 cherche juste avant qu'on lui retire son garde-fou tarifaire.
