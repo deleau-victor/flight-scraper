@@ -245,3 +245,122 @@ def test_l_etiquette_suit_la_convention_des_tags_du_depot():
     r = requete_aller_retour(legs=(replace(ALLER, nights=()),))
     assert re.match(r"^search:unsupported:[a-z-]+(:\d+)?$",
                     r.unsupported_reason())
+
+
+def test_un_candidat_porte_une_date_et_deux_aeroports_par_troncon():
+    r = requete_aller_retour(
+        departure_from=date(2027, 4, 28), departure_to=date(2027, 4, 28),
+        legs=(LegSpec(origins=("CDG",), destinations=("LIM",),
+                      weekdays=("wed",), nights=(21,)),
+              LegSpec(origins=("LIM",), destinations=("CDG",),
+                      weekdays=("wed",))))
+    assert date(2027, 4, 28).weekday() == WEEKDAY_INDEX["wed"]
+    (candidat,) = r.candidates()
+    assert candidat.legs == (
+        (date(2027, 4, 28), "CDG", "LIM"),
+        (date(2027, 5, 19), "LIM", "CDG"),
+    )
+
+
+def test_le_jour_du_second_troncon_filtre_le_candidat():
+    """2027-04-28 + 21 nuits = 2027-05-19, un mercredi. Si le retour
+    n'autorise que le jeudi, le candidat disparaît."""
+    r = requete_aller_retour(
+        departure_from=date(2027, 4, 28), departure_to=date(2027, 4, 28),
+        legs=(LegSpec(origins=("CDG",), destinations=("LIM",),
+                      weekdays=("wed",), nights=(21,)),
+              LegSpec(origins=("LIM",), destinations=("CDG",),
+                      weekdays=("thu",))))
+    assert r.candidates() == ()
+
+
+def test_une_fenetre_sans_jour_autorise_rend_zero_candidat_sans_lever():
+    r = requete_aller_retour(
+        departure_from=date(2027, 4, 26), departure_to=date(2027, 4, 27),
+        legs=(LegSpec(origins=("CDG",), destinations=("LIM",),
+                      weekdays=("sat",), nights=(21,)),
+              LegSpec(origins=("LIM",), destinations=("CDG",),
+                      weekdays=("sat",))))
+    assert r.candidates() == ()
+
+
+def test_les_aeroports_sont_apparies_a_l_identique_d_un_troncon_a_l_autre():
+    """V1 : on revient de l'aéroport où l'on est arrivé, et vers celui dont
+    on est parti. La mâchoire ouverte est refusée par unsupported_reason."""
+    r = requete_aller_retour(
+        departure_from=date(2027, 4, 28), departure_to=date(2027, 4, 28),
+        legs=(LegSpec(origins=("CDG", "ORY"), destinations=("LIM", "CUZ"),
+                      weekdays=("wed",), nights=(21,)),
+              LegSpec(origins=("LIM", "CUZ"), destinations=("CDG", "ORY"),
+                      weekdays=("wed",))))
+    paires = {(c.legs[0][1], c.legs[0][2]) for c in r.candidates()}
+    assert paires == {("CDG", "LIM"), ("CDG", "CUZ"),
+                      ("ORY", "LIM"), ("ORY", "CUZ")}
+    for c in r.candidates():
+        assert c.legs[1][1] == c.legs[0][2]   # on repart d'où l'on arrive
+        assert c.legs[1][2] == c.legs[0][1]   # on rentre d'où l'on part
+
+
+def test_un_aller_simple_rend_un_candidat_a_un_troncon():
+    """`candidates` sait déjà le faire, même si le pipeline le refuse : ça
+    coûte deux lignes et c'est exercé, donc le sous-projet 2 n'aura rien à
+    y reprendre."""
+    r = requete_aller_retour(
+        departure_from=date(2027, 4, 28), departure_to=date(2027, 4, 28),
+        legs=(LegSpec(origins=("CDG",), destinations=("LIM",),
+                      weekdays=("wed",)),))
+    (candidat,) = r.candidates()
+    assert candidat.legs == ((date(2027, 4, 28), "CDG", "LIM"),)
+
+
+def test_trois_troncons_levent_plutot_que_de_rendre_un_resultat_tronque():
+    yul = LegSpec(origins=("CDG",), destinations=("YUL",),
+                  weekdays=("wed",), nights=(3,))
+    lim = LegSpec(origins=("YUL",), destinations=("LIM",),
+                  weekdays=("sat",), nights=(20,))
+    rentree = LegSpec(origins=("LIM",), destinations=("CDG",),
+                      weekdays=("fri",))
+    r = requete_aller_retour(legs=(yul, lim, rentree))
+    with pytest.raises(NotImplementedError) as exc:
+        r.candidates()
+    assert "multi-city" in str(exc.value)
+
+
+def test_accepts_candidate_refuse_un_sejour_hors_liste():
+    r = requete_aller_retour()
+    from search_request import TripCandidate
+    mauvais = TripCandidate(legs=(
+        (date(2027, 4, 28), "CDG", "LIM"),
+        (date(2027, 5, 1), "LIM", "CDG"),      # 3 nuits, hors (21, 22)
+    ))
+    assert r.accepts_candidate(mauvais) is False
+
+
+def test_accepts_candidate_refuse_une_date_hors_fenetre():
+    r = requete_aller_retour()
+    from search_request import TripCandidate
+    mauvais = TripCandidate(legs=(
+        (date(2027, 1, 6), "CDG", "LIM"),      # avant departure_from
+        (date(2027, 1, 27), "LIM", "CDG"),
+    ))
+    assert r.accepts_candidate(mauvais) is False
+
+
+def test_accepts_candidate_accepte_ce_que_candidates_produit():
+    """Le seul invariant qui compte entre les deux : tout ce qui est généré
+    doit être accepté. Sans lui, un filtre pourrait jeter la production du
+    générateur sans que rien ne le signale."""
+    r = requete_aller_retour()
+    produits = r.candidates()
+    assert produits
+    assert all(r.accepts_candidate(c) for c in produits)
+
+
+def test_une_fenetre_entierement_passee_est_detectable():
+    """Google ne rend rien pour des dates passées : le run serait perdu en
+    silence. L'appelant doit pouvoir le dire avant de commencer."""
+    r = requete_aller_retour(
+        departure_from=date(2020, 1, 1), departure_to=date(2020, 2, 1))
+    assert r.window_is_past(today=date(2027, 1, 1)) is True
+    assert requete_aller_retour().window_is_past(
+        today=date(2027, 1, 1)) is False

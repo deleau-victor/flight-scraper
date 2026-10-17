@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 #: Le contrat porte son numéro de version : un contrat entre deux dépôts qui
 #: ne le porte pas se casse en silence au premier ajout de champ.
@@ -64,6 +64,18 @@ class LegSpec:
     destinations: tuple[str, ...]
     weekdays: tuple[str, ...]
     nights: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class TripCandidate:
+    """Un voyage CONCRET à explorer : une date et une paire d'aéroports par
+    tronçon.
+
+    Généralise le 5-uplet `(aller, retour, durée, dep, arrival)` que les
+    scrapers consomment aujourd'hui. La durée n'y figure pas : elle se
+    déduit des dates, et la porter en double serait deux sources de vérité.
+    """
+    legs: tuple[tuple[date, str, str], ...]   # (date, origine, destination)
 
 
 @dataclass(frozen=True)
@@ -222,3 +234,88 @@ class SearchRequest:
         if set(self.legs[-1].destinations) != set(self.legs[0].origins):
             return "search:unsupported:open-jaw"
         return None
+
+    # ─── génération des candidats ───
+
+    def candidates(self) -> tuple[TripCandidate, ...]:
+        """Les voyages à explorer. Remplace `utils.generate_combinations`,
+        qui lisait six globales.
+
+        Gère un et deux tronçons, et LÈVE au-delà. Écrire dès maintenant un
+        appariement général à N tronçons produirait du code que rien
+        n'exercerait — le défaut même contre lequel la spec met en garde.
+        Un et deux sont tous deux testés, donc le sous-projet 2 (aller
+        simple) n'aura rien à reprendre ici.
+        """
+        if len(self.legs) > 2:
+            raise NotImplementedError(
+                f"multi-city : {len(self.legs)} tronçons, non implémenté "
+                f"(sous-projet 5). `unsupported_reason` doit être consultée "
+                f"avant d'appeler `candidates`.")
+
+        out: list[TripCandidate] = []
+        for origine, destination in self._airport_pairings():
+            for premier in self._departure_dates():
+                for nuits in (self.legs[0].nights or (None,)):
+                    legs = [(premier, origine, destination)]
+                    if nuits is not None:
+                        retour = premier + timedelta(days=nuits)
+                        if retour.weekday() not in self._indexes(
+                                self.legs[1].weekdays):
+                            continue
+                        legs.append((retour, destination, origine))
+                    out.append(TripCandidate(legs=tuple(legs)))
+        return tuple(out)
+
+    def _airport_pairings(self) -> tuple[tuple[str, str], ...]:
+        """Les paires (origine, destination) du PREMIER tronçon.
+
+        V1 : l'origine du tronçon n est la destination du n−1, et le dernier
+        tronçon revient à l'origine du premier. `unsupported_reason` garantit
+        cette forme en refusant la mâchoire ouverte, donc une seule paire
+        détermine tout le voyage.
+        """
+        premier = self.legs[0]
+        return tuple(
+            (o, d) for o in premier.origins for d in premier.destinations)
+
+    def _departure_dates(self) -> tuple[date, ...]:
+        permis = self._indexes(self.legs[0].weekdays)
+        jours = (self.departure_to - self.departure_from).days + 1
+        return tuple(
+            self.departure_from + timedelta(days=i)
+            for i in range(jours)
+            if (self.departure_from + timedelta(days=i)).weekday() in permis
+        )
+
+    @staticmethod
+    def _indexes(weekdays: tuple[str, ...]) -> frozenset[int]:
+        return frozenset(WEEKDAY_INDEX[j] for j in weekdays)
+
+    # ─── prédicats de candidat ───
+
+    def accepts_candidate(self, candidate: TripCandidate) -> bool:
+        """Fenêtre de départ, jours autorisés de chaque tronçon, et séjours
+        appartenant aux `nights` de leur tronçon."""
+        if len(candidate.legs) != len(self.legs):
+            return False
+        premier = candidate.legs[0][0]
+        if not self.departure_from <= premier <= self.departure_to:
+            return False
+        for i, (jour, _, _) in enumerate(candidate.legs):
+            if jour.weekday() not in self._indexes(self.legs[i].weekdays):
+                return False
+        for i in range(len(candidate.legs) - 1):
+            nuits = (candidate.legs[i + 1][0] - candidate.legs[i][0]).days
+            if nuits not in self.legs[i].nights:
+                return False
+        return True
+
+    def window_is_past(self, today: date) -> bool:
+        """La fenêtre est-elle entièrement derrière nous ?
+
+        Google ne rend rien pour des dates passées : le run serait perdu en
+        silence. `today` est injecté plutôt que lu de l'horloge, pour que le
+        test ne dépende pas du jour où il tourne.
+        """
+        return self.departure_to < today
