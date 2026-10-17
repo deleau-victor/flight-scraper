@@ -28,10 +28,8 @@ import fast_flights_patch  # noqa: F401  — DOIT être importé pour appliquer 
 from fast_flights import FlightData, Passengers
 from fast_flights.filter import TFSData
 
+from search_request import TripCandidate
 from config import (
-    START_DATE, END_DATE, TRIP_DURATIONS,
-    ALLOWED_DEPARTURE_WEEKDAYS, ALLOWED_RETURN_WEEKDAYS,
-    MIN_PRICE, MAX_PRICE,
     CALENDAR_SLIDE_THROTTLE_MIN, CALENDAR_SLIDE_THROTTLE_MAX,
     CALENDAR_GOTO_TIMEOUT_MS, CALENDAR_RESULTS_TIMEOUT_MS,
     CALENDAR_WAIT_FOR_MATRIX_MS,
@@ -175,38 +173,54 @@ def parse_calendar_response(raw: str, dep: str, arrival: str) -> list[CalendarCe
     return cells
 
 
+def _cellule_en_candidat(cell: CalendarCell) -> TripCandidate:
+    """Une cellule de la matrice est un candidat à deux tronçons.
+
+    Les aéroports s'INVERSENT au retour : on repart de l'arrivée vers le
+    départ. S'y tromper laisserait passer le filtre sans rien casser
+    visiblement — d'où un helper nommé et testé plutôt qu'une expression en
+    ligne.
+    """
+    return TripCandidate(legs=(
+        (cell.date_aller, cell.dep, cell.arrival),
+        (cell.date_retour, cell.arrival, cell.dep),
+    ))
+
+
 def filter_and_select_top_n(
     cells: list[CalendarCell],
+    request,
+    *,
     top_n: int,
 ) -> list[tuple]:
     """Pipeline de filtrage côté Python sur les cellules de la matrice :
 
-        1. weekday  : date_aller.weekday() ∈ ALLOWED_DEPARTURE_WEEKDAYS
-                      date_retour.weekday() ∈ ALLOWED_RETURN_WEEKDAYS
-        2. durée    : (date_retour - date_aller).days ∈ TRIP_DURATIONS
-                      (convention de utils.generate_combinations)
-        3. prix     : MIN_PRICE < prix < MAX_PRICE
-        4. range    : date_aller >= START_DATE, date_retour <= END_DATE
+        1-4. critères : délégués aux prédicats de `SearchRequest`, qui
+             couvrent le prix, la fenêtre de départ, les jours autorisés de
+             chaque tronçon et l'appartenance du séjour à `nights`. Ces
+             critères vivaient ici en six comparaisons recopiées, dupliquées
+             dans `aggregator` et les deux scrapers ; ils vivent désormais une
+             seule fois, sur l'objet.
         5. dédup    : par (dep, arr, date_aller, date_retour), garde le moins cher
         6. group by route, sort by prix asc, take [:top_n]
 
     Retourne : list[(date_aller, date_retour, duration, dep, arrival)]
-    Format identique à `utils.generate_combinations()` / consommé par
-    `fast_flights_scraper.process_combo()`.
+    Format consommé par `fast_flights_scraper.process_combo()` — la
+    consolidation porte sur les CRITÈRES, pas sur les formes.
+
+    NOTE DE COMPORTEMENT : l'ancien filtre rejetait un retour postérieur à
+    `END_DATE`. Le modèle de voyage ne borne que le PREMIER vol, et
+    `candidates()` produit donc des retours au-delà de la fenêtre. Le filtre
+    doit s'accorder au générateur, sans quoi Phase 1 et Phase 2 ne
+    s'entendraient pas sur ce qui est légal — c'est l'invariant testé entre
+    `candidates()` et `accepts_candidate`.
     """
-    # Étapes 1-4 : filtres
+    # Étapes 1-4 : critères, délégués
     valid: list[CalendarCell] = []
     for c in cells:
-        if c.date_aller.weekday() not in ALLOWED_DEPARTURE_WEEKDAYS:
+        if not request.accepts_price(c.prix):
             continue
-        if c.date_retour.weekday() not in ALLOWED_RETURN_WEEKDAYS:
-            continue
-        duration = (c.date_retour - c.date_aller).days
-        if duration not in TRIP_DURATIONS:
-            continue
-        if not (MIN_PRICE < c.prix < MAX_PRICE):
-            continue
-        if c.date_aller < START_DATE or c.date_retour > END_DATE:
+        if not request.accepts_candidate(_cellule_en_candidat(c)):
             continue
         valid.append(c)
 
@@ -339,6 +353,7 @@ async def _scrape_calendar_for_route_uncached(
     arrival: str,
     start_anchor: date,
     end_anchor: date,
+    durations: list[int],
     *,
     max_clicks: int = 250,
     on_progress=None,
@@ -358,7 +373,7 @@ async def _scrape_calendar_for_route_uncached(
     `(clicks, n_cells_captured, max_date_aller_so_far)` pour permettre un
     heartbeat tracker live.
     """
-    median_duration = sorted(TRIP_DURATIONS)[len(TRIP_DURATIONS) // 2]  # 24
+    median_duration = sorted(durations)[len(durations) // 2]
     anchor_aller = start_anchor
     anchor_retour = start_anchor + timedelta(days=median_duration)
     url = build_google_flights_url(dep, arrival, anchor_aller, anchor_retour)
@@ -453,6 +468,7 @@ async def scrape_calendar_for_route(
     arrival: str,
     start_anchor: date,
     end_anchor: date,
+    durations: list[int],
     *,
     max_clicks: int = 250,
 ) -> list[CalendarCell]:
@@ -466,7 +482,8 @@ async def scrape_calendar_for_route(
             return cached
 
     cells = await _scrape_calendar_for_route_uncached(
-        dep, arrival, start_anchor, end_anchor, max_clicks=max_clicks,
+        dep, arrival, start_anchor, end_anchor, durations,
+        max_clicks=max_clicks,
     )
 
     if USE_CACHE and cells:
@@ -570,6 +587,7 @@ class _CalendarTracker:
 async def _process_route(
     dep: str, arrival: str,
     start_anchor: date, end_anchor: date,
+    durations: list[int],
     semaphore: asyncio.Semaphore,
     tracker: _CalendarTracker,
     out: list,
@@ -596,7 +614,7 @@ async def _process_route(
 
         try:
             cells = await _scrape_calendar_for_route_uncached(
-                dep, arrival, start_anchor, end_anchor,
+                dep, arrival, start_anchor, end_anchor, durations,
                 on_progress=_on_progress,
             )
             if USE_CACHE and cells:
@@ -624,12 +642,17 @@ async def _process_route(
 
 
 async def run_calendar_picker_scraper_async(
-    valid_routes: dict | None = None,
+    valid_routes: dict | None,
+    request,
 ) -> list[CalendarCell]:
-    """Orchestre Phase 1 sur toutes les routes (DEPARTURE × ARRIVAL),
+    """Orchestre Phase 1 sur toutes les routes du premier tronçon,
     filtrées par valid_routes si fourni.
     """
-    from config import DEPARTURE_AIRPORTS, ARRIVAL_AIRPORTS
+    DEPARTURE_AIRPORTS = list(request.legs[0].origins)
+    ARRIVAL_AIRPORTS = list(request.legs[0].destinations)
+    TRIP_DURATIONS = list(request.legs[0].nights)
+    START_DATE = request.departure_from
+    END_DATE = request.departure_to
 
     routes = []
     for d in DEPARTURE_AIRPORTS:
@@ -655,7 +678,8 @@ async def run_calendar_picker_scraper_async(
     end_anchor = END_DATE - timedelta(days=min(TRIP_DURATIONS))
 
     tasks = [
-        _process_route(d, arr, START_DATE, end_anchor, semaphore, tracker, out, out_lock)
+        _process_route(d, arr, START_DATE, end_anchor, TRIP_DURATIONS,
+                       semaphore, tracker, out, out_lock)
         for d, arr in routes
     ]
 
@@ -667,5 +691,6 @@ async def run_calendar_picker_scraper_async(
     return out
 
 
-def run_calendar_picker_scraper(valid_routes=None) -> list[CalendarCell]:
-    return asyncio.run(run_calendar_picker_scraper_async(valid_routes))
+def run_calendar_picker_scraper(valid_routes, request) -> list[CalendarCell]:
+    return asyncio.run(
+        run_calendar_picker_scraper_async(valid_routes, request))

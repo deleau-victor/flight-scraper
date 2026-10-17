@@ -474,3 +474,39 @@ def test_le_fichier_d_exemple_du_depot_est_valide():
     nouvel utilisateur copie."""
     r = SearchRequest.from_json_file("data/exemples/aller-retour.json")
     assert r.unsupported_reason() is None
+
+
+def test_accepts_candidate_refuse_des_aeroports_inverses():
+    """Un candidat dont l'origine et la destination sont échangées n'est pas
+    un candidat que cette requête aurait pu produire.
+
+    Trouvé par mutation : sans ce test, inverser les aéroports en
+    construisant un candidat passait inaperçu, parce que le prédicat ne
+    regardait que les dates.
+    """
+    from search_request import TripCandidate
+
+    r = requete_aller_retour()
+    # Jeudi 29 avril + 22 nuits = vendredi 21 mai : le seul appariement
+    # jour/séjour que la fixture autorise des deux côtés.
+    bon = TripCandidate(legs=(
+        (date(2027, 4, 29), "CDG", "LIM"),
+        (date(2027, 5, 21), "LIM", "CDG"),
+    ))
+    inverse = TripCandidate(legs=(
+        (date(2027, 4, 29), "LIM", "CDG"),
+        (date(2027, 5, 21), "CDG", "LIM"),
+    ))
+    assert r.accepts_candidate(bon) is True
+    assert r.accepts_candidate(inverse) is False
+
+
+def test_accepts_candidate_refuse_un_aeroport_hors_de_la_requete():
+    from search_request import TripCandidate
+
+    r = requete_aller_retour()
+    hors = TripCandidate(legs=(
+        (date(2027, 4, 29), "BVA", "LIM"),      # BVA n'est pas dans origins
+        (date(2027, 5, 21), "LIM", "CDG"),
+    ))
+    assert r.accepts_candidate(hors) is False

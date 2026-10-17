@@ -100,7 +100,8 @@ def _run_phase1_then_phase2(request) -> list:
 
     async def _phase1():
         valid_routes = await prefilter_routes_async(request)
-        cells = await run_calendar_picker_scraper_async(valid_routes)
+        cells = await run_calendar_picker_scraper_async(
+            valid_routes, request)
         return cells
 
     cells = asyncio.run(_phase1())
@@ -111,7 +112,8 @@ def _run_phase1_then_phase2(request) -> list:
         print("        python main.py --legacy")
         return []
 
-    combos = filter_and_select_top_n(cells, top_n=TOP_COMBOS_PHASE2)
+    combos = filter_and_select_top_n(
+        cells, request, top_n=TOP_COMBOS_PHASE2)
     print(f"\n🎯 Phase 1 → Phase 2 : {len(combos)} combos sélectionnés "
           f"(top-{TOP_COMBOS_PHASE2}/route après filtre weekday/durée/prix)")
 
@@ -175,7 +177,8 @@ def main_calendar_only(request):
 
     async def _go():
         valid_routes = await prefilter_routes_async(request)
-        return await run_calendar_picker_scraper_async(valid_routes)
+        return await run_calendar_picker_scraper_async(
+            valid_routes, request)
 
     cells = asyncio.run(_go())
 

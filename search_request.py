@@ -304,8 +304,17 @@ class SearchRequest:
         premier = candidate.legs[0][0]
         if not self.departure_from <= premier <= self.departure_to:
             return False
-        for i, (jour, _, _) in enumerate(candidate.legs):
+        for i, (jour, origine, destination) in enumerate(candidate.legs):
             if jour.weekday() not in self._indexes(self.legs[i].weekdays):
+                return False
+            # Les aéroports aussi : un candidat n'est acceptable que si cette
+            # requête aurait pu le produire. Sans ce test, un appelant qui
+            # inverserait origine et destination verrait son candidat accepté,
+            # et l'invariant « accepts_candidate accepte ce que candidates
+            # produit » ne dirait plus rien sur les routes.
+            if origine not in self.legs[i].origins:
+                return False
+            if destination not in self.legs[i].destinations:
                 return False
         for i in range(len(candidate.legs) - 1):
             nuits = (candidate.legs[i + 1][0] - candidate.legs[i][0]).days
