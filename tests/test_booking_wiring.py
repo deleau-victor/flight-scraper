@@ -144,7 +144,7 @@ def test_main_enriches_the_final_ranking_before_reporting(monkeypatch):
     monkeypatch.setattr(main, "USE_CALENDAR_PHASE", False)
     monkeypatch.setattr(main, "run_google_flights_scraper", lambda *a, **k: [])
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
-    monkeypatch.setattr(main, "resolve_hubs", lambda: [])
+    monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
     monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
@@ -164,7 +164,7 @@ def test_main_legacy_enriches_the_final_ranking_before_reporting(monkeypatch):
 
     monkeypatch.setattr(main, "run_google_flights_scraper", lambda *a, **k: [])
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
-    monkeypatch.setattr(main, "resolve_hubs", lambda: [])
+    monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
     monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
@@ -203,7 +203,7 @@ def test_main_self_transfer_only_enriches_the_final_ranking_before_reporting(mon
 
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
     monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
-    monkeypatch.setattr(main, "resolve_hubs", lambda: [])
+    monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
@@ -306,7 +306,7 @@ def test_self_transfer_builds_segments_in_travel_order():
         )],
     }
 
-    offers = combine_offers([combo], ["MAD"], legs)
+    offers = combine_offers([combo], ["MAD"], legs, requete_aller_retour())
     assert len(offers) == 1
 
     # `parse_segment_refs_field` rend des billets de TRONÇONS de segments
@@ -497,7 +497,7 @@ def test_self_transfer_merges_the_facts_of_its_four_legs():
         (date(2026, 12, 13), "MAD", "CDG"): [Leg(
             "€50", "2:00 PM on Sunday, Dec 13", "4:00 PM on Sunday, Dec 13", "D")],
     }
-    (offer,) = combine_offers([combo], ["MAD"], legs)
+    (offer,) = combine_offers([combo], ["MAD"], legs, requete_aller_retour())
     merged = parse_segment_facts_field(offer.segments_facts)
     assert sorted(merged) == ["A", "B", "C", "D"]
 

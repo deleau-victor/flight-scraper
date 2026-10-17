@@ -188,32 +188,28 @@ def compute_baggage_penalty(allowances, requirement: str) -> float:
     return total
 
 
-def min_layover_minutes() -> int:
-    """Plancher d'escale en self-transfer, selon ce que l'utilisateur emporte.
+def min_layover_minutes(baggage: str) -> int:
+    """Le temps au sol minimal d'un self-transfer, en minutes.
 
-    `import config` ici et lecture par attribut, exactement comme
-    `compute_baggage_penalty` : `from config import X` au niveau module
-    FIGERAIT le nom à l'import, et `monkeypatch.setattr(config, ...)`
-    n'aurait plus aucun effet — ni le réglage par requête que le
-    multi-utilisateur demandera.
+    Deux planchers parce que le temps au sol ne contient pas les mêmes
+    opérations selon ce qu'on emporte : avec une soute il faut le tapis, le
+    dépôt, et le couperet d'enregistrement du second billet à T−60.
+
+    Reçoit `baggage` et non l'objet entier : c'est une FEUILLE, elle doit
+    rester testable sans construire une requête complète, et sa signature
+    doit dire ce dont elle dépend.
     """
-    import config
+    from config import MIN_LAYOVER_HOURS_CABIN, MIN_LAYOVER_HOURS_CHECKED
 
-    if config.BAGGAGE_REQUIREMENT not in _BAGGAGE_REQUIREMENTS:
-        # Même message que `compute_baggage_penalty`. Un repli silencieux sur
-        # le plancher CABIN (2 h 30, le plus court donc le plus risqué)
-        # écrirait des offres self-transfer que le réglage de l'utilisateur
-        # aurait dû exclure.
+    planchers = {
+        "cabin": MIN_LAYOVER_HOURS_CABIN,
+        "checked": MIN_LAYOVER_HOURS_CHECKED,
+    }
+    if baggage not in planchers:
         raise ValueError(
-            f"BAGGAGE_REQUIREMENT inconnu : {config.BAGGAGE_REQUIREMENT!r} "
-            f"(attendu l'un de {sorted(_BAGGAGE_REQUIREMENTS)})"
-        )
-    hours = (
-        config.MIN_LAYOVER_HOURS_CHECKED
-        if config.BAGGAGE_REQUIREMENT == "checked"
-        else config.MIN_LAYOVER_HOURS_CABIN
-    )
-    return int(hours * 60)
+            f"bagage inconnu : {baggage!r} (attendu l'un de "
+            f"{sorted(planchers)})")
+    return int(planchers[baggage] * 60)
 
 
 def calculate_score(

@@ -16,13 +16,13 @@ from aggregator import aggregate_and_rank, filter_flights_by_config
 from reporting import print_final_report
 
 
-def resolve_hubs() -> list[str]:
+def resolve_hubs(request) -> list[str]:
     """Hubs self-transfer : override explicite de config, sinon Phase 0.
 
     `SELF_TRANSFER_HUBS` non vide court-circuite la découverte — utile en debug
     ou pour reproduire un run passé.
     """
-    from config import ARRIVAL_AIRPORTS, SELF_TRANSFER_HUBS, USE_HUB_DISCOVERY
+    from config import SELF_TRANSFER_HUBS, USE_HUB_DISCOVERY
 
     if SELF_TRANSFER_HUBS:
         print(f"🛰️  Hubs forcés par config : {list(SELF_TRANSFER_HUBS)}")
@@ -32,7 +32,7 @@ def resolve_hubs() -> list[str]:
               "→ self-transfer sauté")
         return []
     from scrapers.hub_discovery import discover_hubs
-    return discover_hubs(list(ARRIVAL_AIRPORTS))
+    return discover_hubs(request)
 
 
 def enrich_with_booking_panels(final: list) -> list:
@@ -99,7 +99,7 @@ def _run_phase1_then_phase2(request) -> list:
     )
 
     async def _phase1():
-        valid_routes = await prefilter_routes_async()
+        valid_routes = await prefilter_routes_async(request)
         cells = await run_calendar_picker_scraper_async(valid_routes)
         return cells
 
@@ -136,7 +136,7 @@ def main(request):
     print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
 
     self_transfer_results = run_self_transfer_builder(
-        google_results, request, hubs=resolve_hubs())
+        google_results, request, hubs=resolve_hubs(request))
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
@@ -156,7 +156,7 @@ def main_legacy(request):
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
 
     self_transfer_results = run_self_transfer_builder(
-        google_results, request, hubs=resolve_hubs())
+        google_results, request, hubs=resolve_hubs(request))
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
@@ -174,7 +174,7 @@ def main_calendar_only(request):
     os.makedirs(DATA_DIR, exist_ok=True)
 
     async def _go():
-        valid_routes = await prefilter_routes_async()
+        valid_routes = await prefilter_routes_async(request)
         return await run_calendar_picker_scraper_async(valid_routes)
 
     cells = asyncio.run(_go())
@@ -239,7 +239,7 @@ def main_self_transfer_only(request):
     print(msg)
 
     self_transfer_results = run_self_transfer_builder(
-        google_results, request, hubs=resolve_hubs())
+        google_results, request, hubs=resolve_hubs(request))
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(google_results, self_transfer_results)
@@ -281,23 +281,21 @@ def main_clear_cache():
     clear_cache()
 
 
-def main_force_prefilter():
+def main_force_prefilter(request):
     from prefilter import prefilter_routes
-    prefilter_routes(force_refresh=True)
+    prefilter_routes(request, force_refresh=True)
 
 
-def main_discover_hubs():
+def main_discover_hubs(request):
     """Phase 0 seule : affiche les hubs calculés et ce qui les motive."""
-    from config import ARRIVAL_AIRPORTS
     from scrapers.hub_discovery import discover_hubs
-    discover_hubs(list(ARRIVAL_AIRPORTS))
+    discover_hubs(request)
 
 
-def main_force_hubs():
+def main_force_hubs(request):
     """Recalcule les hubs en ignorant le cache."""
-    from config import ARRIVAL_AIRPORTS
     from scrapers.hub_discovery import discover_hubs
-    discover_hubs(list(ARRIVAL_AIRPORTS), force_refresh=True)
+    discover_hubs(request, force_refresh=True)
 
 
 def main_cache_stats():

@@ -5,6 +5,7 @@ from datetime import date
 import pytest
 
 from scrapers.hub_discovery import compute_gap, normalize_carrier
+from tests.test_search_request import requete_aller_retour
 from scrapers.wiki_network import DirectRoute
 
 
@@ -664,17 +665,28 @@ def test_discovery_cache_corrupt_treated_as_miss(tmp_path, monkeypatch):
 # pris en compte à l'appel — pas besoin de patcher le namespace du module.
 
 def _patch_discovery_config(monkeypatch, tmp_path):
+    """Les réglages de DÉPLOIEMENT restent patchés sur config ; la fenêtre et
+    les aéroports viennent désormais de la requête, que ce helper rend pour
+    que chaque test la passe à l'orchestrateur."""
     import config
+    from dataclasses import replace
+
     from scrapers import hub_discovery
+    from search_request import LegSpec
 
     monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE",
                          str(tmp_path / "hub_discovery.json"))
-    monkeypatch.setattr(config, "START_DATE", date(2026, 8, 17))
-    monkeypatch.setattr(config, "END_DATE", date(2026, 9, 20))
-    monkeypatch.setattr(config, "DEPARTURE_AIRPORTS", ["CDG"])
     monkeypatch.setattr(config, "HUB_MAX_LEG1_PRICE", 150)
     monkeypatch.setattr(config, "MAX_DISCOVERED_HUBS", 6)
     monkeypatch.setattr(config, "GOOGLE_FLIGHTS_CSV", str(tmp_path / "absent.csv"))
+
+    base = requete_aller_retour(
+        departure_from=date(2026, 8, 17), departure_to=date(2026, 9, 20))
+    return replace(
+        base,
+        legs=(replace(base.legs[0], origins=("CDG",)),
+              replace(base.legs[1], destinations=("CDG",))),
+    )
 
 
 async def test_discover_hubs_async_prunes_probes_midwindow_and_saves_cache(
@@ -694,7 +706,7 @@ async def test_discover_hubs_async_prunes_probes_midwindow_and_saves_cache(
     from scrapers import hub_discovery
     from scrapers.wiki_network import DirectRoute
 
-    _patch_discovery_config(monkeypatch, tmp_path)
+    requete = _patch_discovery_config(monkeypatch, tmp_path)
     cache_path = tmp_path / "hub_discovery.json"
 
     def fake_fetch_network(iata, *, lang="en"):
@@ -716,7 +728,7 @@ async def test_discover_hubs_async_prunes_probes_midwindow_and_saves_cache(
         return [_FakeFlight("€50")]
 
     hubs = await hub_discovery.discover_hubs_async(
-        ["LIM"], fetch_network=fake_fetch_network, probe=fake_probe,
+        requete, fetch_network=fake_fetch_network, probe=fake_probe,
     )
 
     # Pruning appliqué : CUZ (même pays que LIM) a disparu, seul MAD reste.
@@ -741,7 +753,7 @@ async def test_discover_hubs_async_falls_back_to_stale_cache_on_network_outage(
 
     from scrapers import hub_discovery
 
-    _patch_discovery_config(monkeypatch, tmp_path)
+    requete = _patch_discovery_config(monkeypatch, tmp_path)
     cache_path = tmp_path / "hub_discovery.json"
     stale = (datetime.now() - timedelta(days=60)).isoformat()
     cache_path.write_text(json.dumps({
@@ -755,7 +767,7 @@ async def test_discover_hubs_async_falls_back_to_stale_cache_on_network_outage(
         raise RuntimeError("HTTP 429 simulé")
 
     hubs = await hub_discovery.discover_hubs_async(
-        ["LIM"], fetch_network=failing_fetch_network,
+        requete, fetch_network=failing_fetch_network,
     )
 
     assert hubs == ["MAD"]
@@ -769,14 +781,26 @@ async def test_discover_hubs_async_returns_empty_when_outage_and_no_cache(
     fonction rend [] (comportement d'avant I6, préservé)."""
     from scrapers import hub_discovery
 
-    _patch_discovery_config(monkeypatch, tmp_path)
+    requete = _patch_discovery_config(monkeypatch, tmp_path)
 
     def failing_fetch_network(iata, *, lang="en"):
         raise RuntimeError("HTTP 429 simulé")
 
     hubs = await hub_discovery.discover_hubs_async(
-        ["LIM"], fetch_network=failing_fetch_network,
+        requete, fetch_network=failing_fetch_network,
     )
 
     assert hubs == []
     assert "❌" in capsys.readouterr().out
+
+
+def test_la_decouverte_de_hubs_lit_la_requete_et_non_config():
+    """`discover_hubs` prend l'objet entier : il lit les destinations du
+    premier tronçon ET la fenêtre de dates, dont il tire sa date témoin."""
+    import inspect
+
+    from scrapers.hub_discovery import discover_hubs
+
+    params = list(inspect.signature(discover_hubs).parameters)
+    assert params[0] == "request"
+    assert "arrival_airports" not in params

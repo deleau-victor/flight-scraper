@@ -204,7 +204,8 @@ def _coherent_legs():
 
 
 def test_combine_offers_builds_offer_without_network():
-    offers = combine_offers([COMBO_A], ["MAD"], _coherent_legs())
+    offers = combine_offers(
+        [COMBO_A], ["MAD"], _coherent_legs(), requete_aller_retour())
     assert len(offers) == 1
     offer = offers[0]
     assert offer.source == "self_transfer_built"
@@ -216,14 +217,14 @@ def test_combine_offers_builds_offer_without_network():
 
 
 def test_combine_offers_without_legs_produces_nothing():
-    assert combine_offers([COMBO_A], ["MAD"], {}) == []
+    assert combine_offers([COMBO_A], ["MAD"], {}, requete_aller_retour()) == []
 
 
 def test_combine_offers_missing_middle_leg():
     """Si leg2 manque, aucune offre — pas d'exception."""
     legs = _coherent_legs()
     del legs[(date(2026, 11, 20), "MAD", "LIM")]
-    assert combine_offers([COMBO_A], ["MAD"], legs) == []
+    assert combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour()) == []
 
 
 def test_combine_offers_rejects_too_short_layovers():
@@ -233,7 +234,7 @@ def test_combine_offers_rejects_too_short_layovers():
         _Leg("Plus Ultra", "€450",
              "11:00 AM on Friday, Nov 20",
              "11:00 PM on Friday, Nov 20", "12 hr 0 min")]
-    assert combine_offers([COMBO_A], ["MAD"], legs) == []
+    assert combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour()) == []
 
 
 def test_combine_offers_keeps_best_per_combo_and_hub():
@@ -254,7 +255,7 @@ def test_combine_offers_keeps_best_per_combo_and_hub():
              "4:00 PM on Friday, Nov 20",
              "11:00 PM on Friday, Nov 20", "12 hr 0 min"),
     ]
-    offers = combine_offers([COMBO_A], ["MAD"], legs)
+    offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
     assert len(offers) == 1
     assert offers[0].prix_billet == 45 + 450 + 430 + 50
 
@@ -290,7 +291,7 @@ def test_combine_offers_skips_hub_equal_to_departure():
              "2:00 PM on Sunday, Dec 13",
              "3:00 PM on Sunday, Dec 13")]
 
-    assert combine_offers([COMBO_A], ["CDG"], legs) == []
+    assert combine_offers([COMBO_A], ["CDG"], legs, requete_aller_retour()) == []
 
 
 def test_combine_offers_skips_hub_equal_to_arrival():
@@ -317,7 +318,7 @@ def test_combine_offers_skips_hub_equal_to_arrival():
              "2:00 PM on Sunday, Dec 13",
              "4:00 PM on Sunday, Dec 13", "12 hr 0 min")]
 
-    assert combine_offers([COMBO_A], ["LIM"], legs) == []
+    assert combine_offers([COMBO_A], ["LIM"], legs, requete_aller_retour()) == []
 
 
 # ============ I4 : branche jour-décalé (veille / lendemain) ============
@@ -351,7 +352,7 @@ def test_combine_offers_prefers_cheaper_day_before_leg1():
              "5:00 PM on Thursday, Nov 19",
              "11:30 PM on Thursday, Nov 19", "1 hr 0 min")]
 
-    offers = combine_offers([COMBO_A], ["MAD"], legs)
+    offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
 
     assert len(offers) == 1
     offer = offers[0]
@@ -369,7 +370,7 @@ def test_combine_offers_prefers_cheaper_day_after_leg4():
              "10:00 AM on Monday, Dec 14",
              "12:00 PM on Monday, Dec 14")]
 
-    offers = combine_offers([COMBO_A], ["MAD"], legs)
+    offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
 
     assert len(offers) == 1
     offer = offers[0]
@@ -405,7 +406,7 @@ def test_combine_offers_ignores_day_shift_legs_when_flag_disabled(monkeypatch):
              "5:00 PM on Thursday, Nov 19",
              "11:30 PM on Thursday, Nov 19", "1 hr 0 min")]
 
-    assert combine_offers([COMBO_A], ["MAD"], legs) == []
+    assert combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour()) == []
 
 
 async def test_full_pipeline_without_network(monkeypatch):
@@ -424,7 +425,7 @@ async def test_full_pipeline_without_network(monkeypatch):
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     legs = await fetch_legs_async(queries, search=search)
-    offers = combine_offers([COMBO_A], ["MAD"], legs)
+    offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
 
     assert len(offers) == 1
     assert offers[0].prix_billet == 45 + 450 + 430 + 50
@@ -447,7 +448,7 @@ def test_resolve_hubs_honours_explicit_override(monkeypatch, capsys):
     import config
 
     monkeypatch.setattr(config, "SELF_TRANSFER_HUBS", ["YUL", "MAD"])
-    assert main.resolve_hubs() == ["YUL", "MAD"]
+    assert main.resolve_hubs(requete_aller_retour()) == ["YUL", "MAD"]
     assert "forcés par config" in capsys.readouterr().out
 
 
@@ -462,7 +463,7 @@ def test_resolve_hubs_skips_when_discovery_disabled(monkeypatch, capsys):
 
     monkeypatch.setattr(config, "SELF_TRANSFER_HUBS", None)
     monkeypatch.setattr(config, "USE_HUB_DISCOVERY", False)
-    assert main.resolve_hubs() == []
+    assert main.resolve_hubs(requete_aller_retour()) == []
     assert "USE_HUB_DISCOVERY=False" in capsys.readouterr().out
 
 
@@ -479,16 +480,17 @@ def test_resolve_hubs_delegates_to_discovery(monkeypatch):
 
     seen_args = {}
 
-    def fake_discover(arrival_airports, *, force_refresh=False):
-        seen_args["arrivals"] = list(arrival_airports)
+    def fake_discover(request, *, force_refresh=False):
+        seen_args["destinations"] = list(request.legs[0].destinations)
         return ["MAD", "BCN"]
 
     monkeypatch.setattr(config, "SELF_TRANSFER_HUBS", None)
     monkeypatch.setattr(config, "USE_HUB_DISCOVERY", True)
     monkeypatch.setattr(hub_discovery, "discover_hubs", fake_discover)
 
-    assert main.resolve_hubs() == ["MAD", "BCN"]
-    assert seen_args["arrivals"] == list(config.ARRIVAL_AIRPORTS)
+    requete = requete_aller_retour()
+    assert main.resolve_hubs(requete) == ["MAD", "BCN"]
+    assert seen_args["destinations"] == list(requete.legs[0].destinations)
 
 
 # ============ I5 : câblage hubs=resolve_hubs() dans les 3 sites main.py ============
@@ -515,7 +517,7 @@ def test_main_passes_resolved_hubs_to_self_transfer_builder(monkeypatch):
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
     monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)
-    monkeypatch.setattr(main, "resolve_hubs", lambda: ["MAD", "BCN"])
+    monkeypatch.setattr(main, "resolve_hubs", lambda _r: ["MAD", "BCN"])
 
     seen = {}
 
@@ -539,7 +541,7 @@ def test_main_legacy_passes_resolved_hubs_to_self_transfer_builder(monkeypatch):
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
     monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)
-    monkeypatch.setattr(main, "resolve_hubs", lambda: ["MAD", "BCN"])
+    monkeypatch.setattr(main, "resolve_hubs", lambda _r: ["MAD", "BCN"])
 
     seen = {}
 
@@ -565,7 +567,7 @@ def test_main_self_transfer_only_passes_resolved_hubs_to_self_transfer_builder(
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
     monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)
-    monkeypatch.setattr(main, "resolve_hubs", lambda: ["MAD", "BCN"])
+    monkeypatch.setattr(main, "resolve_hubs", lambda _r: ["MAD", "BCN"])
 
     seen = {}
 
@@ -589,11 +591,8 @@ def test_the_layover_floor_follows_what_the_traveller_carries(monkeypatch):
     import config
     from utils import min_layover_minutes
 
-    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "checked")
-    assert min_layover_minutes() == 240
-
-    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "cabin")
-    assert min_layover_minutes() == 150
+    assert min_layover_minutes("checked") == 240
+    assert min_layover_minutes("cabin") == 150
 
 
 def test_the_layover_floor_is_read_at_call_time(monkeypatch):
@@ -602,9 +601,8 @@ def test_the_layover_floor_is_read_at_call_time(monkeypatch):
     import config
     from utils import min_layover_minutes
 
-    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "cabin")
     monkeypatch.setattr(config, "MIN_LAYOVER_HOURS_CABIN", 3.0)
-    assert min_layover_minutes() == 180
+    assert min_layover_minutes("cabin") == 180
 
 
 def test_an_unknown_baggage_requirement_raises_instead_of_taking_the_cabin_floor(
@@ -617,6 +615,5 @@ def test_an_unknown_baggage_requirement_raises_instead_of_taking_the_cabin_floor
     import pytest
     from utils import min_layover_minutes
 
-    monkeypatch.setattr(config, "BAGGAGE_REQUIREMENT", "chekced")
-    with pytest.raises(ValueError, match="BAGGAGE_REQUIREMENT inconnu"):
-        min_layover_minutes()
+    with pytest.raises(ValueError, match="bagage inconnu"):
+        min_layover_minutes("chekced")

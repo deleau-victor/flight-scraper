@@ -474,7 +474,7 @@ def render_candidates_table(candidates: list[HubCandidate]):
 
 
 async def discover_hubs_async(
-    arrival_airports: list[str],
+    request,
     *,
     force_refresh: bool = False,
     fetch_network=None,
@@ -494,8 +494,8 @@ async def discover_hubs_async(
     from rich.console import Console
 
     from config import (
-        DEPARTURE_AIRPORTS, END_DATE, GOOGLE_FLIGHTS_CSV, HUB_MAX_LEG1_PRICE,
-        MAX_DISCOVERED_HUBS, START_DATE, WIKIPEDIA_LANG,
+        GOOGLE_FLIGHTS_CSV, HUB_MAX_LEG1_PRICE,
+        MAX_DISCOVERED_HUBS, WIKIPEDIA_LANG,
     )
     from scrapers.wiki_network import fetch_destination_network
 
@@ -510,8 +510,14 @@ async def discover_hubs_async(
     # commentaire de config.py) — calculée avant tout accès au cache puisque,
     # avec les aéroports de départ, le prix plafond et le cap, elle fait
     # maintenant partie de sa clé.
-    probe_date = START_DATE + (END_DATE - START_DATE) // 2
-    departures = list(DEPARTURE_AIRPORTS)
+    # La fenêtre et les aéroports viennent de la REQUÊTE : `discover_hubs`
+    # prend l'objet entier et non une liste d'arrivées, parce qu'il lit deux
+    # choses — les origines du premier tronçon pour ses passerelles, et la
+    # fenêtre dont il tire sa date témoin.
+    arrival_airports = list(request.legs[0].destinations)
+    probe_date = request.departure_from + (
+        request.departure_to - request.departure_from) // 2
+    departures = list(request.legs[0].origins)
     cache_key = dict(
         departure_airports=departures,
         max_leg1_price=HUB_MAX_LEG1_PRICE,
@@ -615,7 +621,7 @@ async def discover_hubs_async(
     return hubs
 
 
-def discover_hubs(arrival_airports: list[str], *, force_refresh: bool = False):
+def discover_hubs(request, *, force_refresh: bool = False):
     """Wrapper sync, comme `prefilter_routes` / `run_calendar_picker_scraper`."""
-    return asyncio.run(discover_hubs_async(arrival_airports,
-                                           force_refresh=force_refresh))
+    return asyncio.run(
+        discover_hubs_async(request, force_refresh=force_refresh))

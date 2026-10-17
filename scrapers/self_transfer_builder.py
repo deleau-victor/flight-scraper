@@ -112,6 +112,7 @@ def combine_offers(
     combos: list[tuple],
     hubs: list[str],
     legs: dict[tuple[date, str, str], list],
+    request,
 ) -> list[FlightOffer]:
     """Meilleure offre self-transfer par (combo, hub) — zéro appel réseau.
 
@@ -165,7 +166,7 @@ def combine_offers(
                     candidates.extend(try_combinations(
                         legs1, legs2, legs3, legs4,
                         leg1_date, date_aller, date_retour, leg4_date,
-                        duration, dep, arrival, hub,
+                        duration, dep, arrival, hub, request,
                     ))
 
             if candidates:
@@ -220,6 +221,7 @@ def build_offer_from_legs(
     date_aller_leg1: date, date_aller_leg2: date,
     date_retour_leg3: date, date_retour_leg4: date,
     duration: int, dep: str, arrival: str, hub: str,
+    request=None,
 ) -> FlightOffer | None:
     try:
         layover_aller = calculate_layover_minutes(leg1.arrival, leg2.departure)
@@ -228,7 +230,7 @@ def build_offer_from_legs(
         if layover_aller is None or layover_retour is None:
             return None
 
-        floor = min_layover_minutes()
+        floor = min_layover_minutes(request.baggage)
         if not (floor <= layover_aller <= MAX_LAYOVER_HOURS * 60):
             return None
         if not (floor <= layover_retour <= MAX_LAYOVER_HOURS * 60):
@@ -335,7 +337,7 @@ def build_offer_from_legs(
 def try_combinations(
     legs1_list, legs2_list, legs3_list, legs4_list,
     date_aller_leg1, date_aller_leg2, date_retour_leg3, date_retour_leg4,
-    duration, dep, arrival, hub,
+    duration, dep, arrival, hub, request,
 ) -> list[FlightOffer]:
     valid_offers = []
     for l1 in legs1_list:
@@ -347,6 +349,7 @@ def try_combinations(
                         date_aller_leg1, date_aller_leg2,
                         date_retour_leg3, date_retour_leg4,
                         duration, dep, arrival, hub,
+                        request,
                     )
                     if offer:
                         valid_offers.append(offer)
@@ -417,11 +420,12 @@ async def run_self_transfer_builder_async(
     # perdue en route n'apparaîtrait alors jamais comme un manque.
     print(f"📥 {found}/{len(queries)} clés avec au moins un vol")
 
-    results = combine_offers(combos, hubs, legs)
+    results = combine_offers(combos, hubs, legs, request)
     print(f"\n✅ Self-transfer builder terminé : {len(results)} offres construites")
     if not results:
         print("ℹ️  Aucune combinaison ne respecte les contraintes d'escale "
-              f"({min_layover_minutes() / 60:g}h-{MAX_LAYOVER_HOURS}h), de prix "
+              f"({min_layover_minutes(request.baggage) / 60:g}h-"
+              f"{MAX_LAYOVER_HOURS}h), de prix "
               f"({MIN_PRICE}-{MAX_PRICE} €) ou de durée ({MAX_DURATION_HOURS}h).")
     return results
 

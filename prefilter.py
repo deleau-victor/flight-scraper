@@ -21,28 +21,33 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from config import (
-    DEPARTURE_AIRPORTS, ARRIVAL_AIRPORTS,
-    START_DATE, END_DATE,
-    PARALLEL_WORKERS, ROUTE_VALIDITY_TTL_DAYS,
-)
+from config import PARALLEL_WORKERS, ROUTE_VALIDITY_TTL_DAYS
 
 ROUTE_VALIDITY_FILE = "data/route_validity.json"
 TEST_DATES_PER_ROUTE = 12
 HOT_ZONE_RADIUS_DAYS = 7
 
 
-def _generate_test_dates(num_dates: int = TEST_DATES_PER_ROUTE) -> list[date]:
-    total_days = (END_DATE - START_DATE).days
+def _generate_test_dates(
+    debut: date, fin: date, num_dates: int = TEST_DATES_PER_ROUTE,
+) -> list[date]:
+    """Reçoit la fenêtre plutôt que de la lire : c'est une FEUILLE, elle
+    doit rester testable sans construire une requête complète.
+    """
+    total_days = (fin - debut).days
     if total_days < num_dates:
-        return [START_DATE + timedelta(days=i) for i in range(min(num_dates, total_days))]
+        return [debut + timedelta(days=i)
+                for i in range(min(num_dates, total_days))]
 
     interval = total_days / num_dates
-    return [START_DATE + timedelta(days=int(interval * i + interval / 2)) for i in range(num_dates)]
+    return [debut + timedelta(days=int(interval * i + interval / 2))
+            for i in range(num_dates)]
 
 
 def _compute_hot_zones(
     valid_dates: list[date],
+    debut: date,
+    fin: date,
     radius_days: int = HOT_ZONE_RADIUS_DAYS,
 ) -> list[tuple[date, date]]:
     """Pour chaque date validée, étend en [d-radius, d+radius] (clampé sur la
@@ -52,8 +57,8 @@ def _compute_hot_zones(
 
     ranges = sorted(
         (
-            max(START_DATE, d - timedelta(days=radius_days)),
-            min(END_DATE, d + timedelta(days=radius_days)),
+            max(debut, d - timedelta(days=radius_days)),
+            min(fin, d + timedelta(days=radius_days)),
         )
         for d in valid_dates
     )
@@ -86,7 +91,9 @@ def is_date_in_hot_zones(d: date, zones: list[tuple[date, date]]) -> bool:
     return any(start <= d <= end for start, end in zones)
 
 
-def _render_routes_matrix(routes: dict, title: str) -> Table:
+def _render_routes_matrix(
+    routes: dict, title: str, departs: list[str], arrivees: list[str],
+) -> Table:
     """Build une matrice Rich : départs × arrivées.
 
     Cellules :
@@ -102,12 +109,12 @@ def _render_routes_matrix(routes: dict, title: str) -> Table:
         padding=(0, 1),
     )
     table.add_column("From \\ To", style="bold dim", justify="right")
-    for arr in ARRIVAL_AIRPORTS:
+    for arr in arrivees:
         table.add_column(arr, justify="center")
 
-    for dep in DEPARTURE_AIRPORTS:
+    for dep in departs:
         row = [Text(dep, style="bold")]
-        for arr in ARRIVAL_AIRPORTS:
+        for arr in arrivees:
             info = routes.get((dep, arr))
             if info is None:
                 row.append(Text("…", style="dim"))
@@ -281,8 +288,8 @@ async def _test_route_async(
     to_ap: str,
     semaphore: asyncio.Semaphore,
     progress: "PrefilterProgress",
+    test_dates: list[date],
 ):
-    test_dates = _generate_test_dates()
     valid_dates = []
 
     async with semaphore:
@@ -315,7 +322,7 @@ async def _test_route_async(
     return (from_ap, to_ap, valid_dates)
 
 
-async def prefilter_routes_async(force_refresh: bool = False) -> dict:
+async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dict:
     """Returns: {(dep, arr): {"is_valid": bool, "hot_zones": [(date, date), ...]}}"""
     print("\n" + "═" * 80)
     print(f"{'🔍 PRÉFILTRAGE DES ROUTES (hot zones)':^80}")
@@ -326,8 +333,11 @@ async def prefilter_routes_async(force_refresh: bool = False) -> dict:
     routes_to_test = []
     cached_routes = {}
 
-    for dep in DEPARTURE_AIRPORTS:
-        for arrival in ARRIVAL_AIRPORTS:
+    departs = list(request.legs[0].origins)
+    arrivees = list(request.legs[0].destinations)
+
+    for dep in departs:
+        for arrival in arrivees:
             route_key = f"{dep}->{arrival}"
             existing = validity.get(route_key)
 
@@ -349,14 +359,16 @@ async def prefilter_routes_async(force_refresh: bool = False) -> dict:
             f"📦 {len(cached_routes)} routes en cache "
             f"({valid_count} ✅ vivantes / {dead_count} ❌ mortes)"
         )
-        console.print(_render_routes_matrix(cached_routes, title))
+        console.print(_render_routes_matrix(
+        cached_routes, title, departs, arrivees))
 
     if not routes_to_test:
         console.print("\n[bold green]✨ Toutes les routes sont en cache, pas de test à faire[/]\n")
         return cached_routes
 
-    test_dates = _generate_test_dates()
-    total_routes = len(DEPARTURE_AIRPORTS) * len(ARRIVAL_AIRPORTS)
+    test_dates = _generate_test_dates(
+        request.departure_from, request.departure_to)
+    total_routes = len(departs) * len(arrivees)
     console.print()
     console.print(_render_test_plan(
         routes_to_test=routes_to_test,
@@ -381,7 +393,10 @@ async def prefilter_routes_async(force_refresh: bool = False) -> dict:
     tested_zones_detail = []  # (dep, arr, [(start, end), ...]) pour affichage groupé
     for (dep, arr, valid_dates) in results_async:
         is_valid = len(valid_dates) > 0
-        hot_zones = _compute_hot_zones(valid_dates) if is_valid else []
+        hot_zones = (
+            _compute_hot_zones(valid_dates, request.departure_from,
+                               request.departure_to)
+            if is_valid else [])
 
         route_key = f"{dep}->{arr}"
         validity[route_key] = {
@@ -407,7 +422,8 @@ async def prefilter_routes_async(force_refresh: bool = False) -> dict:
         f"📊 Résultat préfiltrage "
         f"({valid_count} ✅ vivantes / {dead_count} ❌ mortes)"
     )
-    console.print(_render_routes_matrix(cached_routes, title))
+    console.print(_render_routes_matrix(
+        cached_routes, title, departs, arrivees))
 
     # Détail des hot zones pour les routes nouvellement testées (séparé pour pas
     # surcharger la matrice)
@@ -425,5 +441,6 @@ async def prefilter_routes_async(force_refresh: bool = False) -> dict:
     return cached_routes
 
 
-def prefilter_routes(force_refresh: bool = False) -> dict:
-    return asyncio.run(prefilter_routes_async(force_refresh))
+def prefilter_routes(request, *, force_refresh: bool = False) -> dict:
+    return asyncio.run(
+        prefilter_routes_async(request, force_refresh=force_refresh))

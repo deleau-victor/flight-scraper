@@ -90,3 +90,20 @@ def test_only_a_positive_exclusion_is_penalised():
     unknown_checked = BaggageAllowance(carry_on=1, checked=-1, raw="")
     assert compute_baggage_penalty([(unknown_checked, 2)], "checked") == 0.0
     assert compute_baggage_penalty([(NO_CHECKED, 2)], "checked") == 70.0
+
+
+def test_min_layover_depend_du_bagage_passe_et_non_d_une_globale():
+    """Une FEUILLE reçoit la valeur qu'elle utilise, pas l'objet entier :
+    elle reste testable sans construire une requête complète, et sa
+    signature dit ce dont elle dépend."""
+    from utils import min_layover_minutes
+
+    assert min_layover_minutes("checked") > min_layover_minutes("cabin")
+
+
+def test_un_bagage_inconnu_leve_dans_min_layover():
+    from utils import min_layover_minutes
+
+    with pytest.raises(ValueError) as exc:
+        min_layover_minutes("soute")
+    assert "soute" in str(exc.value)
