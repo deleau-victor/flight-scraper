@@ -20,7 +20,7 @@ SKIP_AIRPORT_AFTER_FAILURES = 3
 MAX_CANDIDATES_WARN = 5000
 
 # ============ PARALLÉLISATION ============
-PARALLEL_WORKERS = 4  # 3-4 optimal, plus = risque blocage Google
+PARALLEL_WORKERS = 5  # 3-4 optimal, plus = risque blocage Google
 
 # ============ CACHE & PRÉFILTRAGE ============
 USE_CACHE = True
@@ -86,7 +86,6 @@ BAGGAGE_CHECKED_COST_ONE_WAY = 35
 
 # ─── Panneau de réservation (Phase 4) ───
 USE_BOOKING_PANEL = True
-BOOKING_PANEL_TOP_N = 25          # aligné sur TOP_COMBOS_PHASE2
 BOOKING_PANEL_LOCALE = "en-US"    # figée : les parseurs ne gèrent que l'en-US,
                                   # et le patch force déjà cette locale pour
                                   # éviter les variations régionales de format

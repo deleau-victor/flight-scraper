@@ -147,47 +147,7 @@ def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
     return (Ticket(legs=(outbound, inbound), trip="round-trip", directions=2),)
 
 
-def select_finalists(
-    offers: Sequence[FlightOffer], top_n: int,
-) -> tuple[list[FlightOffer], list[FlightOffer]]:
-    """Coupe au top-N sur le score affiché. Rend (finalistes, reste)."""
-    ordered = sorted(offers, key=lambda o: o.score)
-    return ordered[:top_n], ordered[top_n:]
 
-
-def max_observed_discount(offers: Sequence[FlightOffer]) -> float:
-    """Plus forte remise effectivement constatée dans ce run.
-
-    Mesurée, jamais câblée. `prix_reservable == 0` signifie « aucun panneau
-    lu », pas « gratuit » : ces offres sont écartées du calcul.
-    """
-    ratios = [
-        (o.prix_billet - o.prix_reservable) / o.prix_billet
-        for o in offers
-        if o.prix_reservable > 0 and o.prix_billet > 0
-    ]
-    return max([r for r in ratios if r > 0], default=0.0)
-
-
-def cut_may_have_excluded(
-    finalists: Sequence[FlightOffer],
-    rest: Sequence[FlightOffer],
-    discount: float,
-) -> FlightOffer | None:
-    """L'offre la mieux classée hors coupe aurait-elle pu gagner ?
-
-    La coupe se fait sur le prix affiché, l'ordre final sur le prix
-    réservable : une offre juste sous la coupe pourrait remonter. On le
-    signale, on ne corrige pas — élargir la coupe est une décision de
-    l'utilisateur, pas un effet de bord silencieux.
-    """
-    if not rest or not finalists:
-        return None
-    best = min(o.score for o in finalists)
-    candidate = min(rest, key=lambda o: o.score)
-    if candidate.score - candidate.prix_billet * discount < best:
-        return candidate
-    return None
 
 
 def apply_panels(
@@ -533,7 +493,7 @@ def _validate_before_spending_network(requirement: str, locale: str) -> None:
 
 
 async def enrich_offers_async(
-    offers: Sequence[FlightOffer], *, top_n: int, locale: str,
+    offers: Sequence[FlightOffer], *, locale: str,
     requirement: str, fetch=fetch_html_async, throttle: Throttle = _real_throttle,
 ) -> tuple[list[FlightOffer], list[str]]:
     """Enrichit les finalistes et les reclasse sur le prix réservable.
@@ -542,7 +502,12 @@ async def enrich_offers_async(
     réservables dans un même tableau rendrait le classement malhonnête.
     """
     _validate_before_spending_network(requirement, locale)
-    finalists, rest = select_finalists(offers, top_n)
+    # AUCUNE coupe. La remise va de 3,4 % à 30 % selon l'offre, donc un
+    # tri sur le prix AFFICHÉ ne dit rien de l'ordre après remise :
+    # écarter sur ce critère revient à parier que l'offre écartée n'avait
+    # pas la plus grosse remise. C'est précisément le pari que Plus Ultra
+    # — 676 € affichés, 471 € chez eDreams — fait perdre.
+    finalists = list(offers)
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
     warnings: list[str] = []
 
@@ -596,26 +561,5 @@ async def enrich_offers_async(
         # remise, lui, écarte déjà ces offres (`prix_reservable > 0`).
         enriched.append(enriched_offer)
 
-    discount = max_observed_discount(enriched)
-    excluded = cut_may_have_excluded(enriched, rest, discount)
-    if excluded is not None:
-        warnings.append(
-            f"coupe-top-{top_n} : {excluded.compagnies} "
-            f"({excluded.prix_billet:.0f} € affichés, "
-            f"{excluded.depart_date}) aurait pu entrer au classement avec la "
-            f"remise maximale observée de {discount * 100:.1f} % — "
-            f"élargir BOOKING_PANEL_TOP_N pour en être sûr"
-        )
-
-    # Le reste revient, tel quel et non enrichi. L'avertissement
-    # `coupe-top-N` ci-dessus est calculé AVANT ce réattachement, et il doit
-    # l'être : il compare les finalistes au reste, donc il perdrait tout sens
-    # sur une liste où les deux sont mêlés.
-    #
-    # Pourquoi les rendre : la coupe existe pour borner le COÛT RÉSEAU de
-    # l'enrichissement, et la borner ne veut pas dire jeter des offres déjà
-    # payées en scraping. Le run du 2026-10-17 perdait ainsi 30 offres sur
-    # 55 avant même qu'un panneau échoue.
-    enriched.extend(rest)
     enriched.sort(key=lambda o: o.score)
     return enriched, warnings

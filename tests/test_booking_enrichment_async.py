@@ -290,58 +290,6 @@ async def test_a_correctly_spanning_return_segment_still_enriches():
     assert not any("return-segments:mismatch" in w for w in warnings)
 
 
-async def test_enrich_offers_only_touches_the_finalists():
-    """La coupe borne le RÉSEAU, pas la sortie.
-
-    L'assertion `len(enriched) == 2` qui figurait ici confondait les deux :
-    elle épinglait à la fois « seules 2 offres sont allées au réseau » (la
-    garantie voulue, qui tient) et « seules 2 offres sont rendues » (une
-    perte, corrigée par `test_les_offres_hors_coupe_sont_rendues`).
-    """
-    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
-    offers = [
-        offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
-        for s in (600.0, 700.0, 800.0)
-    ]
-    enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
-        throttle=_no_throttle,
-    )
-    assert len(fetch.calls) == 4          # 2 offres × 2 fetchs, la garantie
-    assert len(enriched) == 3             # mais les 3 ressortent
-
-
-async def test_les_offres_hors_coupe_sont_rendues():
-    """Le plus gros poste de perte du run du 2026-10-17 : 55 → 25.
-
-    `select_finalists` rend `(finalistes, reste)` et le reste ne servait
-    qu'à l'avertissement `coupe-top-N`. Il n'était jamais réattaché, donc
-    30 offres sur 55 disparaissaient du classement final AVANT même que
-    l'enrichissement échoue — y compris quand tout se passait bien.
-
-    Elles reviennent telles quelles, non enrichies : la coupe existe pour
-    borner le coût réseau, et la borner ne veut pas dire jeter ce qu'on a
-    déjà payé pour scraper.
-    """
-    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
-    offers = [
-        offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
-        for s in (800.0, 600.0, 700.0)
-    ]
-    enriched, _ = await enrich_offers_async(
-        offers, top_n=1, locale="en-US", requirement="checked", fetch=fetch,
-        throttle=_no_throttle,
-    )
-    assert len(fetch.calls) == 2                      # un seul finaliste lu
-    assert len(enriched) == 3                         # les trois sont là
-    # Pas d'assertion de tri ici : `select_finalists` trie, donc
-    # finalistes-puis-reste est ordonné PAR CONSTRUCTION et l'assertion
-    # serait vraie même sans le `sort`. Le tri a son propre test,
-    # `test_le_classement_est_retrie_apres_enrichissement`.
-    # La non-enrichie garde son prix affiché, sans vendeur inventé.
-    hors = [o for o in enriched if o.prix_billet in (700.0, 800.0)]
-    assert len(hors) == 2
-    assert all(not o.vendeur for o in hors)
 
 
 async def test_une_offre_sans_panneau_est_conservee_sur_son_prix_affiche():
@@ -367,7 +315,7 @@ async def test_une_offre_sans_panneau_est_conservee_sur_son_prix_affiche():
         offer(segments="", score=610.0, prix_billet=610.0),
     ]
     enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        offers, locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
     # Les DEUX sont rendues, et non la seule qui portait un vendeur.
@@ -409,7 +357,7 @@ async def test_one_failing_finalist_does_not_discard_the_others():
     broken = offer(segments="PAS-UN-SEGMENT", score=610.0, prix_billet=610.0)
 
     enriched, warnings = await enrich_offers_async(
-        [good, broken], top_n=2, locale="en-US", requirement="checked",
+        [good, broken], locale="en-US", requirement="checked",
         fetch=fetch, throttle=_no_throttle,
     )
     assert len(enriched) == 1
@@ -425,7 +373,7 @@ async def test_offer_exception_warning_keeps_the_message_and_the_traceback():
     broken = offer(segments="PAS-UN-SEGMENT", score=610.0, prix_billet=610.0)
 
     enriched, warnings = await enrich_offers_async(
-        [broken], top_n=1, locale="en-US", requirement="checked",
+        [broken], locale="en-US", requirement="checked",
         fetch=_router({}), throttle=_no_throttle,
     )
     assert enriched == []
@@ -433,36 +381,6 @@ async def test_offer_exception_warning_keeps_the_message_and_the_traceback():
     assert "not enough values to unpack" in warning       # le message de l'exception
     assert "parse_segment_refs_field" in warning           # preuve que c'est un traceback
 
-
-async def test_enrich_offers_warns_when_the_cut_may_have_excluded_a_winner():
-    """Le garde-fou de la coupe, à la remise plafond réellement mesurée
-    (15,5 %) — pas une remise contrivée pour les besoins du test.
-
-    Le finaliste porte 2 escales (+100 € de pénalité de score) : son prix
-    affiché (676 €) l'inclut, mais son prix RÉSERVABLE (571 €) non — la
-    remise observée (15,5 %) porte sur le prix, la pénalité de score ne
-    bouge pas avec l'enrichissement. Le score enrichi du finaliste est donc
-    571 + 100 = 671.
-
-    Le candidat exclu (LEVEL) est un NONSTOP, affiché plus cher en score brut
-    (785 €) que le finaliste (776 €) — d'où son exclusion au top-1 — mais
-    sans la pénalité d'escale. Remisé au même taux mesuré sur le finaliste :
-    785 − 785 × 0,1553 ≈ 663 €, sous les 671 € du finaliste enrichi. C'est une
-    vraie inversion de classement — un nonstop qui aurait pu battre un vol à
-    escale une fois la remise connue — pas un artefact arithmétique.
-    """
-    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
-    offers = [
-        offer(segments=outbound_segments_field(OUT_LEG), score=776.0,
-              prix_billet=676.0, nb_escales=2, escale="1 stop"),
-        offer(segments="", score=785.0, prix_billet=785.0, nb_escales=0,
-              escale="Nonstop", compagnies="LEVEL"),
-    ]
-    _, warnings = await enrich_offers_async(
-        offers, top_n=1, locale="en-US", requirement="checked", fetch=fetch,
-        throttle=_no_throttle,
-    )
-    assert any("LEVEL" in w for w in warnings)
 
 
 async def test_the_real_throttle_is_the_default():
@@ -538,8 +456,7 @@ async def test_throttle_passed_to_enrich_offers_async_reaches_every_fetch():
 
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     await enrich_offers_async(
-        [offer(segments=outbound_segments_field(OUT_LEG))],
-        top_n=1, locale="en-US", requirement="checked", fetch=fetch,
+        [offer(segments=outbound_segments_field(OUT_LEG))], locale="en-US", requirement="checked", fetch=fetch,
         throttle=counting_throttle,
     )
     assert calls["n"] == 2
@@ -552,8 +469,7 @@ async def test_an_unknown_requirement_fails_before_any_fetch():
 
     with pytest.raises(ValueError, match="BAGGAGE_REQUIREMENT"):
         await enrich_offers_async(
-            [offer(segments=outbound_segments_field(OUT_LEG))],
-            top_n=1, locale="en-US", requirement="Checked",
+            [offer(segments=outbound_segments_field(OUT_LEG))], locale="en-US", requirement="Checked",
             fetch=fetch, throttle=_no_throttle,
         )
     assert fetch.calls == []
@@ -564,8 +480,7 @@ async def test_an_unsupported_locale_fails_before_any_fetch():
 
     with pytest.raises(ValueError, match="BOOKING_PANEL_LOCALE"):
         await enrich_offers_async(
-            [offer(segments=outbound_segments_field(OUT_LEG))],
-            top_n=1, locale="fr-FR", requirement="checked",
+            [offer(segments=outbound_segments_field(OUT_LEG))], locale="fr-FR", requirement="checked",
             fetch=fetch, throttle=_no_throttle,
         )
     assert fetch.calls == []
@@ -698,7 +613,7 @@ async def test_enrich_offers_is_sorted_on_the_bookable_score():
         for s in (700.0, 600.0)
     ]
     enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        offers, locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
     assert [o.score for o in enriched] == sorted(o.score for o in enriched)
@@ -861,7 +776,7 @@ async def test_le_classement_est_retrie_apres_enrichissement():
               prix_billet=700.0),
     ]
     enriched, _ = await enrich_offers_async(
-        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        offers, locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
     assert len(enriched) == 2
@@ -1029,3 +944,59 @@ def test_le_long_courrier_est_facture_comme_un_aller_retour():
     # Les court-courriers restent des allers simples.
     courts = [b for b in billets if len(b.legs) == 1]
     assert all(b.trip == "one-way" and b.directions == 1 for b in courts)
+
+
+# ============ la coupe top-N disparaît ============
+
+async def test_toutes_les_offres_sont_enrichies_aucune_n_est_coupee():
+    """Aucune coupe fondée sur le prix affiché n'est sûre.
+
+    La remise mesurée va de 3,4 % à 30 % — Plus Ultra à 676 € en prix
+    compagnie contre 471 € chez eDreams. Tant qu'on ne l'a pas LUE, on ne
+    sait pas laquelle s'applique : une coupe à 10, 20 ou même 30 % du
+    meilleur prix affiché peut écarter l'offre gagnante, qui est
+    exactement le cas que ce projet existe pour trouver.
+
+    Mesuré le 2026-10-17 : la coupe à 25 laissait 48 offres sur 73 sans
+    jamais voir de panneau, tout en les faisant concourir au classement.
+    """
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offres = [
+        offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
+        for s in (600.0, 700.0, 800.0, 900.0, 2000.0)
+    ]
+    enriched, _ = await enrich_offers_async(
+        offres, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(enriched) == 5
+    # TOUTES ont vu le réseau : 5 offres x 2 fetchs.
+    assert len(fetch.calls) == 10
+
+
+async def test_la_signature_ne_porte_plus_de_coupe():
+    """`top_n` doit DISPARAÎTRE et non prendre une grande valeur par
+    défaut : un paramètre qui subsiste finit par être repassé, et la coupe
+    reviendrait par la porte d'un appelant distrait."""
+    import inspect
+
+    from scrapers.booking_enrichment import enrich_offers_async
+
+    assert "top_n" not in inspect.signature(enrich_offers_async).parameters
+
+
+async def test_une_offre_tres_chere_est_enrichie_comme_les_autres():
+    """Le cas que la coupe écartait : 2000 € affichés peuvent cacher une
+    remise de 30 %, donc 1400 € — moins cher qu'une offre à 1500 € sans
+    remise. On ne peut pas le savoir avant de lire."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    chere = offer(segments=outbound_segments_field(OUT_LEG),
+                  score=2000.0, prix_billet=2000.0)
+    enriched, _ = await enrich_offers_async(
+        [offer(segments=outbound_segments_field(OUT_LEG), score=600.0,
+               prix_billet=600.0), chere],
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(enriched) == 2
+    assert all(o.vendeur for o in enriched), "les deux ont été lues"

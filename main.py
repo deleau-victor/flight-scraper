@@ -60,7 +60,6 @@ def enrich_with_booking_panels(final: list, request) -> list:
     try:
         enriched, warnings = asyncio.run(enrich_offers_async(
             final,
-            top_n=config.BOOKING_PANEL_TOP_N,
             locale=config.BOOKING_PANEL_LOCALE,
             requirement=request.baggage,
         ))
@@ -96,7 +95,9 @@ def enrich_with_booking_panels(final: list, request) -> list:
         print("⚠️  Aucun panneau de réservation lisible → classement sur les "
               "prix affichés par Google (remise OTA non appliquée).")
         return enriched
-    demandes = min(len(final), config.BOOKING_PANEL_TOP_N)
+    # Toutes les offres sont désormais enrichies : le
+    # dénominateur est le classement entier, non une coupe.
+    demandes = len(final)
     print(f"💳 {lus}/{demandes} offres enrichies du prix réservable")
     # Le TAUX de gabarits appauvris, et seulement s'il y en a eu. C'est la
     # seule forme interprétable : « 3 sur 25 » se lit comme de la variance

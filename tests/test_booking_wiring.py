@@ -284,7 +284,7 @@ def test_self_transfer_builds_segments_in_travel_order():
 
     combo = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
     legs = {
-        LegQuery(date(2026, 11, 20), None, "CDG", "MAD"): [SegLeg(
+    LegQuery(date(2026, 11, 20), None, "CDG", "MAD"): [SegLeg(
             "Vueling", "€45", "8:00 AM on Friday, Nov 20", "10:00 AM on Friday, Nov 20",
             SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
                        number="1", date="2026-11-20"),
@@ -362,7 +362,7 @@ def test_enrich_with_booking_panels_short_circuits_when_disabled(monkeypatch):
     assert main.enrich_with_booking_panels(["untouched"], requete_aller_retour()) == ["untouched"]
 
 
-def test_enrich_with_booking_panels_reads_top_n_and_locale_by_attribute(monkeypatch):
+def test_enrich_with_booking_panels_reads_its_config_by_attribute(monkeypatch):
     """Minor 4 : `BOOKING_PANEL_TOP_N` et `BOOKING_PANEL_LOCALE` sont lues par
     attribut (`config.XXX`), comme `USE_BOOKING_PANEL` et
     `BAGGAGE_REQUIREMENT` juste au-dessus — pas gelées par un
@@ -374,13 +374,14 @@ def test_enrich_with_booking_panels_reads_top_n_and_locale_by_attribute(monkeypa
 
     seen = {}
 
-    async def fake_enrich_offers_async(offers, *, top_n, locale, requirement):
-        seen["top_n"] = top_n
+    async def fake_enrich_offers_async(offers, *, locale, requirement):
+        # `top_n` a disparu : la coupe n'existe plus, et une doublure qui
+        # l'exigerait encore réintroduirait la contrainte par le test.
         seen["locale"] = locale
+        seen["offres"] = len(offers)
         return [], []
 
     monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
-    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 7)
     monkeypatch.setattr(config, "BOOKING_PANEL_LOCALE", "xx-XX")
     monkeypatch.setattr(
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
@@ -388,7 +389,7 @@ def test_enrich_with_booking_panels_reads_top_n_and_locale_by_attribute(monkeypa
 
     main.enrich_with_booking_panels(["offer"], requete_aller_retour())
 
-    assert seen == {"top_n": 7, "locale": "xx-XX"}
+    assert seen["locale"] == "xx-XX"
 
 
 def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
@@ -505,7 +506,7 @@ def test_self_transfer_merges_the_facts_of_its_four_legs():
 
     combo = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
     legs = {
-        LegQuery(date(2026, 11, 20), None, "CDG", "MAD"): [Leg(
+    LegQuery(date(2026, 11, 20), None, "CDG", "MAD"): [Leg(
             "€45", "8:00 AM on Friday, Nov 20", "10:00 AM on Friday, Nov 20", "A")],
         LegQuery(date(2026, 11, 20), date(2026, 12, 13), "MAD", "LIM"): [
             OptionLongCourrier(
@@ -814,7 +815,6 @@ def test_le_compteur_annonce_les_panneaux_lus_et_non_la_taille_du_classement(
     import main as m
 
     monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
-    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 2)
     rendues = [_offre_min(500.0, "eDreams"), _offre_min(600.0),
                _offre_min(700.0)]
 
@@ -842,7 +842,6 @@ def test_aucun_panneau_lu_reste_signale(monkeypatch, capsys):
     import main as m
 
     monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
-    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 2)
     rendues = [_offre_min(600.0), _offre_min(700.0)]   # aucun vendeur
 
     async def faux(*a, **k):
@@ -869,7 +868,6 @@ def test_le_taux_de_panneaux_appauvris_est_rapporte_en_fin_de_passe(
     from scrapers import booking_panel as bp
 
     monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
-    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 3)
     monkeypatch.setattr(bp, "_session_inoperante_count", 3)
 
     rendues = [_offre_min(500.0, "eDreams"), _offre_min(600.0, "Trip.com"),
@@ -894,7 +892,6 @@ def test_aucun_panneau_appauvri_ne_produit_aucune_ligne(monkeypatch, capsys):
     from scrapers import booking_panel as bp
 
     monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
-    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 2)
     monkeypatch.setattr(bp, "_session_inoperante_count", 0)
 
     rendues = [_offre_min(500.0, "eDreams"), _offre_min(600.0)]

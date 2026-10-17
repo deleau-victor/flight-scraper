@@ -3,8 +3,8 @@ import pytest
 
 from models import FlightOffer
 from scrapers.booking_enrichment import (
-    Ticket, apply_panels, cut_may_have_excluded, max_observed_discount,
-    outbound_segments_field, select_finalists, self_transfer_segments_field,
+    Ticket, apply_panels,
+    outbound_segments_field, self_transfer_segments_field,
     tickets_for_offer,
 )
 from scrapers.booking_panel import (
@@ -175,87 +175,15 @@ def test_tickets_for_offer_rebuilds_a_connecting_self_transfer_leg():
 
 # ─── coupe au top-N ───
 
-def test_select_finalists_cuts_on_score():
-    offers = [offer(score=s, prix_billet=s) for s in (900, 700, 800, 600)]
-    finalists, rest = select_finalists(offers, top_n=2)
-    assert [o.score for o in finalists] == [600, 700]
-    assert [o.score for o in rest] == [800, 900]
-
-
-def test_select_finalists_handles_fewer_offers_than_the_cut():
-    finalists, rest = select_finalists([offer(score=600)], top_n=25)
-    assert len(finalists) == 1
-    assert rest == []
 
 
 # ─── D_max et garde-fou ───
 
-def test_max_observed_discount_is_measured_not_assumed():
-    offers = [
-        offer(prix_billet=676.0, prix_reservable=571.0),   # 15,5 %
-        offer(prix_billet=700.0, prix_reservable=700.0),   # 0 %
-    ]
-    assert round(max_observed_discount(offers), 3) == round((676 - 571) / 676, 3)
 
 
-def test_max_observed_discount_ignores_unenriched_offers():
-    """prix_reservable à 0 signifie « pas de panneau lu », pas « gratuit »."""
-    assert max_observed_discount([offer(prix_billet=676.0, prix_reservable=0.0)]) == 0.0
 
 
-def test_cut_names_the_offer_that_could_have_won():
-    """Le rang N+1 à 650 € affiché, remisé de 15,5 %, tombe à 549 € — sous les
-    571 € du meilleur enrichi. Il faut le dire, pas le taire."""
-    finalists = [offer(score=571.0, prix_reservable=571.0, prix_billet=676.0)]
-    rest = [offer(score=650.0, prix_billet=650.0, compagnies="LEVEL")]
-    excluded = cut_may_have_excluded(finalists, rest, discount=0.155)
-    assert excluded is not None
-    assert excluded.compagnies == "LEVEL"
 
-
-def test_cut_stays_silent_when_no_offer_could_have_won():
-    finalists = [offer(score=571.0, prix_reservable=571.0, prix_billet=676.0)]
-    rest = [offer(score=1200.0, prix_billet=1200.0)]
-    assert cut_may_have_excluded(finalists, rest, discount=0.155) is None
-
-
-def test_cut_is_silent_without_any_remaining_offer():
-    finalists = [offer(score=571.0, prix_reservable=571.0)]
-    assert cut_may_have_excluded(finalists, [], discount=0.155) is None
-
-
-def test_cut_picks_the_best_of_several_excluded_offers():
-    """T9-a : `rest` porte plusieurs offres. Il faut le MINIMUM sur le score,
-    pas `rest[0]` ni `max` — les trois candidats sont volontairement
-    distincts (ni le premier de la liste, ni le pire, n'est le bon).
-
-    LEVEL (650) est le seul qui, remisé à 15,5 %, tombe sous les 571 € du
-    meilleur enrichi. `rest[0]` est Milieu (800, pas le bon), `max(rest)`
-    est Pire (900, pas le bon non plus) : les deux replis manqueraient le
-    vrai gagnant en silence.
-    """
-    finalists = [offer(score=571.0, prix_reservable=571.0, prix_billet=676.0)]
-    rest = [
-        offer(score=800.0, prix_billet=800.0, compagnies="Milieu"),
-        offer(score=900.0, prix_billet=900.0, compagnies="Pire"),
-        offer(score=650.0, prix_billet=650.0, compagnies="LEVEL"),
-    ]
-    excluded = cut_may_have_excluded(finalists, rest, discount=0.155)
-    assert excluded is not None
-    assert excluded.compagnies == "LEVEL"
-
-
-def test_cut_compares_on_the_score_not_on_the_displayed_price():
-    """Le garde-fou compare sur le SCORE, pas sur le prix affiché.
-
-    Le meilleur enrichi a un score de 540 pour un prix affiché de 600. Le
-    candidat hors coupe tombe à 549 € après la remise maximale : il ne bat
-    donc pas 540, et il ne doit PAS déclencher d'avertissement — alors
-    qu'une comparaison sur `prix_billet` (600) en déclencherait un à tort.
-    """
-    finalists = [offer(score=540.0, prix_billet=600.0, prix_reservable=540.0)]
-    rest = [offer(score=650.0, prix_billet=650.0)]
-    assert cut_may_have_excluded(finalists, rest, discount=0.155) is None
 
 
 # ─── application d'un panneau ───
