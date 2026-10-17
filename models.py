@@ -71,6 +71,10 @@ class FlightOffer:
     baggage_detail: str = ""
 
     score: float = 0.0
+    #: Liens de réservation vendeur, sérialisés par `ota_links.format_liens`.
+    #: Vide quand la capture n'a pas eu lieu ou a échoué : un lien est
+    #: ADDITIF, son absence ne retire jamais l'offre du classement.
+    liens_ota: str = ""
 
 
 def save_flights_to_csv(flights: list[FlightOffer], filepath: str):

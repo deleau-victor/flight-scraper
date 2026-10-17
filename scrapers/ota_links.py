@@ -79,3 +79,87 @@ async def capturer_liens(
             continue
         liens.append(LienVendeur(vendeur, url, maintenant()))
     return liens, avertissements
+
+
+#: Séparateurs du champ sérialisé. Les deux parties encodées en
+#: percent-encoding ne peuvent pas les contenir, ce qui rend la découpe
+#: sûre : un nom de vendeur comme « Last Minute | Travel » existe, et un
+#: séparateur nu couperait le champ au mauvais endroit — l'URL
+#: atterrirait chez le mauvais vendeur, ce qui est pire que pas de lien.
+_SEP_CHAMP = ";"
+_SEP_PARTIE = "|"
+
+
+def format_liens(liens) -> str:
+    """Sérialise pour le CSV : `vendeur|url|horodatage`, séparés par `;`.
+
+    Vendeur ET url sont percent-encodés : les URL d'OTA portent des
+    paramètres qui peuvent contenir n'importe quel caractère.
+    """
+    from urllib.parse import quote
+
+    return _SEP_CHAMP.join(
+        _SEP_PARTIE.join((quote(l.vendeur, safe=""),
+                          quote(l.url, safe=""),
+                          l.capture_le))
+        for l in liens)
+
+
+def parse_liens(champ: str) -> tuple[LienVendeur, ...]:
+    """Inverse de `format_liens`. Un champ vide rend un tuple vide.
+
+    Un morceau abîmé est IGNORÉ, jamais une exception : un champ tronqué
+    par un CSV mal écrit ne doit pas emporter la lecture de l'offre
+    entière.
+    """
+    from urllib.parse import unquote
+
+    if not champ:
+        return ()
+    out = []
+    for morceau in champ.split(_SEP_CHAMP):
+        parties = morceau.split(_SEP_PARTIE)
+        if len(parties) != 3:
+            continue
+        vendeur, url, quand = parties
+        out.append(LienVendeur(unquote(vendeur), unquote(url), quand))
+    return tuple(out)
+
+
+async def cliquer_playwright(page, index: int, *, delai_ms: int = 6000):
+    """Clique la ligne `index` et rend l'URL hors Google atteinte.
+
+    On laisse la redirection de Google se dérouler et on INTERROMPT avant
+    d'entrer chez l'OTA : on veut l'adresse, pas la page. Sondé le
+    2026-10-17, la chaîne fait deux sauts et le second est le lien utile.
+
+    Rend `None` si aucun onglet ne s'ouvre ou si rien ne sort de chez
+    Google — l'appelant en fait un `lien:irrecuperable`, jamais une panne.
+    """
+    atteintes: list[str] = []
+
+    async def route(r):
+        url = r.request.url
+        if r.request.is_navigation_request():
+            atteintes.append(url)
+        if urlparse(url).netloc.endswith("google.com"):
+            await r.continue_()
+        else:
+            # On n'entre pas chez le vendeur : on veut son adresse, pas sa
+            # page. Charger coûterait des secondes par vendeur, et des
+            # centaines sur un run.
+            await r.abort()
+
+    await page.context.route("**/*", route)
+    try:
+        ligne = page.locator("div.gN1nAc").nth(index)
+        await ligne.locator("a, button, [role='button']").first.click(
+            timeout=delai_ms)
+        await page.wait_for_timeout(delai_ms // 2)
+    finally:
+        await page.context.unroute("**/*", route)
+
+    for url in reversed(atteintes):
+        if _est_vendeur(url):
+            return url
+    return None

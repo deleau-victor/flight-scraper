@@ -105,3 +105,51 @@ async def test_une_url_vide_ou_malformee_est_ecartee():
         maintenant=lambda: "2027-04-28T10:00:00")
 
     assert liens == []
+
+
+# ============ sérialisation pour le CSV ============
+
+def test_les_liens_font_un_aller_retour_par_le_champ_serialise():
+    """Le champ traverse un CSV : il doit survivre au tour complet."""
+    from scrapers.ota_links import format_liens, parse_liens
+
+    liens = (
+        LienVendeur("eDreams", "https://www.edreams.fr/b?x=1", "2027-04-28T10:00:00"),
+        LienVendeur("Gotogate", "https://www.gotogate.fr/b?y=2", "2027-04-28T10:00:00"),
+    )
+    assert parse_liens(format_liens(liens)) == liens
+
+
+def test_un_champ_vide_se_relit_en_rien():
+    from scrapers.ota_links import parse_liens
+
+    assert parse_liens("") == ()
+
+
+def test_un_vendeur_contenant_le_separateur_ne_casse_pas_le_champ():
+    """« Last Minute | Travel » existe : un séparateur nu couperait le
+    champ au mauvais endroit et attribuerait une URL au MAUVAIS vendeur —
+    une erreur silencieuse qui enverrait l'utilisateur ailleurs."""
+    from scrapers.ota_links import format_liens, parse_liens
+
+    liens = (LienVendeur("Last Minute | Travel", "https://x.fr/b",
+                         "2027-04-28T10:00:00"),)
+    assert parse_liens(format_liens(liens)) == liens
+
+
+def test_une_url_contenant_le_separateur_survit():
+    """Les URL d'OTA portent des paramètres encodés : le séparateur peut
+    s'y trouver."""
+    from scrapers.ota_links import format_liens, parse_liens
+
+    liens = (LienVendeur("eDreams", "https://x.fr/b?q=a|b;c",
+                         "2027-04-28T10:00:00"),)
+    assert parse_liens(format_liens(liens)) == liens
+
+
+def test_un_morceau_abime_est_ignore_sans_lever():
+    """Un champ tronqué par un CSV mal écrit ne doit pas emporter la
+    lecture de l'offre entière."""
+    from scrapers.ota_links import parse_liens
+
+    assert parse_liens("ceci-nest-pas-un-lien") == ()
