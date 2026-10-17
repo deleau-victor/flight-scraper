@@ -148,11 +148,16 @@ async def test_a_dropped_vendor_row_warns_but_still_enriches():
 async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
     """LA règle qui compte. Sommer 3 panneaux sur 4 rendrait l'offre
     artificiellement moins chère et la ferait remonter à tort."""
-    seen = {"n": 0}
+    seen = {}
 
     async def fetch(url, ready):
-        seen["n"] += 1
-        if seen["n"] == 2:
+        # Le SECOND BILLET est illisible, pas le second APPEL. Depuis que
+        # `fetch_panel_async` rejoue les timeouts, compter les appels
+        # ferait réussir le billet à la troisième tentative et changerait
+        # la prémisse du test. On distingue donc par l'URL — chaque billet
+        # a son `tfs`, et la reprise redemande la MÊME.
+        premier = seen.setdefault("premier", url)
+        if url != premier:
             raise TimeoutError("second billet illisible")
         return PANEL_HTML
 

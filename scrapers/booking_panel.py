@@ -1968,6 +1968,11 @@ async def resolve_return_segments_async(
     return min(priced, key=lambda row: row.price).segments
 
 
+#: Base de la temporisation de reprise, en secondes : 2 s puis
+#: 4 s. Nommée pour que la suite puisse la neutraliser — un test
+#: qui dort pour de vrai rend la suite inutilisable.
+_PAUSE_REPRISE_BASE = 2
+
 _reprises: dict[str, int] = {}
 
 
@@ -1987,6 +1992,7 @@ def reprises_de_panneau() -> dict[str, int]:
 async def fetch_panel_async(
     legs: Sequence[TfsLeg], *, trip: str, locale: str,
     fetch: Fetcher = fetch_html_async, tentatives: int = 3,
+    pause=None,
 ) -> PanelResult:
     """Lit le panneau de réservation d'un itinéraire entièrement épinglé.
 
@@ -1998,12 +2004,31 @@ async def fetch_panel_async(
     Au bout de `tentatives`, on rend ce qu'on a : un panneau pauvre vaut
     mieux que pas de panneau, et l'étiquette dit pourquoi.
     """
+    import asyncio
+
+    pause = pause or asyncio.sleep
     tfs = build_tfs(legs, trip=trip)
     html = None
     appauvri_persistant = False
+    dernier_timeout = None
     for essai in range(tentatives):
         try:
             html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
+        except TimeoutError as e:
+            # Les timeouts SEULS se rejouent : ce sont des pannes de DÉBIT.
+            # Rejouer une erreur de programmation la masquerait tout en
+            # triplant son coût.
+            dernier_timeout = e
+            _compter_reprise("timeout")
+            if essai < tentatives - 1:
+                # CROISSANTE : 2 s, 4 s. Une reprise immédiate aggraverait
+                # la charge qui a causé le timeout — les 4 timeouts du run
+                # du 2026-10-17 sont arrivés après ~195 appels. Et pas de
+                # pause après la dernière tentative : il n'y a plus d'essai
+                # derrière, ce serait du temps payé pour rien.
+                await pause(_PAUSE_REPRISE_BASE ** (essai + 1)
+                            if _PAUSE_REPRISE_BASE else 0)
+            continue
         except Exception as e:
             return PanelResult(
                 panel=None,
@@ -2013,6 +2038,12 @@ async def fetch_panel_async(
         if not appauvri_persistant:
             break
         _compter_reprise("appauvri")
+
+    if html is None:
+        return PanelResult(
+            panel=None,
+            stage=f"panel:exception:{type(dernier_timeout).__name__}: "
+                  f"{_cause_courte(str(dernier_timeout))}")
 
     # L'étiquette suit le panneau jusqu'au bout, succès compris : un
     # panneau pauvre lu trois fois reste pauvre, et le lecteur doit le

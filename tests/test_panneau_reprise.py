@@ -84,3 +84,87 @@ async def test_les_reprises_sont_comptees_par_cause():
     await fetch_panel_async(_legs(), trip="one-way", locale="en-US",
                             fetch=fetch)
     assert bp.reprises_de_panneau().get("appauvri", 0) == avant + 1
+
+
+# ============ reprise des timeouts, temporisation croissante ============
+
+async def test_un_timeout_est_rejoue_avec_une_pause_croissante(monkeypatch):
+    """La temporisation DOIT croître, et ce n'est pas un détail.
+
+    Les 4 timeouts du run du 2026-10-17 sont arrivés APRÈS environ 195
+    appels de phase 3 : plus on reprend vite, plus on charge, plus on
+    provoque de reprises. Une reprise immédiate transformerait une panne
+    de débit en effondrement.
+    """
+    # Le conftest neutralise la base pour que la suite ne dorme pas ; ce
+    # test-ci mesure précisément la CROISSANCE, donc il la restaure. Sa
+    # `pause` injectée n'attend toujours rien : elle enregistre.
+    from scrapers import booking_panel as bp
+    monkeypatch.setattr(bp, "_PAUSE_REPRISE_BASE", 2)
+
+    appels = []
+    pauses = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        if len(appels) < 3:
+            raise TimeoutError("Timeout 12000ms exceeded")
+        return RICHE
+
+    async def pause(secondes):
+        pauses.append(secondes)
+
+    res = await fetch_panel_async(_legs(), trip="one-way", locale="en-US",
+                                  fetch=fetch, pause=pause)
+    assert len(appels) == 3
+    assert res.panel is not None
+    assert len(pauses) == 2
+    assert pauses[1] > pauses[0], f"la pause doit croître : {pauses}"
+
+
+async def test_un_timeout_persistant_rend_son_etiquette():
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        raise TimeoutError("Timeout 12000ms exceeded")
+
+    async def pause(secondes):
+        pass
+
+    res = await fetch_panel_async(_legs(), trip="one-way", locale="en-US",
+                                  fetch=fetch, pause=pause, tentatives=3)
+    assert len(appels) == 3
+    assert res.panel is None
+    assert "TimeoutError" in res.stage
+
+
+async def test_une_exception_qui_n_est_pas_un_timeout_ne_se_rejoue_pas():
+    """Rejouer une erreur de PROGRAMMATION la masquerait et triplerait son
+    coût. Seules les pannes de DÉBIT se rejouent."""
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        raise ValueError("tfs malformé")
+
+    res = await fetch_panel_async(_legs(), trip="one-way", locale="en-US",
+                                  fetch=fetch)
+    assert len(appels) == 1
+    assert "ValueError" in res.stage
+
+
+async def test_la_derniere_pause_n_est_pas_payee_pour_rien():
+    """Attendre après la DERNIÈRE tentative coûte du temps sans jamais
+    servir : il n'y a plus d'essai derrière."""
+    pauses = []
+
+    async def fetch(url, ready):
+        raise TimeoutError("Timeout 12000ms exceeded")
+
+    async def pause(secondes):
+        pauses.append(secondes)
+
+    await fetch_panel_async(_legs(), trip="one-way", locale="en-US",
+                            fetch=fetch, pause=pause, tentatives=3)
+    assert len(pauses) == 2, "trois tentatives, deux pauses"
