@@ -291,6 +291,13 @@ async def test_a_correctly_spanning_return_segment_still_enriches():
 
 
 async def test_enrich_offers_only_touches_the_finalists():
+    """La coupe borne le RÉSEAU, pas la sortie.
+
+    L'assertion `len(enriched) == 2` qui figurait ici confondait les deux :
+    elle épinglait à la fois « seules 2 offres sont allées au réseau » (la
+    garantie voulue, qui tient) et « seules 2 offres sont rendues » (une
+    perte, corrigée par `test_les_offres_hors_coupe_sont_rendues`).
+    """
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     offers = [
         offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
@@ -300,13 +307,60 @@ async def test_enrich_offers_only_touches_the_finalists():
         offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
-    assert len(enriched) == 2
-    assert len(fetch.calls) == 4          # 2 offres × 2 fetchs
+    assert len(fetch.calls) == 4          # 2 offres × 2 fetchs, la garantie
+    assert len(enriched) == 3             # mais les 3 ressortent
 
 
-async def test_enrich_offers_returns_only_enriched_offers():
-    """Mélanger prix affichés et prix réservables dans un même tableau rendrait
-    le classement malhonnête : une offre non enrichie paraîtrait chère."""
+async def test_les_offres_hors_coupe_sont_rendues():
+    """Le plus gros poste de perte du run du 2026-10-17 : 55 → 25.
+
+    `select_finalists` rend `(finalistes, reste)` et le reste ne servait
+    qu'à l'avertissement `coupe-top-N`. Il n'était jamais réattaché, donc
+    30 offres sur 55 disparaissaient du classement final AVANT même que
+    l'enrichissement échoue — y compris quand tout se passait bien.
+
+    Elles reviennent telles quelles, non enrichies : la coupe existe pour
+    borner le coût réseau, et la borner ne veut pas dire jeter ce qu'on a
+    déjà payé pour scraper.
+    """
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offers = [
+        offer(segments=outbound_segments_field(OUT_LEG), score=s, prix_billet=s)
+        for s in (800.0, 600.0, 700.0)
+    ]
+    enriched, _ = await enrich_offers_async(
+        offers, top_n=1, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(fetch.calls) == 2                      # un seul finaliste lu
+    assert len(enriched) == 3                         # les trois sont là
+    # Pas d'assertion de tri ici : `select_finalists` trie, donc
+    # finalistes-puis-reste est ordonné PAR CONSTRUCTION et l'assertion
+    # serait vraie même sans le `sort`. Le tri a son propre test,
+    # `test_le_classement_est_retrie_apres_enrichissement`.
+    # La non-enrichie garde son prix affiché, sans vendeur inventé.
+    hors = [o for o in enriched if o.prix_billet in (700.0, 800.0)]
+    assert len(hors) == 2
+    assert all(not o.vendeur for o in hors)
+
+
+async def test_une_offre_sans_panneau_est_conservee_sur_son_prix_affiche():
+    """Un panneau illisible ne doit pas EFFACER l'offre.
+
+    Ce test remplace `test_enrich_offers_returns_only_enriched_offers`, qui
+    affirmait l'inverse — « ne rendre que les offres enrichies » — au motif
+    que mêler prix affichés et prix réservables rendrait le classement
+    malhonnête. L'argument était juste sur la provenance et faux sur la
+    conclusion, et le run d'intégration du 2026-10-17 a montré le prix de
+    l'erreur : 23 panneaux échoués sur 25, et un classement final de DEUX
+    offres sur 55.
+
+    Ce qui sauve l'honnêteté sans perdre les offres : une offre non
+    enrichie est classée sur son prix AFFICHÉ, c'est-à-dire sur son pire
+    cas. Elle ne peut donc être que sous-estimée, jamais survendue — le
+    biais penche du côté qui ne trompe pas. Et la provenance reste lisible,
+    puisque `prix_reservable == 0` signale « aucun panneau lu ».
+    """
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     offers = [
         offer(segments=outbound_segments_field(OUT_LEG), score=600.0, prix_billet=600.0),
@@ -316,7 +370,24 @@ async def test_enrich_offers_returns_only_enriched_offers():
         offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
-    assert all(o.vendeur for o in enriched)
+    # Les DEUX sont rendues, et non la seule qui portait un vendeur.
+    assert len(enriched) == 2
+    # Celle qu'on a su lire porte son prix réservable et son vendeur.
+    lue = [o for o in enriched if o.vendeur]
+    assert len(lue) == 1 and lue[0].prix_reservable > 0
+    # L'autre est là aussi. Sa provenance se lit sur `vendeur`, VIDE, et
+    # non sur `prix_reservable` : la convention du module est que le prix
+    # affiché est RECOPIÉ dans le champ réservable quand aucun panneau n'a
+    # pu être lu (c'est le sens de l'avertissement « prix affiché
+    # conservé »). `prix_reservable == 0` ne signale donc pas « non lu »
+    # sur ce chemin, et c'est `vendeur` qui porte l'information.
+    muette = [o for o in enriched if not o.vendeur]
+    assert len(muette) == 1
+    assert muette[0].prix_billet == 610.0
+    assert muette[0].prix_reservable == 610.0   # recopié, pas négocié
+    # Et son classement se fait bien sur ce prix affiché, donc sur son pire
+    # cas : elle ne peut pas doubler une offre dont la remise est prouvée.
+    assert muette[0].score >= lue[0].score
 
 
 async def test_one_failing_finalist_does_not_discard_the_others():
@@ -766,3 +837,36 @@ async def test_a_panel_read_with_a_dropped_vendor_row_is_degraded_not_ok():
     assert enriched.vendeur != ""
     assert enriched.enrichment_stage == "degraded:1/1 billets"
     assert any("rows-dropped" in w for w in warnings)
+
+
+async def test_le_classement_est_retrie_apres_enrichissement():
+    """L'enrichissement change les rangs, donc le tri final est obligatoire.
+
+    Le tri ne s'observe PAS sur une liste finalistes-puis-reste : celle-ci
+    est déjà croissante, puisque la coupe sélectionne les scores les plus
+    bas. Il faut qu'un finaliste DOUBLE un finaliste mieux classé que lui
+    au départ — ce qui est précisément le cas réel qui motive toute la
+    passe : l'offre qui décroche son tarif OTA passe devant celle dont le
+    panneau n'a pas pu être lu.
+
+    Montage : A part à 600 € sans segments (donc aucun panneau possible,
+    il reste à 600) et B part à 700 € avec segments (son panneau le ramène
+    à 571). `asyncio.gather` les rend dans l'ordre d'entrée, soit
+    [600, 571] — inversé. Sans le tri, le « TOP 30 » mentirait.
+    """
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+    offers = [
+        offer(segments="", score=600.0, prix_billet=600.0),
+        offer(segments=outbound_segments_field(OUT_LEG), score=700.0,
+              prix_billet=700.0),
+    ]
+    enriched, _ = await enrich_offers_async(
+        offers, top_n=2, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert len(enriched) == 2
+    scores = [o.score for o in enriched]
+    # B (571, enrichi) doit précéder A (600, non lu) : l'inversion est le
+    # comportement attendu, pas un effet de bord.
+    assert scores == [571.0, 600.0], scores
+    assert enriched[0].vendeur and not enriched[1].vendeur

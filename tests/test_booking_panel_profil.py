@@ -1,0 +1,95 @@
+"""Le profil préparé est une SOURCE, jamais un répertoire de travail.
+
+Pourquoi ce fichier existe : le run d'intégration du 2026-10-17 a produit
+vingt-cinq fois « Firefox is already running, but is not responding », et
+aucun test ne pouvait l'attraper. `launch_persistent_context` prend un
+verrou EXCLUSIF sur le répertoire qu'on lui donne, et il y ÉCRIT. Pointé
+sur un profil partagé entre workers parallèles, il fait donc échouer tous
+les contextes sauf un ; pointé sur le profil préparé par l'utilisateur, il
+le transforme en répertoire de travail — mesuré sur place : les 7 fichiers
+copiés étaient devenus 51 fichiers et 41 Mo — et y laisse un verrou qui
+SURVIT au processus.
+
+Les deux pannes sont distinctes et chacune a son test : la contention entre
+contextes simultanés, et le verrou mort d'un run précédent.
+"""
+
+import os
+import pathlib
+
+from scrapers.booking_panel import _copie_de_travail
+
+
+def _profil_minimal(racine: pathlib.Path) -> pathlib.Path:
+    """Un profil crédible : de la session, du cache, et rien d'autre."""
+    source = racine / "source"
+    (source / "cache2" / "entries").mkdir(parents=True)
+    (source / "cache2" / "entries" / "gros").write_bytes(b"0" * 4096)
+    (source / "cookies.sqlite").write_bytes(b"session")
+    (source / "prefs.js").write_text('user_pref("x", 1);\n')
+    (source / "cert9.db").write_bytes(b"cert")
+    return source
+
+
+def test_un_verrou_mort_n_est_pas_recopie(tmp_path):
+    """Le cas exact mesuré : `lock -> 192.168.1.105:+263497`.
+
+    C'est un lien symbolique PENDANT — sa cible n'existe pas. Donc
+    `os.path.exists` rend False alors que l'entrée est bien là, et un
+    nettoyage écrit `if os.path.exists(...)` échouerait en silence à le
+    retirer. Ce test épingle précisément ce piège.
+    """
+    source = _profil_minimal(tmp_path)
+    (source / "lock").symlink_to("192.168.1.105:+263497")
+    assert not os.path.exists(source / "lock")      # pendant, par construction
+    assert os.path.islink(source / "lock")          # mais bien présent
+
+    cible = tmp_path / "copie"
+    _copie_de_travail(str(source), str(cible))
+
+    assert (cible / "cookies.sqlite").read_bytes() == b"session"
+    assert not os.path.islink(cible / "lock")
+    assert not os.path.exists(cible / "lock")
+
+
+def test_la_source_reste_intacte(tmp_path):
+    """Le profil préparé ne doit pas gagner un fichier ni en perdre un."""
+    source = _profil_minimal(tmp_path)
+    avant = sorted(p.relative_to(source).as_posix()
+                   for p in source.rglob("*"))
+
+    _copie_de_travail(str(source), str(tmp_path / "copie"))
+
+    apres = sorted(p.relative_to(source).as_posix()
+                   for p in source.rglob("*"))
+    assert apres == avant
+
+
+def test_deux_emprunts_ne_partagent_pas_de_repertoire(tmp_path):
+    """La contention : deux contextes simultanés doivent écrire ailleurs.
+
+    Sans cette séparation, le second `launch_persistent_context` échoue sur
+    le verrou pris par le premier — les 23 panneaux perdus du run.
+    """
+    source = _profil_minimal(tmp_path)
+    a = _copie_de_travail(str(source), str(tmp_path / "a"))
+    b = _copie_de_travail(str(source), str(tmp_path / "b"))
+
+    assert a != b
+    assert os.path.realpath(a) != os.path.realpath(b)
+    # Et chacune porte bien la session, sans quoi la séparation serait
+    # obtenue au prix du login.
+    for chemin in (a, b):
+        assert (pathlib.Path(chemin) / "cookies.sqlite").read_bytes() == b"session"
+
+
+def test_les_caches_ne_sont_pas_recopies(tmp_path):
+    """41 Mo par contexte seraient inabordables ; les caches ne portent
+    aucune session, donc ils ne traversent pas la copie."""
+    source = _profil_minimal(tmp_path)
+    cible = _copie_de_travail(str(source), str(tmp_path / "copie"))
+
+    assert not (pathlib.Path(cible) / "cache2").exists()
+    # Les fichiers de session, eux, sont tous là.
+    for nom in ("cookies.sqlite", "prefs.js", "cert9.db"):
+        assert (pathlib.Path(cible) / nom).exists(), nom

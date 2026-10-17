@@ -764,3 +764,71 @@ def test_les_arguments_restants_sont_en_mots_cles_obligatoires():
     params = inspect.signature(calculate_score).parameters
     for nom in ("self_transfer", "baggage_penalty"):
         assert params[nom].kind is inspect.Parameter.KEYWORD_ONLY, nom
+
+
+# ====== comptage de enrich_with_booking_panels (chemin non couvert) ======
+# Le run du 2026-10-17 a montré que ce compteur est le SEUL endroit où
+# l'utilisateur apprend combien de panneaux ont été lus. Depuis que les
+# offres hors coupe et non enrichies sont rendues, `len(enriched)` n'est
+# plus ce nombre : c'est le total du classement. Non corrigé, l'affichage
+# annoncerait « 55/25 offres enrichies » et le message « aucun panneau
+# lisible » deviendrait inatteignable.
+
+def _offre_min(prix, vendeur=""):
+    from models import FlightOffer
+    return FlightOffer(
+        source="google_flights", depart_date="2027-04-28", depart_jour="Wed",
+        retour_date="2027-05-21", retour_jour="Fri", nuits=23,
+        from_airport="MAD", to_airport="LIM", prix_billet=prix,
+        prix_str=f"{prix:.0f} €", compagnies="Avianca", escale="BOG",
+        duree_min=915, duree_fmt="15h15", nb_escales=1,
+        prix_reservable=prix, vendeur=vendeur, score=prix,
+    )
+
+
+def test_le_compteur_annonce_les_panneaux_lus_et_non_la_taille_du_classement(
+        monkeypatch, capsys):
+    """« N offres enrichies » doit compter les VENDEURS, pas les lignes."""
+    import config
+    import main as m
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 2)
+    rendues = [_offre_min(500.0, "eDreams"), _offre_min(600.0),
+               _offre_min(700.0)]
+
+    async def faux(*a, **k):
+        return rendues, []
+    monkeypatch.setattr(
+        "scrapers.booking_enrichment.enrich_offers_async", faux)
+
+    out = m.enrich_with_booking_panels(rendues, type("R", (), {"baggage": "checked"})())
+    assert len(out) == 3                     # le classement complet ressort
+    texte = capsys.readouterr().out
+    # UN seul vendeur a été lu : le compteur doit dire 1, pas 3.
+    assert "💳 1/" in texte, texte
+
+
+def test_aucun_panneau_lu_reste_signale(monkeypatch, capsys):
+    """Le message d'alerte ne doit pas devenir inatteignable.
+
+    Avant le réattachement du reste, `if not enriched` l'attrapait : une
+    liste vide signifiait « aucun panneau ». Maintenant la liste n'est
+    jamais vide, donc la condition doit porter sur les vendeurs — sans
+    quoi un run à zéro panneau lu se présente comme un succès.
+    """
+    import config
+    import main as m
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 2)
+    rendues = [_offre_min(600.0), _offre_min(700.0)]   # aucun vendeur
+
+    async def faux(*a, **k):
+        return rendues, []
+    monkeypatch.setattr(
+        "scrapers.booking_enrichment.enrich_offers_async", faux)
+
+    m.enrich_with_booking_panels(rendues, type("R", (), {"baggage": "checked"})())
+    texte = capsys.readouterr().out
+    assert "Aucun panneau de réservation lisible" in texte, texte

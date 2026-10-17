@@ -82,11 +82,20 @@ def enrich_with_booking_panels(final: list, request) -> list:
         # évite qu'il se perde parmi les avertissements de routine.
         marker = "❌" if ":exception:" in warning else "⚠️ "
         print(f"{marker} {warning}")
-    if not enriched:
+    # Compter les panneaux LUS, et non les lignes du classement. Depuis que
+    # l'enrichissement rend AUSSI les offres hors coupe et celles dont le
+    # panneau a échoué, `len(enriched)` est la taille du classement entier :
+    # l'afficher annoncerait « 55/25 offres enrichies ». C'est `vendeur` qui
+    # atteste qu'un panneau a réellement été lu.
+    lus = sum(1 for o in enriched if o.vendeur)
+    if not lus:
+        # `if not enriched` ne pouvait plus l'attraper : la liste n'est
+        # désormais jamais vide quand `final` ne l'est pas, donc un run à
+        # zéro panneau lu se serait présenté comme un succès.
         print("⚠️  Aucun panneau de réservation lisible → classement sur les "
               "prix affichés par Google (remise OTA non appliquée).")
-        return final
-    print(f"💳 {len(enriched)}/{min(len(final), config.BOOKING_PANEL_TOP_N)} offres "
+        return enriched
+    print(f"💳 {lus}/{min(len(final), config.BOOKING_PANEL_TOP_N)} offres "
           f"enrichies du prix réservable")
     return enriched
 

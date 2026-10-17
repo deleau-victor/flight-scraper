@@ -28,6 +28,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -1570,6 +1571,56 @@ def _session_inoperante(html: str) -> bool:
     return LexborHTMLParser(html).css_first("div.UUyzUc") is not None
 
 
+#: Ce que la copie de travail NE reprend PAS. Caches, historique et
+#: télémétrie forment l'essentiel des 41 Mo mesurés dans le profil du
+#: 2026-10-17 et ne portent aucune session. C'est une liste de REFUS et
+#: non d'autorisation, délibérément : oublier un cache coûte des octets,
+#: oublier un fichier de session coûte le login — l'erreur par défaut
+#: doit pencher du côté qui ne casse rien.
+_HORS_SESSION = (
+    "cache2", "startupCache", "shader-cache", "thumbnails", "minidumps",
+    "crashes", "datareporting", "saved-telemetry-pings", "weave",
+    "bookmarkbackups", "sessionstore-backups",
+)
+
+#: Les verrous de Firefox. Recopiés tels quels, ils reproduiraient dans
+#: CHAQUE exemplaire le blocage qu'on cherche justement à lever.
+_VERROUS = ("lock", ".parentlock", "parent.lock")
+
+
+def _copie_de_travail(profil: str, cible: str) -> str:
+    """Sème en `cible` une copie privée et inscriptible de `profil`.
+
+    Pourquoi copier plutôt qu'ouvrir le profil directement — les deux
+    raisons ont été mesurées sur le run du 2026-10-17 :
+
+    1. `launch_persistent_context` prend un verrou EXCLUSIF sur le
+       répertoire. Quatre workers sur un profil partagé, et trois
+       contextes sur quatre échouent sur « Firefox is already running ».
+       Vingt-cinq occurrences dans ce run, vingt-trois panneaux perdus.
+    2. Il ÉCRIT dans le répertoire. Le profil préparé par l'utilisateur
+       était passé de 7 fichiers à 51, et de quelques Mo à 41. Un profil
+       de référence doit rester une source, pas devenir un plan de
+       travail.
+
+    `symlinks=True` est load-bearing : le verrou de Firefox est un lien
+    vers `hôte:+pid` qui ne résout nulle part, et suivre les liens ferait
+    échouer la copie sur ce lien pendant au lieu de le recopier.
+    """
+    shutil.copytree(
+        profil, cible, symlinks=True, dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns(*_HORS_SESSION),
+    )
+    for nom in _VERROUS:
+        chemin = os.path.join(cible, nom)
+        # `islink` d'ABORD, et non `exists` seul : un lien pendant est
+        # bien présent alors qu'`exists` rend False. Ne tester qu'`exists`
+        # laisserait passer exactement le verrou qu'on a mesuré.
+        if os.path.islink(chemin) or os.path.exists(chemin):
+            os.unlink(chemin)
+    return cible
+
+
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
@@ -1601,9 +1652,17 @@ async def fetch_html_async(url: str, ready: str) -> str:
     # donc, et il n'est là que pour le cas anonyme — un profil persistant
     # exige un répertoire, même quand on ne veut rien y conserver.
     with tempfile.TemporaryDirectory() as neuf:
+        # Le profil configuré est une SOURCE : chaque contexte travaille
+        # sur sa propre copie. Sans ça, les contextes parallèles se
+        # disputent un verrou exclusif et le profil de référence dérive —
+        # voir `_copie_de_travail`.
+        travail = (
+            _copie_de_travail(profil, os.path.join(neuf, "profil"))
+            if profil else neuf
+        )
         async with async_playwright() as p:
             context = await p.firefox.launch_persistent_context(
-                profil or neuf, headless=True,
+                travail, headless=True,
                 locale="en-US", timezone_id="Europe/Paris",
                 viewport={"width": 1920, "height": 1080},
             )

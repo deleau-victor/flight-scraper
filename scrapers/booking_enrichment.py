@@ -568,8 +568,20 @@ async def enrich_offers_async(
             continue
         enriched_offer, offer_warnings = result
         warnings.extend(offer_warnings)
-        if enriched_offer.vendeur:
-            enriched.append(enriched_offer)
+        # Conservée MÊME sans vendeur. Le filtre d'avant ne gardait que les
+        # offres dont le panneau avait été lu, au motif qu'un tableau mêlant
+        # prix affichés et prix réservables serait malhonnête. Le run du
+        # 2026-10-17 a chiffré ce raisonnement : 23 panneaux échoués sur 25,
+        # et un classement final de DEUX offres sur 55 — avec cette
+        # propriété absurde que l'échec PARTIEL était pire que l'échec
+        # total, puisque `main` ne se protège que du cas « aucun panneau ».
+        #
+        # Ce qui préserve l'honnêteté sans perdre les offres : une offre non
+        # enrichie est classée sur son prix affiché, donc sur son pire cas.
+        # Elle ne peut qu'être sous-estimée, jamais survendue, et
+        # `prix_reservable == 0` garde la provenance lisible. Le calcul de
+        # remise, lui, écarte déjà ces offres (`prix_reservable > 0`).
+        enriched.append(enriched_offer)
 
     discount = max_observed_discount(enriched)
     excluded = cut_may_have_excluded(enriched, rest, discount)
@@ -582,5 +594,15 @@ async def enrich_offers_async(
             f"élargir BOOKING_PANEL_TOP_N pour en être sûr"
         )
 
+    # Le reste revient, tel quel et non enrichi. L'avertissement
+    # `coupe-top-N` ci-dessus est calculé AVANT ce réattachement, et il doit
+    # l'être : il compare les finalistes au reste, donc il perdrait tout sens
+    # sur une liste où les deux sont mêlés.
+    #
+    # Pourquoi les rendre : la coupe existe pour borner le COÛT RÉSEAU de
+    # l'enrichissement, et la borner ne veut pas dire jeter des offres déjà
+    # payées en scraping. Le run du 2026-10-17 perdait ainsi 30 offres sur
+    # 55 avant même qu'un panneau échoue.
+    enriched.extend(rest)
     enriched.sort(key=lambda o: o.score)
     return enriched, warnings
