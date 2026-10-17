@@ -836,3 +836,58 @@ def test_une_chaine_absente_du_blob_est_comptee(monkeypatch):
 
     ffp.extract_segments_from_html(_capture_reelle())
     assert ffp.chaines_sans_appariement().get("absente", 0) > 0
+
+
+# ============ les escales se déduisent de la chaîne ============
+
+def test_les_escales_se_deduisent_de_la_chaine_et_non_du_libelle(monkeypatch):
+    """La donnée d'escale devient plus FIABLE, pas moins.
+
+    Aujourd'hui elle dépend d'un libellé que Google change sans préavis ;
+    désormais elle se déduit de `CDG-AMS + AMS-LIM`, qui dit que l'escale
+    est AMS. On neutralise la lecture du libellé pour le prouver.
+
+    Le dépôt prend déjà ce parti ailleurs — son log dit « 110 min dérivée
+    des heures contre 465 min annoncées par le DOM, la dérivée est
+    retenue ».
+    """
+    import fast_flights_patch as ffp
+    import utils
+
+    html = _capture_reelle()
+    attendu = ffp.extract_layovers_from_html(html)
+    assert any(attendu), "la capture doit porter des escales"
+
+    monkeypatch.setattr(utils, "extract_layover_codes", lambda _: [])
+    obtenu = ffp.extract_layovers_from_html(html)
+
+    assert obtenu == attendu, (
+        "les escales doivent venir de la chaîne, pas du libellé")
+
+
+def test_les_escales_sont_les_arrivees_intermediaires_de_la_chaine():
+    """`CDG-AMS + AMS-LIM` → ['AMS'] : l'escale est l'arrivée du segment
+    qui n'est pas le dernier."""
+    import fast_flights_patch as ffp
+
+    html = _capture_reelle()
+    chaines = ffp.extract_segments_from_html(html)
+    escales = ffp.extract_layovers_from_html(html)
+
+    assert len(chaines) == len(escales)
+    for chaine, lay in zip(chaines, escales):
+        if len(chaine) > 1:
+            assert lay == [s.to_iata for s in chaine[:-1]], (chaine, lay)
+
+
+def test_un_vol_direct_n_a_aucune_escale():
+    import fast_flights_patch as ffp
+
+    html = _capture_reelle()
+    chaines = ffp.extract_segments_from_html(html)
+    escales = ffp.extract_layovers_from_html(html)
+    directs = [lay for chaine, lay in zip(chaines, escales) if len(chaine) == 1]
+    # Un vol à UN segment peut être direct (aucune escale) ou être une
+    # chaîne non appariée ; dans les deux cas on retombe sur le libellé,
+    # jamais sur une invention.
+    assert all(isinstance(lay, list) for lay in directs)

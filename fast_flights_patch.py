@@ -219,26 +219,28 @@ def patch_fast_flights_protobuf():
 # ============ Patch escales : capturer les codes IATA jetés par parse_response ============
 
 def extract_layovers_from_html(html: str) -> list[list[str]]:
-    """Codes d'escale par vol, dans l'ordre exact où `parse_response` les produit.
+    """Codes d'escale par vol, DÉDUITS de la chaîne quand elle est connue.
 
-    Réplique volontairement l'itération de `fast_flights.core.parse_response`
-    (sections `IWWDBc`/`YdtKid`, `ul.Rk10dc li`, troncature de la dernière ligne
-    hors première section). Toute divergence d'ordre désalignerait les données —
-    d'où la duplication explicite plutôt qu'une heuristique.
+    La chaîne `CDG-AMS + AMS-LIM` dit que l'escale est AMS : c'est plus
+    fiable que de lire un libellé que Google change sans préavis, et c'est
+    le parti que ce dépôt prend déjà ailleurs (« 110 min dérivée des heures
+    contre 465 min annoncées par le DOM, la dérivée est retenue »).
 
-    Suppose `dangerously_allow_looping_last_item=False` (la valeur par défaut
-    de `parse_response`, et celle que ce patch utilise toujours) : cette
-    fonction ne reçoit pas ce paramètre et tronque donc inconditionnellement.
-    Si `parse_response_patched` était un jour appelé avec cette option à
-    True, le décompte d'escales et celui des vols divergeraient — détecté
-    comme un mismatch ordinaire, pas une faute, mais à savoir.
+    La cellule `.BbR8Ec` reste le REPLI quand la chaîne n'a qu'un segment —
+    vol direct, ou chaîne non appariée. Mieux vaut une escale lue
+    imparfaitement que pas d'escale du tout.
+
+    L'ordre est celui d'`extract_segments_from_html`, dont cette fonction
+    consomme la sortie : elles ne peuvent plus se désaligner, ce qui était
+    précisément le risque que la duplication d'itération servait à éviter.
     """
     from selectolax.lexbor import LexborHTMLParser
 
     from utils import extract_layover_codes
 
+    chaines = extract_segments_from_html(html)
     parser = LexborHTMLParser(html)
-    out: list[list[str]] = []
+    cellules: list[str] = []
     for i, section in enumerate(
         parser.css('div[jsname="IWWDBc"], div[jsname="YdtKid"]')
     ):
@@ -247,7 +249,17 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
             items = items[:-1]
         for item in items:
             cell = item.css_first(".BbR8Ec")
-            out.append(extract_layover_codes(cell.text() if cell else ""))
+            cellules.append(cell.text() if cell else "")
+
+    out: list[list[str]] = []
+    for i, chaine in enumerate(chaines):
+        if len(chaine) > 1:
+            # Les escales sont les arrivées de tous les segments sauf le
+            # dernier : `CDG-AMS + AMS-LIM` → ['AMS'].
+            out.append([s.to_iata for s in chaine[:-1]])
+        else:
+            out.append(extract_layover_codes(
+                cellules[i] if i < len(cellules) else ""))
     return out
 
 
