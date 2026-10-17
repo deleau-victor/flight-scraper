@@ -246,6 +246,7 @@ Throttle = Callable[[], Awaitable[None]]
 async def enrich_offer_async(
     offer: FlightOffer, *, locale: str, requirement: str,
     fetch=fetch_html_async, throttle: Throttle = _real_throttle,
+    capturer=None,
 ) -> tuple[FlightOffer, tuple[str, ...]]:
     """Lit tous les billets d'une offre, ou aucun.
 
@@ -369,8 +370,28 @@ async def enrich_offer_async(
             tuple(warnings),
         )
 
+    # Les liens, capturés ICI parce que le panneau est déjà chargé : la
+    # passe d'enrichissement a payé ce coût, et le refaire ailleurs le
+    # paierait deux fois. Les vendeurs sont dédupliqués en gardant l'ordre
+    # — un self-transfer a plusieurs panneaux qui peuvent partager un
+    # vendeur, et cliquer deux fois le même coûte une requête pour rien.
+    liens_champ = ""
+    if capturer is not None and panels:
+        from scrapers.ota_links import format_liens
+
+        vendeurs = list(dict.fromkeys(
+            o.vendor for panel in panels for o in panel.options))
+        try:
+            liens, warns_liens = await capturer(vendeurs)
+            liens_champ = format_liens(liens)
+            warnings.extend(warns_liens)
+        except Exception as exc:
+            # Un lien est ADDITIF : sa perte ne doit jamais coûter l'offre.
+            warnings.append(f"lien:irrecuperable ({type(exc).__name__})")
+
     enriched = apply_panels(
-        replace(offer, segments_retour=resolved_return or offer.segments_retour),
+        replace(offer, segments_retour=resolved_return or offer.segments_retour,
+                liens_ota=liens_champ),
         panels, requirement,
         # Une seule étiquette agrégée ; le détail par billet est dans
         # `warnings`. Les avertissements bagage et divergence de prix ci-dessous

@@ -1012,3 +1012,88 @@ async def test_une_offre_tres_chere_est_enrichie_comme_les_autres():
     )
     assert len(enriched) == 2
     assert all(o.vendeur for o in enriched), "les deux ont été lues"
+
+
+# ============ le câblage de la capture des liens ============
+
+async def test_une_offre_enrichie_porte_ses_liens_vendeur():
+    """La capture a lieu PENDANT l'enrichissement, qui a déjà payé le
+    chargement du panneau. La faire ailleurs le paierait deux fois."""
+    from scrapers.ota_links import parse_liens
+
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+
+    async def capturer(vendeurs):
+        from scrapers.ota_links import LienVendeur
+        return [LienVendeur(v, f"https://{v.lower()}.fr/b",
+                            "2027-04-28T10:00:00")
+                for v in vendeurs], []
+
+    enrichie, _ = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle, capturer=capturer,
+    )
+    liens = parse_liens(enrichie.liens_ota)
+    assert liens, "l'offre doit porter ses liens"
+    assert all(l.capture_le for l in liens), "chaque lien est horodaté"
+
+
+async def test_une_capture_qui_echoue_ne_retire_pas_l_offre():
+    """Un lien est ADDITIF : l'offre garde prix, vendeur et classement."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+
+    async def capturer(vendeurs):
+        raise RuntimeError("le navigateur a fermé")
+
+    enrichie, avertissements = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle, capturer=capturer,
+    )
+    assert enrichie.prix_reservable > 0, "le prix survit"
+    assert enrichie.vendeur, "le vendeur survit"
+    assert enrichie.liens_ota == ""
+    assert any("lien:" in w for w in avertissements)
+
+
+async def test_sans_capteur_l_offre_est_enrichie_sans_liens():
+    """La capture est OPTIONNELLE : les chemins qui ne la veulent pas —
+    tests, modes dégradés — ne la paient pas."""
+    fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
+
+    enrichie, _ = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    assert enrichie.prix_reservable > 0
+    assert enrichie.liens_ota == ""
+
+
+async def test_les_vendeurs_sont_dedupliques_en_gardant_l_ordre():
+    """Un self-transfer a PLUSIEURS panneaux, qui partagent souvent leurs
+    vendeurs — les mêmes agences revendent les deux billets. Cliquer deux
+    fois le même coûterait une requête pour rien, et sur 32 offres à
+    treize vendeurs la facture est lourde.
+
+    Une offre à UN seul billet ne peut pas produire de doublon : elle ne
+    départagerait donc rien.
+    """
+    vus = []
+
+    async def capturer(vendeurs):
+        vus.extend(vendeurs)
+        return [], []
+
+    fetch = _router({"/booking?": PANEL_HTML})
+    deux_billets = offer(
+        segments=self_transfer_segments_field([[VY_LEG], [VY_BACK_LEG]]),
+        self_transfer=True, **CDG_MAD,
+    )
+    await enrich_offer_async(
+        deux_billets, locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle, capturer=capturer,
+    )
+    assert len(vus) > 0, "des vendeurs doivent avoir été proposés"
+    assert len(vus) == len(set(vus)), f"doublons : {vus}"
