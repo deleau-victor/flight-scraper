@@ -1571,16 +1571,35 @@ def _session_inoperante(html: str) -> bool:
     return LexborHTMLParser(html).css_first("div.UUyzUc") is not None
 
 
-#: Ce que la copie de travail NE reprend PAS. Caches, historique et
-#: télémétrie forment l'essentiel des 41 Mo mesurés dans le profil du
-#: 2026-10-17 et ne portent aucune session. C'est une liste de REFUS et
-#: non d'autorisation, délibérément : oublier un cache coûte des octets,
-#: oublier un fichier de session coûte le login — l'erreur par défaut
-#: doit pencher du côté qui ne casse rien.
+#: Ce que la copie de travail NE reprend PAS, mesuré sur le profil réel du
+#: 2026-10-17 (41,5 Mo au total) et non deviné :
+#:
+#:   startupCache  16,3 Mo │ cache2         9,5 Mo
+#:   places        5,2 Mo  │ favicons       5,2 Mo
+#:
+#: soit 36,7 Mo de cache, d'historique et de favicons qui ne portent
+#: aucune session. Ce qui reste — cookies, préférences, certificats — tient
+#: sous 5 Mo, ce qui rend abordable une copie par contexte.
+#:
+#: `logins.*` est écarté pour une raison de SÛRETÉ et non de taille : une
+#: session portée par cookie n'a aucun besoin du magasin de mots de passe,
+#: et le copier en déposerait un exemplaire dans /tmp à chaque contexte.
+#: `key4.db` et `cert9.db` restent, eux : Firefox s'en sert pour déchiffrer
+#: des valeurs de cookies, donc les écarter casserait la session même.
+#:
+#: C'est une liste de REFUS et non d'autorisation, délibérément : oublier
+#: un cache coûte des octets, oublier un fichier de session coûte le
+#: login — l'erreur par défaut doit pencher du côté qui ne casse rien.
 _HORS_SESSION = (
     "cache2", "startupCache", "shader-cache", "thumbnails", "minidumps",
     "crashes", "datareporting", "saved-telemetry-pings", "weave",
     "bookmarkbackups", "sessionstore-backups",
+    # Historique et favicons : 10,5 Mo mesurés, zéro valeur de session.
+    # Les suffixes `-wal` et `-shm` de SQLite doivent suivre, sans quoi la
+    # copie emporterait un journal sans sa base.
+    "places.sqlite*", "favicons.sqlite*",
+    # Mots de passe enregistrés — voir la note de sûreté ci-dessus.
+    "logins.db", "logins.json", "logins-backup.json",
 )
 
 #: Les verrous de Firefox. Recopiés tels quels, ils reproduiraient dans

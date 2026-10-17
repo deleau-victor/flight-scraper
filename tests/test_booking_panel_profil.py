@@ -95,6 +95,44 @@ def test_les_caches_ne_sont_pas_recopies(tmp_path):
         assert (pathlib.Path(cible) / nom).exists(), nom
 
 
+def test_ni_historique_ni_favicons_ne_sont_recopies(tmp_path):
+    """Mesuré sur le profil réel : `places.sqlite` et `favicons.sqlite`
+    pèsent 10,5 Mo des 15,3 Mo qui restaient copiés, et ne portent aucune
+    session. Les écarter ramène la copie par contexte sous 5 Mo."""
+    source = _profil_minimal(tmp_path)
+    for nom in ("places.sqlite", "places.sqlite-wal", "favicons.sqlite"):
+        (source / nom).write_bytes(b"0" * 1024)
+
+    cible = pathlib.Path(_copie_de_travail(str(source), str(tmp_path / "c")))
+
+    assert not (cible / "places.sqlite").exists()
+    assert not (cible / "places.sqlite-wal").exists()   # le motif doit couvrir -wal
+    assert not (cible / "favicons.sqlite").exists()
+    assert (cible / "cookies.sqlite").exists()
+
+
+def test_les_mots_de_passe_enregistres_ne_sont_pas_recopies(tmp_path):
+    """Sûreté avant taille : une session par COOKIE n'a aucun besoin du
+    magasin de mots de passe. Le copier mettrait des identifiants de plus
+    dans /tmp à chaque contexte, sans aucun bénéfice.
+
+    `key4.db` et `cert9.db`, eux, RESTENT : Firefox s'en sert pour
+    déchiffrer des valeurs de cookies, donc les écarter casserait la
+    session qu'on cherche justement à transporter.
+    """
+    source = _profil_minimal(tmp_path)
+    (source / "logins.db").write_bytes(b"secret")
+    (source / "logins.json").write_text("{}")
+    (source / "key4.db").write_bytes(b"cle")
+
+    cible = pathlib.Path(_copie_de_travail(str(source), str(tmp_path / "c")))
+
+    assert not (cible / "logins.db").exists()
+    assert not (cible / "logins.json").exists()
+    assert (cible / "key4.db").exists()
+    assert (cible / "cert9.db").exists()
+
+
 # ===================== lisibilité des diagnostics =====================
 # Le run du 2026-10-17 a produit 920 lignes de console dont environ 500
 # étaient des journaux de navigateur Playwright : chaque `pin:exception`
