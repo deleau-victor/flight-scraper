@@ -16,3 +16,7 @@ uv.lock
 
 # SDD scratch (subagent-driven-development)
 .superpowers/
+
+# Cache du scraper : données dérivées, régénérables, et qui changent à
+# chaque run. Ajouté après qu'un `git add -A` en ait commité quatorze.
+data/cache/
