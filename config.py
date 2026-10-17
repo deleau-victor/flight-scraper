@@ -61,17 +61,26 @@ HUB_MAX_LEG1_PRICE = 150      # € ; sonde one-way, au-delà la passerelle ne s
 # courte).
 WIKIPEDIA_LANG = "en"         # les tables EN sont les mieux tenues
 
-# ============ SCORING ============
+# ─── Poids du score ───
+# Ce sont de vraies PRÉFÉRENCES utilisateur — « combien vaut une heure de
+# trajet pour toi » — laissées ici par YAGNI. Ce sont les premières
+# candidates au contrat search/v* si l'interface propose un jour un curseur
+# « privilégier le prix / la rapidité ». Écrit pour qu'on sache que leur
+# présence ici est un choix et non un oubli.
 COST_PER_HOUR_OVER_REF = 30
 DURATION_REFERENCE_HOURS = 16
 COST_PER_EXTRA_STOP = 100
 SELF_TRANSFER_PENALTY = 80
 
 # ─── Bagages : comparer à franchise équivalente ───
-# Ce que l'utilisateur emporte. En "cabin", la soute cesse de compter dans les
-# deux sens : ni crédit quand elle est incluse, ni pénalité quand elle manque.
-# Coûts PAR TRAJET SIMPLE : les compagnies facturent par direction, et une
-# offre self-transfer regroupe quatre billets one-way.
+# Ce que l'utilisateur emporte est désormais dans le contrat (`baggage`) : en
+# "cabin", la soute cesse de compter dans les deux sens — ni crédit quand elle
+# est incluse, ni pénalité quand elle manque.
+#
+# Ces deux COÛTS restent ici parce que ce sont des estimations de marché et
+# non des choix : l'utilisateur décide s'il emporte une soute, pas ce qu'elle
+# coûte. Par TRAJET SIMPLE, les compagnies facturant par direction, et une
+# offre self-transfer regroupant quatre billets one-way.
 BAGGAGE_CABIN_COST_ONE_WAY = 20
 BAGGAGE_CHECKED_COST_ONE_WAY = 35
 
