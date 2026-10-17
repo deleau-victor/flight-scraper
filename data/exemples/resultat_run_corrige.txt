@@ -1,0 +1,471 @@
+⚙️  fast-flights patché : goto 12000ms + wait_for 12000ms + consent RGPD + locale en-US + playwright-stealth
+⚙️  fast-flights patché : Airport.type=1 (IATA) injecté → fixe CUZ/AQP/exotiques
+⚙️  fast-flights patché : Flight.layover_codes (escales réelles capturées)
+⚙️  fast-flights patché : Flight.segments (numéros de vol capturés)
+
+════════════════════════════════════════════════════════════════════════════════
+                      🔍 PRÉFILTRAGE DES ROUTES (hot zones)                      
+════════════════════════════════════════════════════════════════════════════════
+
+ 📦 4 routes en cache (2 
+   ✅ vivantes / 2 ❌    
+         mortes)         
+┏━━━━━━━━━━━┳━━━━━━━━━━━┓
+┃ From \ To ┃    LIM    ┃
+┡━━━━━━━━━━━╇━━━━━━━━━━━┩
+│       CDG │ ✅ 1 zone │
+│       BVA │ ❌ morte  │
+│       CRL │ ❌ morte  │
+│       ORY │ ✅ 1 zone │
+└───────────┴───────────┘
+
+✨ Toutes les routes sont en cache, pas de test à faire
+
+
+════════════════════════════════════════════════════════════════════════════════
+                          📅 PHASE 1 — CALENDAR PICKER                           
+════════════════════════════════════════════════════════════════════════════════
+
+🔍 2 routes | 5 workers
+
+📅 [████████████████████████████████████████] 2/2 (100%) | écoulé 0s
+🧮 112 cellules  📦 2 cache  🌐 0 net  ❌ 0 err
+
+ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+📦 ✅ CDG→LIM: 63 cellules (0.0s)
+📦 ✅ ORY→LIM: 49 cellules (0.0s)
+✅ Phase 1 terminée : 112 cellules brutes pour 2 routes
+
+🎯 Phase 1 → Phase 2 : 30 combos sélectionnés (top-25/route après filtre weekday/durée/prix)
+
+════════════════════════════════════════════════════════════════════════════════
+                    🛫 SCRAPER GOOGLE FLIGHTS (async + cache)                    
+════════════════════════════════════════════════════════════════════════════════
+
+🎯 Mode ciblé : 30 combos passés en override (skip prefilter)
+
+
+🔍 30 combinaisons | 5 workers
+⏱️  Estimation initiale : ~0.8 min (raffinée en live)
+📦 Cache : 522 round-trip + 360 one-way + 11 calendar (16548.9 KB)
+
+🛫 [████████████████████████████████████████] 30/30 (100%) | écoulé 0s | ETA 0s
+📦 30 cache  🌐 0 net  ⚠️  0 vides  ❌ 0 err
+
+[ 21/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-21(Fri) (22j) | min: €1074 (16…
+[ 22/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-23(Sun) (24j) | min: €1074 (16…
+[ 23/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-24(Mon) (25j) | min: €1074 (15…
+[ 24/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-21(Fri) (21j) | min: €1074 (16…
+[ 25/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-23(Sun) (23j) | min: €1074 (16…
+[ 26/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-24(Mon) (24j) | min: €1074 (16…
+[ 27/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-22(Sat) (23j) | min: €1129 (16…
+[ 28/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-22(Sat) (22j) | min: €1129 (16…
+[ 29/30] 📦 ✅ ORY→LIM 2027-04-28(Wed) → 2027-05-22(Sat) (24j) | min: €1129 (16…
+[ 30/30] 📦 ✅ ORY→LIM 2027-05-01(Sat) → 2027-05-22(Sat) (21j) | min: €1129 (16…
+✅ Google Flights terminé : 90 offres
+📊 Stats : 📦 30 cache | 🌐 0 réseau | ⚠️  0 vides | ❌ 0 erreurs
+💾 Google Flights sauvé : data/google_flights.csv
+
+════════════════════════════════════════════════════════════════════════════════
+                       🛰️  PHASE 0 — DÉCOUVERTE DES HUBS                        
+════════════════════════════════════════════════════════════════════════════════
+
+📦 Hubs en cache (data/hub_discovery.json) : ['BCN', 'MAD', 'AMS']
+
+════════════════════════════════════════════════════════════════════════════════
+                            🔀 SELF-TRANSFER BUILDER                             
+════════════════════════════════════════════════════════════════════════════════
+
+🛰️  Hubs : ['BCN', 'MAD', 'AMS']
+📊 30 meilleures combinaisons sélectionnées du run Google
+
+🔍 105 recherches uniques (45 aller-retour long-courrier, 60 allers simples court-courrier) contre 450 sans déduplication | 5 workers
+
+⚠️  parse_segment_chains : clé en double ('ORY', 'OPO', 'TP', '455', ('OPO', 'LIS')) — nouvelle chaîne ignorée, la première conservée (avertissement unique par process).
+⚠️  escale [ORY-LIS TP441 2027-04-30, escale n°1 à LIS (Humberto Delgado Airport)] : 325 min dérivée des heures contre 865 min annoncées par le DOM (écart 540 min) — la dérivée est retenue. 1er désaccord de ce process ; les suivants sont comptés (_layover_disagreement_count), pas affichés.
+⚠️  parse_segment_chains : chains-dropped:1/132 — segment de forme inattendue ou chaîne non contiguë, ignorée(s) individuellement ; les autres chaînes de cette page restent exploitables (avertissement unique par process).
+      ⚠️  BCN→CDG 2027-05-25: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  MAD⇄LIM 2027-05-01: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  AMS→ORY 2027-05-25: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  MAD⇄LIM 2027-04-29: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  BCN⇄LIM 2027-04-29: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  MAD⇄LIM 2027-04-29: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  AMS⇄LIM 2027-04-29: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  BCN⇄LIM 2027-04-30: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+      ⚠️  MAD⇄LIM 2027-04-28: TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.
+Call log:
+  - wa
+⚠️  _operating_from : sg[15] porte 2 transporteurs opérants, la première entrée est retenue (avertissement unique par process).
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun MAD⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu AMS⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun AMS⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun AMS⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun MAD⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun MAD⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:aucun MAD⇄LIM 2027-05-01 — aucun itinéraire aller
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:aucun MAD⇄LIM 2027-04-29 — aucun itinéraire aller
+⚠️  retour:aucun BCN⇄LIM 2027-04-29 — aucun itinéraire aller
+⚠️  retour:aucun MAD⇄LIM 2027-04-29 — aucun itinéraire aller
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun MAD⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun AMS⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:aucun AMS⇄LIM 2027-04-29 — aucun itinéraire aller
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-28 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun MAD⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:aucun BCN⇄LIM 2027-04-30 — aucun itinéraire aller
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:aucun MAD⇄LIM 2027-04-28 — aucun itinéraire aller
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:irresolu BCN⇄LIM 2027-05-01 (TypeError: _Ligne.__init__() got an unexpected keyword argument 'heure_)
+⚠️  retour:aucun BCN⇄LIM 2027-05-01 — aucune option complétée sur 2
+📥 62/105 clés avec au moins un vol
+
+✅ Self-transfer builder terminé : 3 offres construites
+💾 Self-transfer sauvé : data/self_transfer.csv
+
+─────────────────────────── 🔀 AGGREGATION & RANKING ───────────────────────────
+📥 Google Flights         : 90 offres
+📥 Self-transfer construit : 3 offres
+📊 Total avant dédup : 93
+✨ Total après dédup : 44 (49 doublons)
+⚠️  panneau:appauvri — Google a servi l'ancien gabarit (~4 vendeurs au lieu de ~13) pour CETTE réponse. Mesuré à ~20 % des réponses avec une session valide, donc une occurrence isolée ne prouve rien. 1er de ce process ; les suivants sont comptés, pas affichés, et le total est rapporté en fin de passe. Ne soupçonner la session (FLIGHT_SCRAPER_FIREFOX_PROFILE) que si ce total approche le nombre de panneaux lus.
+ℹ️  panel:reloaded — réponse sans panneau rattrapée par rechargement. Mesuré à 31 % des réponses le 2026-10-10 ; le rattrapage coûte ~4 s là où l'attente seule échouait au bout de 30 s (information unique par process).
+⚠️  baggage-unknown CDG→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+❌ panel:exception:TimeoutError: Locator.wait_for: Timeout 12000ms exceeded. CDG→LIM 2027-04-29
+⚠️  partial:0/1 billets lus — prix affiché conservé pour CDG→LIM 2027-04-29
+⚠️  price-above-displayed CDG→LIM 2027-04-29 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+❌ pin:exception:TimeoutError: Locator.wait_for: Timeout 12000ms exceeded. CDG→LIM 2027-04-29
+⚠️  partial:0/1 billets lus — prix affiché conservé pour CDG→LIM 2027-04-29
+⚠️  price-above-displayed CDG→LIM 2027-04-29 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  price-above-displayed CDG→LIM 2027-04-30 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  price-above-displayed CDG→LIM 2027-04-30 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  price-above-displayed CDG→LIM 2027-04-28 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+❌ panel:exception:TimeoutError: Locator.wait_for: Timeout 12000ms exceeded. CDG→LIM 2027-04-28
+⚠️  partial:0/1 billets lus — prix affiché conservé pour CDG→LIM 2027-04-28
+⚠️  price-above-displayed CDG→LIM 2027-04-28 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+❌ panel:exception:TimeoutError: Locator.wait_for: Timeout 12000ms exceeded. CDG→LIM 2027-05-01
+⚠️  partial:0/1 billets lus — prix affiché conservé pour CDG→LIM 2027-05-01
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  price-above-displayed CDG→LIM 2027-05-01 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+⚠️  not-pinnable:ORY→LIM 2027-04-28
+❌ panel:exception:TimeoutError: Locator.wait_for: Timeout 12000ms exceeded. ORY→LIM 2027-04-28
+⚠️  partial:0/1 billets lus — prix affiché conservé pour ORY→LIM 2027-04-28
+💳 12/25 offres enrichies du prix réservable
+📉 12 panneau(x) appauvri(s) rencontré(s) — à ~20 % de variance c'est attendu ; ne soupçonner la session que si ce nombre approche les 25 lectures demandées.
+💾 Ranking final sauvé : data/final_ranking.csv
+
+╭────────────────────────────── 🏆 RANKING FINAL ──────────────────────────────╮
+│                                                                              │
+│  Total offres : 44      Fenêtre : 2027-04-28 → 2027-05-24                    │
+│  Sources      : 41 GF + 3 ST                                                 │
+│                                                                              │
+│  Meilleur prix retenu : €672  (CDG → LIM, 23 nuits)                          │
+│  Meilleur score      : 760   (CDG → LIM, 21 nuits)                           │
+│  Plus rapide         : 15h10 (ORY → LIM)                                     │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+                     🏆 TOP 30 — RANKING FINAL (par score)                      
+                                                                                
+                           Compagnie                   Escale                   
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+                           Air Canada                  Montréal (YUL) / Toro…   
+                           Air Canada                  Montréal (YUL) / Toro…   
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Air Canada                  Montréal (YUL) / Toro…   
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Avianca                     Bogotá (BOG)             
+                           Iberia + Avianca            MAD (self-transfer)      
+                           Iberia + Avianca + Trans…   MAD (self-transfer)      
+                           Vueling, LEVEL              Barcelone (BCN)          
+                           Iberia                      Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                           Iberia                      Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                           Air Europa                  Madrid (MAD)             
+                                                                                
+
+                            💰 TOP 15 PAR PRIX TOTAL                            
+                                                                                
+  #   …   …   …   …   …   …   N   …   …   …   E   Compagnie                     
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  1   …   …   …   —   …   …   …   …   …   …   1   Iberia + Avianca              
+                      …   …                                                     
+  2   …   …   …   —   …   …   …   …   …   …   1   Iberia + Avianca + Trans…     
+                      …   …                                                     
+  3   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  4   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  5   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  6   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  7   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  8   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  9   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  …   …   …   …   —   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  …   …   …   …   …   …   …   …   …   …   …   1   Air Canada                    
+                  …   …   …                                                     
+  …   …   …   …   …   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  …   …   …   …   …   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  …   …   …   …   …   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+  …   …   …   …   …   …   …   …   …   …   …   1   Avianca                       
+                      …   …                                                     
+                                                                                
+
+                           ⚡ TOP 10 LES PLUS RAPIDES                           
+                                                                                
+   #   Durée   Retenu   Aller    AP↑   AP↓   Compagnie    Escale         Sour…  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+   1   15h10    €1074   2027-…   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF  
+                        Thu                                                     
+   2   15h10    €1083   2027-…   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF  
+                        Thu                                                     
+   3   15h10    €1091   2027-…   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF  
+                        Thu                                                     
+   4   15h10    €1110   2027-…   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF  
+                        Sat                                                     
+   5   15h10    €1127   2027-…   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF  
+                        Sat                                                     
+   6   15h35    €1074   2027-…   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF  
+                        Wed                                                     
+   7     16h    €1074   2027-…   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF  
+                        Sat                                                     
+   8     16h    €1074   2027-…   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF  
+                        Sat                                                     
+   9     16h    €1074   2027-…   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF  
+                        Thu                                                     
+  10     16h    €1074   2027-…   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF  
+                        Thu                                                     
+                                                                                
+
+                 🎯 STATS PAR AÉROPORT D'ARRIVÉE                  
+                                                                  
+  AP↓   Billet min   Retenu min   Δ vs min   Durée min   Nb vols  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  LIM         €672         €672       0.0%       15h10        44  
+                                                                  
+
+                 🛫 STATS PAR AÉROPORT DE DÉPART                  
+                                                                  
+  AP↑   Billet min   Retenu min   Δ vs min   Durée min   Nb vols  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  CDG         €672         €672       0.0%       16h55        20  
+  ORY         €678         €678      +0.9%       15h10        24  
+                                                                  
+
+                          🛬 STATS PAR ROUTE                          
+                                                                      
+  Route     Billet min   Retenu min   Δ vs min   Durée min   Nb vols  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  CDG→LIM         €672         €672       0.0%       16h55        20  
+  ORY→LIM         €678         €678      +0.9%       15h10        24  
+                                                                      
+
+                    📊 STATS PAR SOURCE                    
+                                                           
+        Source          Nb vols   Retenu min   Retenu moy  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+         🛫 GF               41         €704         €923  
+  self_transfer_built         3         €672         €783  
+                                                           
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ 🔀 TOP 10 SELF-TRANSFER — à réserver en 2 billets séparés                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #1 · €672 retenu · CDG → LIM · 23 nuits ────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-23 (Sun)  ·  23 nuits                          │
+│ 💶 672€ billet  =  672€                                                      │
+│ ✈️  Iberia + Avianca                                                         │
+│ ⏱️  Durée aller : 22h45  ·  Escale : MAD (self-transfer)                     │
+│                                                                              │
+│ 📋 Détail :                                                                  │
+│    • Aller leg1 (2027-04-28): CDG→MAD (Iberia, €84, 6:50 PM on Wed, Apr      │
+│ 28→9:00 PM on Wed, Apr 28) + 5h20 escale + leg2 (2027-04-29): MAD→LIM        │
+│ (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)              │
+│    • Retour leg3 (2027-05-23): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️     │
+│ 21h25 escale + leg4 (2027-05-24): MAD→CDG (Iberia, €64)                      │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #2 · €678 retenu · ORY → LIM · 23 nuits ────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-23 (Sun)  ·  23 nuits                          │
+│ 💶 678€ billet  =  678€                                                      │
+│ ✈️  Iberia + Avianca + Transavia                                             │
+│ ⏱️  Durée aller : 24h15  ·  Escale : MAD (self-transfer)                     │
+│                                                                              │
+│ 📋 Détail :                                                                  │
+│    • Aller leg1 (2027-04-28): ORY→MAD (Iberia, €88, 5:20 PM on Wed, Apr      │
+│ 28→7:25 PM on Wed, Apr 28) + 6h55 escale + leg2 (2027-04-29): MAD→LIM        │
+│ (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)              │
+│    • Retour leg3 (2027-05-23): LIM→MAD (Avianca, inclus dans l'A/R) + 5h40   │
+│ escale + leg4 (2027-05-24): MAD→ORY (Transavia, €66)                         │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #3 · €1000 retenu · CDG → LIM · 20 nuits ───────────────────────────────────╮
+│ 📅 2027-04-29 (Thu) → 2027-05-21 (Fri)  ·  20 nuits                          │
+│ 💶 1000€ billet  =  1000€                                                    │
+│ ✈️  Vueling + Iberia + Air France                                            │
+│ ⏱️  Durée aller : 28h55  ·  Escale : BCN (self-transfer - nuit aller)        │
+│                                                                              │
+│ 📋 Détail :                                                                  │
+│    • Aller leg1 (2027-04-29): CDG→BCN (Vueling, €102, 9:40 PM on Thu, Apr    │
+│ 29→11:35 PM on Thu, Apr 29) + 🛏️ 14h05 escale + leg2 (2027-04-30): BCN→LIM   │
+│ (Iberia, €827, 1:40 PM on Fri, Apr 30→7:35 PM on Fri, Apr 30)                │
+│    • Retour leg3 (2027-05-21): LIM→BCN (Iberia, inclus dans l'A/R) + 4h40    │
+│ escale + leg4 (2027-05-22): BCN→CDG (Air France, €71)                        │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+╭─ ⚠️  À LIRE ─────────────────────────────────────────────────────────────────╮
+│ Ces offres sont des CONSTRUCTIONS, à réserver en 2 billets séparés.          │
+│ Marge d'escale : 4–28h pour absorber retards et bagages.                     │
+│ En cas de retard du 1er vol, le 2ème n'est PAS garanti.                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+✅ Terminé. CSVs disponibles dans data/

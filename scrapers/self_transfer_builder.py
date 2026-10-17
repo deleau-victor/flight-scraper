@@ -108,7 +108,19 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
         if USE_CACHE:
             vu = get_return_cache(cle)
             if vu is not None:
-                return _Ligne(**vu) if vu else None
+                if not vu:
+                    return None            # cache négatif : pas de retour
+                try:
+                    return _Ligne(**vu)
+                except TypeError:
+                    # Une entrée écrite par un SCHÉMA antérieur. Le
+                    # renommage des horaires a changé la forme sans changer
+                    # la clé, donc les anciennes entrées se relisent et
+                    # faisaient planter la reconstruction — en plein run.
+                    # Une entrée qu'on ne sait plus relire vaut une
+                    # ABSENCE : perdre une entrée coûte une requête,
+                    # planter coûte l'offre.
+                    pass
 
         legs = [
             sonde,

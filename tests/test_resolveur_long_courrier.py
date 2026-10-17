@@ -128,3 +128,50 @@ async def test_un_aller_sans_segment_est_ecarte_avant_tout_reseau():
     assert completees == []
     assert appels == [], "aucun appel réseau ne devait partir"
     assert any("épinglable" in w for w in avertissements), avertissements
+
+
+async def test_une_entree_de_cache_d_un_ancien_schema_vaut_une_absence(
+        tmp_path, monkeypatch):
+    """Régression du run du 2026-10-17 : `TypeError: _Ligne.__init__() got
+    an unexpected keyword argument 'heure_depart'`.
+
+    Le renommage des horaires (C1/C2 de la revue) a changé la forme des
+    entrées de cache sans changer leur CLÉ. Les anciennes se relisaient
+    donc et faisaient planter la reconstruction — en plein run, sur un
+    chemin qu'aucun test ne traversait puisque les tests partent d'un cache
+    vide.
+
+    La règle : une entrée qu'on ne sait plus relire vaut une ABSENCE, pas
+    une exception. Perdre une entrée de cache coûte une requête ; planter
+    coûte l'offre.
+    """
+    import json
+
+    import cache
+    from scrapers import self_transfer_builder as stb
+    from self_transfer_query import cle_retour
+
+    monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "ow"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    monkeypatch.setattr(stb, "USE_CACHE", True)
+
+    aller = Aller(_seg())
+    cle = cle_retour(REQUETE, aller)
+    # Une entrée à l'ANCIEN schéma, telle qu'un run d'avant en a écrit.
+    cache.save_return_cache(cle, {"heure_depart": "1:40 PM",
+                                  "heure_arrivee": "9:20 PM", "name": ""})
+
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        return _page([("1:00 PM on Fri, May 21",
+                       "9:00 PM on Fri, May 21", "€420")])
+
+    completees, _ = await _resoudre_long_courrier(
+        REQUETE, [aller], k=2, fetch=fetch)
+
+    # L'entrée illisible est ignorée, le réseau reprend la main.
+    assert len(appels) == 1
+    assert len(completees) == 1
+    assert completees[0].retour.departure == "1:00 PM on Fri, May 21"
