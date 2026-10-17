@@ -51,6 +51,7 @@ def enrich_with_booking_panels(final: list, request) -> list:
     import asyncio
 
     import config
+    from scrapers import booking_panel
     from scrapers.booking_enrichment import enrich_offers_async
 
     if not config.USE_BOOKING_PANEL:
@@ -95,8 +96,19 @@ def enrich_with_booking_panels(final: list, request) -> list:
         print("⚠️  Aucun panneau de réservation lisible → classement sur les "
               "prix affichés par Google (remise OTA non appliquée).")
         return enriched
-    print(f"💳 {lus}/{min(len(final), config.BOOKING_PANEL_TOP_N)} offres "
-          f"enrichies du prix réservable")
+    demandes = min(len(final), config.BOOKING_PANEL_TOP_N)
+    print(f"💳 {lus}/{demandes} offres enrichies du prix réservable")
+    # Le TAUX de gabarits appauvris, et seulement s'il y en a eu. C'est la
+    # seule forme interprétable : « 3 sur 25 » se lit comme de la variance
+    # — mesurée à ~20 % avec une session valide — là où l'ancien
+    # avertissement binaire se lisait comme une panne et a coûté une
+    # repréparation de profil inutile. Zéro ne mérite pas de ligne : le
+    # silence est l'information.
+    appauvris = booking_panel.panneaux_appauvris()
+    if appauvris:
+        print(f"📉 {appauvris} panneau(x) appauvri(s) rencontré(s) — à ~20 % "
+              f"de variance c'est attendu ; ne soupçonner la session que si "
+              f"ce nombre approche les {demandes} lectures demandées.")
     return enriched
 
 

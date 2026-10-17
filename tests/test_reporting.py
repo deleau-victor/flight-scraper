@@ -1,3 +1,4 @@
+import re
 """Rendu du rapport final — aucun réseau, aucune mutation du modèle.
 
 `reporting.py` n'avait aucun test avant cette revue (T11-b). C1 et I1 l'ont
@@ -257,3 +258,82 @@ def test_route_stats_names_the_bookable_basis_of_its_total_column():
     headers = [c.header for c in table.columns]
     assert "Retenu min" in headers
     assert not any("TOTAL" in h.upper() for h in headers)
+
+
+def test_le_tableau_de_bord_compte_les_offres_self_transfer():
+    """Le compteur comparait `source` à « self_transfer » alors que la valeur
+    écrite est « self_transfer_built ».
+
+    Il valait donc TOUJOURS zéro. Le run du 2026-10-17 affichait
+    « Sources : 41 GF + 0 ST » juste au-dessus d'une table « STATS PAR
+    SOURCE » qui listait `self_transfer_built  24` : deux compteurs sur le
+    même écran, se contredisant, et aucun des deux ne criant. 41 + 0 ≠ 65,
+    mais les deux nombres restaient assez plausibles pour qu'on ne les
+    additionne jamais.
+
+    Le correctif ne répare pas la chaîne, il la SUPPRIME : `self_transfer`
+    est un booléen de `FlightOffer`, donc la propriété sémantique, et il
+    n'y a plus de littéral à désynchroniser.
+    """
+    gf = offer(compagnies="Avianca", prix_billet=704.0, score=704.0)
+    st = offer(compagnies="LEVEL + Vueling", prix_billet=1209.0,
+               score=1209.0, source="self_transfer_built",
+               self_transfer=True)
+
+    texte = _render_dashboard([gf, st, st]).renderable.plain
+
+    i = texte.index("Sources      : ")
+    ligne = texte[i:i + 40]
+    assert "1 GF" in ligne, ligne
+    assert "2 ST" in ligne, ligne
+
+
+def test_le_tableau_de_bord_ne_perd_aucune_offre_entre_ses_sources():
+    """L'invariante qui aurait attrapé le défaut au premier run.
+
+    Un compteur par source qui ne somme pas au total annonce une perte.
+    L'assertion porte sur la cohérence interne du panneau, donc elle tient
+    même si une troisième source apparaît un jour — auquel cas elle
+    échouera, ce qui est précisément le service rendu.
+    """
+    offres = [
+        offer(compagnies="Avianca", prix_billet=704.0, score=704.0),
+        offer(compagnies="Iberia", prix_billet=1074.0, score=1074.0),
+        offer(compagnies="LEVEL", prix_billet=1209.0, score=1209.0,
+              source="self_transfer_built", self_transfer=True),
+    ]
+    texte = _render_dashboard(offres).renderable.plain
+
+    total = int(re.search(r"Total offres : (\d+)", texte).group(1))
+    gf = int(re.search(r"(\d+) GF", texte).group(1))
+    st = int(re.search(r"(\d+) ST", texte).group(1))
+    assert gf + st == total, f"{gf} GF + {st} ST ≠ {total} au total"
+
+
+def test_une_source_inconnue_reste_comptee_du_cote_billet_unique():
+    """Ce qui rend l'invariante discriminante.
+
+    Les deux tests précédents passent AUSSI avec un `n_gf` calculé par
+    comparaison de chaîne, parce que leurs offres portent toutes
+    « google_flights ». Il faut une troisième source pour séparer les deux
+    formulations — et le sous-projet de la base de données en introduira
+    une (les offres rejouées depuis l'historique).
+
+    Le complément est la bonne forme : le panneau oppose les billets
+    UNIQUES aux constructions à billets séparés, et c'est cette distinction
+    qui compte pour qui lit. Une source nouvelle doit donc tomber du côté
+    « billet unique » plutôt que de disparaître du décompte.
+    """
+    offres = [
+        offer(compagnies="Avianca", prix_billet=704.0, score=704.0),
+        offer(compagnies="Iberia", prix_billet=900.0, score=900.0,
+              source="historique"),                      # ni GF ni ST
+        offer(compagnies="LEVEL", prix_billet=1209.0, score=1209.0,
+              source="self_transfer_built", self_transfer=True),
+    ]
+    texte = _render_dashboard(offres).renderable.plain
+
+    total = int(re.search(r"Total offres : (\d+)", texte).group(1))
+    gf = int(re.search(r"(\d+) GF", texte).group(1))
+    st = int(re.search(r"(\d+) ST", texte).group(1))
+    assert (gf, st, total) == (2, 1, 3), f"{gf} GF + {st} ST sur {total}"

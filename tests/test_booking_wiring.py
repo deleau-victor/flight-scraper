@@ -832,3 +832,56 @@ def test_aucun_panneau_lu_reste_signale(monkeypatch, capsys):
     m.enrich_with_booking_panels(rendues, type("R", (), {"baggage": "checked"})())
     texte = capsys.readouterr().out
     assert "Aucun panneau de réservation lisible" in texte, texte
+
+
+def test_le_taux_de_panneaux_appauvris_est_rapporte_en_fin_de_passe(
+        monkeypatch, capsys):
+    """Le compte ne sert à rien s'il reste dans le module.
+
+    C'est le TAUX qui est interprétable : « 3 panneaux appauvris sur 25 »
+    se lit immédiatement comme de la variance, là où « 1 occurrence » se
+    lisait comme une panne et a coûté au propriétaire une repréparation de
+    profil inutile.
+    """
+    import config
+    import main as m
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 3)
+    monkeypatch.setattr(bp, "_session_inoperante_count", 3)
+
+    rendues = [_offre_min(500.0, "eDreams"), _offre_min(600.0, "Trip.com"),
+               _offre_min(700.0)]
+
+    async def faux(*a, **k):
+        return rendues, []
+    monkeypatch.setattr(
+        "scrapers.booking_enrichment.enrich_offers_async", faux)
+
+    m.enrich_with_booking_panels(rendues, type("R", (), {"baggage": "checked"})())
+    texte = capsys.readouterr().out
+    assert "3" in texte and "appauvri" in texte, texte
+
+
+def test_aucun_panneau_appauvri_ne_produit_aucune_ligne(monkeypatch, capsys):
+    """Un compteur à zéro ne doit pas occuper une ligne : le silence est
+    l'information, et une ligne « 0 appauvri » à chaque run rejoindrait le
+    bruit qu'on vient de retirer."""
+    import config
+    import main as m
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(config, "BOOKING_PANEL_TOP_N", 2)
+    monkeypatch.setattr(bp, "_session_inoperante_count", 0)
+
+    rendues = [_offre_min(500.0, "eDreams"), _offre_min(600.0)]
+
+    async def faux(*a, **k):
+        return rendues, []
+    monkeypatch.setattr(
+        "scrapers.booking_enrichment.enrich_offers_async", faux)
+
+    m.enrich_with_booking_panels(rendues, type("R", (), {"baggage": "checked"})())
+    assert "appauvri" not in capsys.readouterr().out

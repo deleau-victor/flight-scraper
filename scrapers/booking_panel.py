@@ -1532,26 +1532,53 @@ def _choisir_profil(
 
 
 _session_inoperante_warned = False
+_session_inoperante_count = 0
+
+
+def panneaux_appauvris() -> int:
+    """Combien de réponses ont porté le gabarit pauvre dans ce process.
+
+    Public, parce que seul un TAUX est interprétable : `main` le rapporte
+    en fin de passe, à côté du nombre de panneaux lus. Un compte enfermé
+    dans le module laisse l'utilisateur avec le binaire qui l'égare.
+    """
+    return _session_inoperante_count
 
 
 def _warn_session_inoperante() -> None:
-    """Annonce qu'un profil est là mais que sa session ne porte plus.
+    """Note qu'une réponse a porté le gabarit pauvre. Compte toujours,
+    n'annonce qu'une fois.
 
-    C'est le risque résiduel du transport authentifié, et il est SILENCIEUX
-    par construction : quand Google fait tourner les cookies, le profil
-    existe toujours — donc `profil:absent` ne se déclenche pas — le panneau
-    reste bien formé, et ses prix restent justes. Seul le nombre de vendeurs
-    chute, et il fluctue de 3 à 13 d'une réponse à l'autre : il ne peut donc
-    pas servir de signal.
+    Ce signal ne peut PAS être binaire, et la docstring d'origine le disait
+    déjà sans en tirer la conséquence : le nombre de vendeurs « fluctue de
+    3 à 13 d'une réponse à l'autre ». Mesuré le 2026-10-17 sur cinq sondes
+    consécutives avec une session parfaitement valide : 4, 13, 13, 13, 13,
+    soit ~20 % de réponses appauvries. Sur vingt-cinq panneaux, la chance
+    qu'au moins une le soit atteint 99,6 %.
+
+    L'ancien message se déclenchait donc sur quasiment tous les runs,
+    session saine ou non — un voyant collé en position allumée. Pire, il
+    affirmait une cause (« la session a probablement expiré ») et
+    prescrivait un remède coûteux (« reprépare le profil »), ce qui a
+    envoyé le propriétaire fermer Firefox et recopier son profil alors que
+    la vraie panne était ailleurs. **Un message qui ne propose qu'une
+    hypothèse la fait confirmer.**
+
+    On compte donc, et on laisse le taux parler. Même convention que
+    `_layover_disagreement_count` dans `fast_flights_patch`.
     """
-    global _session_inoperante_warned
+    global _session_inoperante_warned, _session_inoperante_count
+    _session_inoperante_count += 1
     if _session_inoperante_warned:
         return
     _session_inoperante_warned = True
-    print(f"⚠️  profil:inopérant — un profil est configuré ({PROFIL_ENV}) "
-          "mais Google sert le panneau appauvri : la session a probablement "
-          "expiré. ~4 vendeurs au lieu de ~13. Reprépare le profil depuis "
-          "un Firefox connecté (avertissement unique par process).")
+    print("⚠️  panneau:appauvri — Google a servi l'ancien gabarit (~4 vendeurs "
+          "au lieu de ~13) pour CETTE réponse. Mesuré à ~20 % des réponses "
+          "avec une session valide, donc une occurrence isolée ne prouve "
+          "rien. 1er de ce process ; les suivants sont comptés, pas "
+          f"affichés, et le total est rapporté en fin de passe. Ne soupçonner "
+          f"la session ({PROFIL_ENV}) que si ce total approche le nombre de "
+          "panneaux lus.")
 
 
 def _session_inoperante(html: str) -> bool:

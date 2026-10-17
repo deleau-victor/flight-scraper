@@ -61,8 +61,18 @@ def print_final_report(flights: list[FlightOffer]) -> None:
 
 def _render_dashboard(flights: list[FlightOffer]) -> Panel:
     n_total = len(flights)
-    n_gf = sum(1 for f in flights if f.source == "google_flights")
-    n_st = sum(1 for f in flights if f.source == "self_transfer")
+    # Compté sur le BOOLÉEN et non sur une comparaison de chaîne. L'ancien
+    # `f.source == "self_transfer"` ne correspondait à rien : la valeur
+    # écrite est « self_transfer_built », donc le compteur valait toujours
+    # zéro. Le run du 2026-10-17 annonçait « 41 GF + 0 ST » juste au-dessus
+    # d'une table qui listait 24 offres self-transfer — deux compteurs se
+    # contredisant sur le même écran, sans que ni l'un ni l'autre ne crie.
+    #
+    # `self_transfer` est la propriété sémantique, donc il n'y a plus de
+    # littéral à désynchroniser. Et `n_gf` s'en déduit par complément, ce
+    # qui garantit que la somme vaut le total quoi qu'il arrive.
+    n_st = sum(1 for f in flights if f.self_transfer)
+    n_gf = n_total - n_st
 
     fenetre_min = min(f.depart_date for f in flights)
     fenetre_max = max(f.retour_date for f in flights)

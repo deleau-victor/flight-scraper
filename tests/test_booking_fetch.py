@@ -857,5 +857,11 @@ def test_le_drapeau_de_session_inoperante_est_unique_par_process(
     for _ in range(3):
         bp._warn_session_inoperante()
     sortie = capsys.readouterr().out
-    assert sortie.count("profil:inopérant") == 1
+    # L'étiquette a changé de `profil:inopérant` à `panneau:appauvri` : la
+    # première affirmait une CAUSE que le signal ne peut pas établir, car un
+    # panneau appauvri isolé survient dans ~20 % des réponses avec une
+    # session valide. La garantie défendue ici — une annonce par process —
+    # est inchangée, et le comptage a ses propres tests dans
+    # `test_booking_panel_profil.py`.
+    assert sortie.count("panneau:appauvri") == 1
     assert bp.PROFIL_ENV in sortie

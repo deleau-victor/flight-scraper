@@ -200,3 +200,51 @@ def test_l_empreinte_de_version_ne_traverse_pas_la_copie(tmp_path):
     assert not (cible / "compatibility.ini").exists()
     # La session traverse quand même : on écarte l'empreinte, pas le login.
     assert (cible / "cookies.sqlite").read_bytes() == b"session"
+
+
+# ============ l'avertissement de panneau appauvri doit COMPTER ============
+
+def test_le_panneau_appauvri_est_compte_a_chaque_fois_mais_annonce_une_fois(
+        monkeypatch, capsys):
+    """Un avertissement qui ne se déclenche qu'une fois ne peut pas
+    distinguer « rare » de « systématique ».
+
+    Mesuré le 2026-10-17 sur cinq sondes consécutives avec une session
+    VALIDE : 4, 13, 13, 13, 13 vendeurs, soit ~20 % de réponses appauvries.
+    Sur vingt-cinq panneaux, la probabilité qu'au moins une le soit atteint
+    99,6 % — l'avertissement se déclenchait donc sur quasiment tous les
+    runs, session saine ou non, ce qui en faisait un voyant collé en
+    position allumée.
+
+    Il affirmait en outre une cause (« la session a probablement expiré »)
+    et prescrivait un remède coûteux (« reprépare le profil »), alors que
+    sa propre docstring disait déjà que le nombre de vendeurs « fluctue de
+    3 à 13 d'une réponse à l'autre : il ne peut donc pas servir de signal ».
+    La fonction se contredisait elle-même.
+    """
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_session_inoperante_warned", False)
+    monkeypatch.setattr(bp, "_session_inoperante_count", 0)
+
+    for _ in range(3):
+        bp._warn_session_inoperante()
+
+    texte = capsys.readouterr().out
+    # Annoncé une seule fois…
+    assert texte.count("panneau:appauvri") == 1, texte
+    # …mais compté à chaque fois.
+    assert bp.panneaux_appauvris() == 3
+    # Et le message n'affirme plus une cause unique.
+    assert "la session a probablement expiré" not in texte
+    assert "Reprépare le profil" not in texte
+
+
+def test_le_compte_des_panneaux_appauvris_est_lisible_de_l_exterieur():
+    """`main` doit pouvoir rapporter un TAUX en fin de passe. Sans accesseur
+    public, le compte reste prisonnier du module et l'utilisateur n'a
+    toujours que le binaire qui l'a égaré."""
+    from scrapers import booking_panel as bp
+
+    assert callable(bp.panneaux_appauvris)
+    assert isinstance(bp.panneaux_appauvris(), int)
