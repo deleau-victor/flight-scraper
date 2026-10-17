@@ -12,7 +12,6 @@ from rich.live import Live
 from rich.text import Text
 
 from config import (
-    MAX_DURATION_HOURS, MIN_PRICE, MAX_PRICE,
     THROTTLE_MIN, THROTTLE_MAX, TOP_FLIGHTS_PER_COMBO,
     MAX_RETRIES,
     PARALLEL_WORKERS, USE_CACHE, USE_PREFILTER,
@@ -270,6 +269,7 @@ def flight_to_offer(
 async def process_combo(
     combo_idx: int, total: int,
     date_aller, date_retour, duration, dep, arrival,
+    request,
     results_lock: asyncio.Lock,
     results: list,
     tracker: "ScraperTracker",
@@ -321,7 +321,8 @@ async def process_combo(
         for f in res.flights:
             prix = parse_price(getattr(f, "price", None))
             duree_min = parse_duration_to_minutes(getattr(f, "duration", None))
-            if MIN_PRICE < prix < MAX_PRICE and duree_min <= MAX_DURATION_HOURS * 60:
+            if (request.accepts_price(prix)
+                    and request.accepts_duration(duree_min)):
                 valid.append(f)
 
         if not valid:
@@ -433,7 +434,7 @@ async def run_google_flights_scraper_async(
     tasks = [
         process_combo(
             idx, total, date_aller, date_retour, duration, dep, arrival,
-            results_lock, results, tracker,
+            request, results_lock, results, tracker,
         )
         for idx, (date_aller, date_retour, duration, dep, arrival) in enumerate(combos, 1)
     ]

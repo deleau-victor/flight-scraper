@@ -59,6 +59,12 @@ SELF_TRANSFER_HUBS = None
 MIN_LAYOVER_HOURS_CABIN = 2.5
 MIN_LAYOVER_HOURS_CHECKED = 4
 MAX_LAYOVER_HOURS = 28
+# Plafond de salubrité sur UN tronçon brut, avant tout assemblage. Ce n'est
+# PAS un critère d'utilisateur : le critère de prix s'applique au total du
+# voyage (`SearchRequest.accepts_price`), et imposer un `min_price` de voyage
+# à un vol isolé écarterait un CDG-MAD à 45 €. Reste en déploiement parce
+# qu'il borne ce que le scraper accepte de lire, pas ce que l'utilisateur veut.
+SELF_TRANSFER_LEG_PRICE_CEILING = 5000
 SELF_TRANSFER_MAX_COMBOS = 30
 SELF_TRANSFER_LEGS_PER_SEARCH = 8
 SELF_TRANSFER_TEST_DAY_BEFORE = True

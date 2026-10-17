@@ -7,7 +7,7 @@ from fast_flights import FlightData, Passengers, get_flights
 
 from config import (
     DEPARTURE_AIRPORTS,
-    MIN_PRICE, MAX_PRICE, MAX_DURATION_HOURS,
+    SELF_TRANSFER_LEG_PRICE_CEILING,
     THROTTLE_MIN, THROTTLE_MAX,
     SELF_TRANSFER_HUBS, MAX_LAYOVER_HOURS,
     SELF_TRANSFER_MAX_COMBOS, SELF_TRANSFER_LEGS_PER_SEARCH,
@@ -202,7 +202,7 @@ def search_one_way(date_dep: date, from_ap: str, to_ap: str, max_results: int) -
         
         valid = [
             f for f in result.flights
-            if 30 < parse_price(f.price) < MAX_PRICE
+            if 30 < parse_price(f.price) < SELF_TRANSFER_LEG_PRICE_CEILING
         ]
         valid.sort(key=lambda f: parse_price(f.price))
         result_list = valid[:max_results * 2]  # cache un peu plus
@@ -238,7 +238,7 @@ def build_offer_from_legs(
         
         prix_total_billet = sum(parse_price(leg.price) for leg in [leg1, leg2, leg3, leg4])
         
-        if not (MIN_PRICE < prix_total_billet < MAX_PRICE):
+        if not request.accepts_price(prix_total_billet):
             return None
         
         duree_aller_min = (
@@ -247,7 +247,7 @@ def build_offer_from_legs(
             parse_duration_to_minutes(leg2.duration)
         )
         
-        if duree_aller_min > MAX_DURATION_HOURS * 60:
+        if not request.accepts_duration(duree_aller_min):
             return None
         
         airlines = [leg1.name, leg2.name, leg3.name, leg4.name]
@@ -426,7 +426,8 @@ async def run_self_transfer_builder_async(
         print("ℹ️  Aucune combinaison ne respecte les contraintes d'escale "
               f"({min_layover_minutes(request.baggage) / 60:g}h-"
               f"{MAX_LAYOVER_HOURS}h), de prix "
-              f"({MIN_PRICE}-{MAX_PRICE} €) ou de durée ({MAX_DURATION_HOURS}h).")
+              f"({request.min_price}-{request.max_price} €) ou de durée "
+              f"({request.max_duration_hours}h).")
     return results
 
 

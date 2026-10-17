@@ -617,3 +617,26 @@ def test_an_unknown_baggage_requirement_raises_instead_of_taking_the_cabin_floor
 
     with pytest.raises(ValueError, match="bagage inconnu"):
         min_layover_minutes("chekced")
+
+
+# ─── Les bornes viennent de la REQUÊTE, plus de config ───
+
+def test_le_constructeur_self_transfer_juge_le_prix_sur_la_requete():
+    """Les tests du brief vérifiaient les SIGNATURES, déjà en place depuis la
+    tâche 7 : ils passaient immédiatement, donc ne prouvaient rien. Ce qui
+    restait à faire, ce sont les lectures de globales — voilà le test qui les
+    épingle.
+
+    Avec un `max_price` à 300 dans la requête, une offre à ~740 € doit
+    disparaître. `config.MAX_PRICE` vaut 5000 et la laisserait passer : si le
+    code lit encore la globale, ce test échoue.
+    """
+    requete = requete_aller_retour(min_price=200, max_price=300)
+    assert combine_offers([COMBO_A], ["MAD"], _coherent_legs(), requete) == []
+
+
+def test_le_constructeur_self_transfer_juge_la_duree_sur_la_requete():
+    """Même raisonnement sur la durée : `config.MAX_DURATION_HOURS` vaut 30,
+    la requête dit 1 heure."""
+    requete = requete_aller_retour(max_duration_hours=1)
+    assert combine_offers([COMBO_A], ["MAD"], _coherent_legs(), requete) == []
