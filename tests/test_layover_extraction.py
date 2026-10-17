@@ -449,7 +449,7 @@ def test_facts_extraction_failure_leaves_segments_intact(monkeypatch, capsys):
 
     monkeypatch.setattr(patch, "extract_segment_facts_from_html", _raise)
     monkeypatch.setattr(patch, "extract_segments_from_html",
-                        lambda html: [("SEG",)] * 5)
+                        lambda html, **_: [("SEG",)] * 5)
     for name in _ALL_WARNED_FLAGS:
         monkeypatch.setattr(patch, name, False)
 
@@ -469,7 +469,7 @@ def test_facts_count_mismatch_leaves_segments_intact(monkeypatch, capsys):
     monkeypatch.setattr(patch, "extract_segment_facts_from_html",
                         lambda html: [{"X": 1}])
     monkeypatch.setattr(patch, "extract_segments_from_html",
-                        lambda html: [("SEG",)] * 5)
+                        lambda html, **_: [("SEG",)] * 5)
     for name in _ALL_WARNED_FLAGS:
         monkeypatch.setattr(patch, name, False)
 
@@ -511,7 +511,7 @@ def test_facts_exception_warns_once_per_process(monkeypatch, capsys):
     others = _others_unmoved(patch, monkeypatch, "_facts_exception_warned")
     # on neutralise les segments pour que leurs drapeaux restent à False
     monkeypatch.setattr(patch, "extract_segments_from_html",
-                        lambda html: [()] * 5)
+                        lambda html, **_: [()] * 5)
 
     parse_response(_FakeResponse())
     assert "a levé" in capsys.readouterr().out
@@ -531,7 +531,7 @@ def test_facts_mismatch_warns_once_per_process(monkeypatch, capsys):
                         lambda html: [])
     others = _others_unmoved(patch, monkeypatch, "_facts_mismatch_warned")
     monkeypatch.setattr(patch, "extract_segments_from_html",
-                        lambda html: [()] * 5)
+                        lambda html, **_: [()] * 5)
 
     parse_response(_FakeResponse())
     assert "Décompte de faits" in capsys.readouterr().out
@@ -834,8 +834,24 @@ def test_une_chaine_absente_du_blob_est_comptee(monkeypatch):
         "scrapers.booking_panel.parse_segment_index",
         lambda html: ChainIndex(refs={}, facts={}))
 
-    ffp.extract_segments_from_html(_capture_reelle())
-    assert ffp.chaines_sans_appariement().get("absente", 0) > 0
+    html = _capture_reelle()
+
+    # La VALEUR, pas « > 0 ». Le plancher sert à décider quoi corriger
+    # ensuite ; à 2× il enverrait chercher un défaut d'ampleur double.
+    # Une SEULE réponse HTTP ne doit compter qu'une fois, même
+    # si les deux patches de `parse_response` sont chaînés et appellent
+    # chacun l'extraction. `extract_layovers_from_html` consomme
+    # `extract_segments_from_html` depuis la correction de l'appariement.
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    ffp.extract_segments_from_html(html)
+    seul = ffp.chaines_sans_appariement().get("absente", 0)
+    assert seul > 0, "le compteur doit compter quelque chose"
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    ffp.extract_layovers_from_html(html)
+    ffp.extract_segments_from_html(html)
+    assert ffp.chaines_sans_appariement()["absente"] == seul, (
+        "les deux patches chaînés comptent la même réponse deux fois")
 
 
 # ============ les escales se déduisent de la chaîne ============

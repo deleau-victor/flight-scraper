@@ -20,6 +20,10 @@ PAUVRE = (pathlib.Path(__file__).parent / "fixtures"
 RICHE = PAUVRE.replace("UUyzUc", "AnvSgb")
 
 
+async def _sans_attente(_secondes):
+    """Une pause qui n attend rien."""
+
+
 def _legs():
     return [TfsLeg(date="2027-04-28", from_iata="MAD", to_iata="LIM",
                    segments=(SegmentRef("MAD", "LIM", "PU", "301",
@@ -168,3 +172,71 @@ async def test_la_derniere_pause_n_est_pas_payee_pour_rien():
     await fetch_panel_async(_legs(), trip="one-way", locale="en-US",
                             fetch=fetch, pause=pause, tentatives=3)
     assert len(pauses) == 2, "trois tentatives, deux pauses"
+
+
+async def test_un_panneau_pauvre_deja_lu_survit_a_une_exception_suivante():
+    """La reprise ne doit JAMAIS rendre l'issue pire que son absence.
+
+    Avant la reprise, un panneau appauvri lu du premier coup sortait avec
+    ses quatre vendeurs. Avec une reprise qui jette le HTML en main dès
+    qu'une tentative ultérieure lève, cette même offre perdrait tout —
+    la docstring du module dit l'inverse : « un panneau pauvre vaut mieux
+    que pas de panneau ».
+    """
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        if len(appels) == 1:
+            return PAUVRE
+        raise ValueError("le DOM a changé sous nous")
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert resultat.panel is not None, (
+        "le panneau appauvri déjà lu doit survivre")
+    assert len(resultat.panel.options) >= 1
+    assert "appauvri" in resultat.stage
+    # La cause de l'exception reste lisible : elle explique pourquoi la
+    # reprise s'est arrêtée là.
+    assert "ValueError" in resultat.stage
+
+
+async def test_une_exception_sans_aucun_html_en_main_rend_toujours_sa_cause():
+    """Le chemin inverse ne régresse pas."""
+    async def fetch(url, ready):
+        raise ValueError("rien n'a jamais été lu")
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert resultat.panel is None
+    assert "ValueError" in resultat.stage
+
+
+async def test_un_panneau_durablement_pauvre_ne_compte_qu_une_fois(monkeypatch):
+    """Le compteur compte des LECTURES, pas des tentatives.
+
+    `main` imprime : « ne soupçonner la session que si ce nombre approche
+    les N lectures demandées ». Si chaque tentative comptait, un panneau
+    durablement pauvre vaudrait 3, et le compte pourrait DÉPASSER son
+    dénominateur sur un run parfaitement sain — rallumant le voyant collé
+    que `_warn_session_inoperante` a justement été réécrit pour éteindre,
+    et qui avait déjà coûté une repréparation de profil inutile.
+    """
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_session_inoperante_count", 0)
+
+    async def fetch(url, ready):
+        return PAUVRE
+
+    await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                            fetch=fetch, pause=_sans_attente)
+
+    assert bp.panneaux_appauvris() == 1, (
+        f"3 tentatives d'une même lecture = 1 panneau appauvri, "
+        f"pas {bp.panneaux_appauvris()}")

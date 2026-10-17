@@ -238,7 +238,9 @@ def extract_layovers_from_html(html: str) -> list[list[str]]:
 
     from utils import extract_layover_codes
 
-    chaines = extract_segments_from_html(html)
+    # `compter=False` : le patch des segments compte cette même
+    # réponse, et les deux patches de `parse_response` sont chaînés.
+    chaines = extract_segments_from_html(html, compter=False)
     parser = LexborHTMLParser(html)
     cellules: list[str] = []
     for i, section in enumerate(
@@ -474,7 +476,9 @@ def chaines_sans_appariement() -> dict[str, int]:
     return dict(_chaines_sans_appariement)
 
 
-def extract_segments_from_html(html: str) -> list[tuple]:
+def extract_segments_from_html(
+    html: str, *, compter: bool = True,
+) -> list[tuple]:
     """Segments par vol, dans l'ordre exact où `parse_response` les produit.
 
     Réplique volontairement l'itération de `fast_flights.core.parse_response`
@@ -522,7 +526,13 @@ def extract_segments_from_html(html: str) -> list[tuple]:
                 index, first_segments[0],
                 extract_layover_codes(cell.text() if cell else ""),
             )
-            if chaine is None:
+            if chaine is None and compter:
+                # Le comptage a UN propriétaire. Les deux patches de
+                # `parse_response` sont CHAÎNÉS : sur une seule réponse
+                # HTTP, celui des escales et celui des segments
+                # appellent chacun cette fonction. Compter des deux
+                # côtés doublait le plancher rapporté — et le plancher
+                # sert à décider quoi corriger ensuite.
                 _chaines_sans_appariement[cause] = (
                     _chaines_sans_appariement.get(cause, 0) + 1)
             # Repli sur le premier segment : comportement d'avant, toujours

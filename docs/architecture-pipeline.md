@@ -352,9 +352,9 @@ sequenceDiagram
     M->>BE: enrich_offers_async(final, top_n=25)
     BE->>BE: _validate_before_spending_network(requirement, locale)
     Note over BE: échoue AVANT le premier fetch si la config est mauvaise
-    BE->>BE: select_finalists → (finalistes, reste)
+    Note over BE: PLUS DE COUPE : toute offre qui concourt au classement<br/>est enrichie, sinon on la classe sur un prix qu'on sait faux
 
-    loop par finaliste, 4 workers max
+    loop par offre, 4 workers max
         BE->>BE: tickets_for_offer(offre)
         alt offre non épinglable (segments vide)
             Note over BE: ⚠️ not-pinnable — escale, Google n'expose<br/>que le 1er segment de chaque tronçon
@@ -385,8 +385,7 @@ sequenceDiagram
     BE->>BE: tous les billets lus ? sinon ⚠️ partial:k/n
     Note over BE: TOUT OU RIEN : sommer 3 panneaux sur 4<br/>donnerait un prix artificiellement bas
     BE->>BE: apply_panels → prix_reservable, vendeur,<br/>booking_options, baggage_penalty, score, prix_total
-    BE->>BE: max_observed_discount → D_max mesuré
-    BE->>BE: cut_may_have_excluded → ⚠️ coupe-top-N
+    BE->>BE: capturer_pour_url → liens_ota (additif, jamais bloquant)
     BE-->>M: (offres enrichies seulement, avertissements)
 ```
 
@@ -594,7 +593,9 @@ un message.
 | `baggage-unknown`          | formulation de bagage inconnue             | aucune pénalité appliquée            |
 | `price-above-displayed`    | réservable > affiché                       | autre itinéraire, ou CSV périmé      |
 | `price-implausible`        | remise > 40 %                              | itinéraire douteux, ou CSV périmé    |
-| `coupe-top-N`              | une offre coupée aurait pu gagner          | élargir `BOOKING_PANEL_TOP_N`        |
+| `chaine:ambigue`           | deux chaînes partagent leur premier segment| escales illisibles : on refuse de deviner |
+| `panneau:appauvri`         | gabarit à 4 vendeurs après N tentatives    | tirage à ~20 % ; ne soupçonner la session que si le compte approche les lectures demandées |
+| `lien:irrecuperable`       | aucun lien vendeur capturé pour cette offre| l'offre garde prix et classement : un lien est additif |
 
 **Pour l'interface.** Ce n'est pas une liste de logs à cacher dans une console.
 Trois familles méritent trois traitements :

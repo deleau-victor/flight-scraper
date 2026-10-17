@@ -467,7 +467,7 @@ def parse_segment_chains(
     html: str,
 ) -> dict[tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]]:
     """Identités seules. Conservée pour ses appelants, qui n'ont pas besoin
-    des faits : `fast_flights_patch.extract_segments_from_html` et
+    des faits : `parse_segment_index`, que `fast_flights_patch.extract_segments_from_html` utilise désormais à sa place et
     `parse_itinerary_rows` n'épinglent que des identités."""
     return parse_segment_index(html).refs
 
@@ -1631,6 +1631,17 @@ _session_inoperante_warned = False
 _session_inoperante_count = 0
 
 
+def _compter_panneau_appauvri() -> None:
+    """Note qu'une LECTURE a fini sur le gabarit pauvre.
+
+    Une lecture, pas une tentative : `fetch_panel_async` rejoue jusqu'à
+    trois fois, et compter chaque tentative gonflerait le nombre au point
+    de dépasser le dénominateur que `main` lui oppose.
+    """
+    global _session_inoperante_count
+    _session_inoperante_count += 1
+
+
 def panneaux_appauvris() -> int:
     """Combien de réponses ont porté le gabarit pauvre dans ce process.
 
@@ -1641,7 +1652,7 @@ def panneaux_appauvris() -> int:
     return _session_inoperante_count
 
 
-def _warn_session_inoperante() -> None:
+def _annoncer_session_inoperante() -> None:
     """Note qu'une réponse a porté le gabarit pauvre. Compte toujours,
     n'annonce qu'une fois.
 
@@ -1663,8 +1674,8 @@ def _warn_session_inoperante() -> None:
     On compte donc, et on laisse le taux parler. Même convention que
     `_layover_disagreement_count` dans `fast_flights_patch`.
     """
-    global _session_inoperante_warned, _session_inoperante_count
-    _session_inoperante_count += 1
+    global _session_inoperante_warned
+    _compter_panneau_appauvri()
     if _session_inoperante_warned:
         return
     _session_inoperante_warned = True
@@ -1872,8 +1883,17 @@ async def fetch_html_async(url: str, ready: str) -> str:
                 # seule panne de ce transport qui ne lève ni ne manque
                 # rien : on la nomme ici, où l'on sait encore qu'un profil
                 # a été demandé.
+                # Le gabarit pauvre n'est PAS compté ici. Ce transport
+                # voit des tentatives ; le compte s'exprime en LECTURES,
+                # et seul `fetch_panel_async` connaît l'issue d'une
+                # lecture. Compter par tentative triplait le nombre sur un
+                # panneau durablement pauvre, et `main` dit « ne soupçonner
+                # la session que si ce nombre approche les N lectures
+                # demandées » — un compte gonflé peut dépasser son propre
+                # dénominateur et rallumer le voyant collé que
+                # `_warn_session_inoperante` a été réécrit pour éteindre.
                 if profil is not None and _session_inoperante(html):
-                    _warn_session_inoperante()
+                    _annoncer_session_inoperante()
                 return html
             finally:
                 await context.close()
@@ -2011,6 +2031,8 @@ async def fetch_panel_async(
     html = None
     appauvri_persistant = False
     dernier_timeout = None
+    cause_arret = None
+    essai = -1
     for essai in range(tentatives):
         try:
             html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
@@ -2030,10 +2052,20 @@ async def fetch_panel_async(
                             if _PAUSE_REPRISE_BASE else 0)
             continue
         except Exception as e:
-            return PanelResult(
-                panel=None,
-                stage=f"panel:exception:{type(e).__name__}: "
-                      f"{_cause_courte(str(e))}")
+            # Une exception non-timeout ne se rejoue pas — ce serait
+            # masquer une erreur de programmation. Mais elle ne jette pas
+            # ce qui est DÉJÀ EN MAIN : un panneau appauvri lu au premier
+            # essai sortait avec ses quatre vendeurs avant la reprise, et
+            # la reprise ne doit jamais rendre l'issue pire que son
+            # absence. « Un panneau pauvre vaut mieux que pas de panneau »
+            # est la règle de cette fonction.
+            if html is None:
+                return PanelResult(
+                    panel=None,
+                    stage=f"panel:exception:{type(e).__name__}: "
+                          f"{_cause_courte(str(e))}")
+            cause_arret = f"{type(e).__name__}: {_cause_courte(str(e))}"
+            break
         appauvri_persistant = _session_inoperante(html)
         if not appauvri_persistant:
             break
@@ -2048,8 +2080,16 @@ async def fetch_panel_async(
     # L'étiquette suit le panneau jusqu'au bout, succès compris : un
     # panneau pauvre lu trois fois reste pauvre, et le lecteur doit le
     # savoir pour ne pas prendre ses quatre vendeurs pour les treize.
-    suffixe = (f" (panneau:appauvri après {tentatives} tentatives)"
+    if appauvri_persistant:
+        # UNE fois par lecture, quelle qu'ait été le nombre de tentatives.
+        _compter_panneau_appauvri()
+    suffixe = (f" (panneau:appauvri après {essai + 1} tentative(s))"
                if appauvri_persistant else "")
+    if cause_arret:
+        # Pourquoi la reprise s'est arrêtée là : sans cette cause, un
+        # panneau pauvre rendu après une exception serait indiscernable
+        # d'un panneau pauvre rendu après trois tirages pauvres.
+        suffixe += f" (reprise interrompue : {cause_arret})"
 
     options = parse_booking_options(html)
     if not options:

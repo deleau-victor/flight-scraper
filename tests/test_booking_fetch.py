@@ -882,7 +882,7 @@ def test_le_drapeau_de_session_inoperante_est_unique_par_process(
 
     _reset_return_flag(monkeypatch)
     for _ in range(3):
-        bp._warn_session_inoperante()
+        bp._annoncer_session_inoperante()
     sortie = capsys.readouterr().out
     # L'étiquette a changé de `profil:inopérant` à `panneau:appauvri` : la
     # première affirmait une CAUSE que le signal ne peut pas établir, car un

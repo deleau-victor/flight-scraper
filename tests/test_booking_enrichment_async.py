@@ -1097,3 +1097,55 @@ async def test_les_vendeurs_sont_dedupliques_en_gardant_l_ordre():
     )
     assert len(vus) > 0, "des vendeurs doivent avoir été proposés"
     assert len(vus) == len(set(vus)), f"doublons : {vus}"
+
+
+async def test_la_capture_de_liens_passe_par_la_temporisation():
+    """L'invariant I3 de `enrich_offer_async` : `throttle` est attendu
+    AVANT CHAQUE fetch, pas une fois par offre.
+
+    Le ledger 10bis a établi que la capture EST un chargement de page.
+    C'était donc le seul fetch du module à ne pas être précédé d'une
+    temporisation — et le risque de grappe a été confirmé en mesure.
+    """
+    ordre = []
+
+    async def throttle():
+        ordre.append("pause")
+
+    async def fetch(url, ready):
+        ordre.append("fetch")
+        return PANEL_HTML if "/booking?" in url else RETURN_HTML
+
+    async def capturer(vendeurs):
+        ordre.append("capture")
+        return [], []
+
+    await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=throttle, capturer=capturer,
+    )
+    assert "capture" in ordre
+    assert ordre[ordre.index("capture") - 1] == "pause", (
+        f"la capture doit être précédée d'une temporisation : {ordre}")
+
+
+async def test_un_panneau_sans_aucun_vendeur_ne_declenche_pas_de_capture():
+    """Une fois branchée, la capture coûte un chargement de page : la
+    déclencher sur une liste vide le paierait pour rien."""
+    appele = []
+
+    async def capturer(vendeurs):
+        appele.append(vendeurs)
+        return [], []
+
+    async def fetch(url, ready):
+        # Un panneau structurellement valide dont aucune ligne ne parse.
+        return PANEL_HTML.replace("gN1nAc", "zzzz")
+
+    enrichie, _ = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle, capturer=capturer,
+    )
+    assert appele == [], "aucun vendeur : aucune capture"

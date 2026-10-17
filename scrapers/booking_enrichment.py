@@ -375,12 +375,25 @@ async def enrich_offer_async(
     # paierait deux fois. Les vendeurs sont dédupliqués en gardant l'ordre
     # — un self-transfer a plusieurs panneaux qui peuvent partager un
     # vendeur, et cliquer deux fois le même coûte une requête pour rien.
+    # Les liens. La capture EST un chargement de page : `fetch_html_async`
+    # ferme son contexte dès qu'il a rendu le HTML, donc la page du panneau
+    # n'existe plus ici (ledger 10bis). Deux conséquences :
+    #
+    #   — elle passe par `throttle`, comme tout fetch du module
+    #     (invariant I3) ; c'était le seul à y échapper, et le risque de
+    #     grappe a été confirmé en mesure ;
+    #   — sans vendeur, pas de capture : ce serait une page chargée pour
+    #     rien.
+    #
+    # Les vendeurs sont dédupliqués en gardant l'ordre — un self-transfer a
+    # plusieurs panneaux qui partagent souvent leurs agences.
     liens_champ = ""
-    if capturer is not None and panels:
+    vendeurs = list(dict.fromkeys(
+        o.vendor for panel in panels for o in panel.options))
+    if capturer is not None and vendeurs:
         from scrapers.ota_links import format_liens
 
-        vendeurs = list(dict.fromkeys(
-            o.vendor for panel in panels for o in panel.options))
+        await throttle()
         try:
             liens, warns_liens = await capturer(vendeurs)
             liens_champ = format_liens(liens)
@@ -496,7 +509,7 @@ def _validate_before_spending_network(requirement: str, locale: str) -> None:
     `requirement` et `BOOKING_PANEL_LOCALE` sont fixes pour tout le run : une
     faute de frappe dans l'un ou l'autre ne se découvrirait sinon qu'après
     avoir déjà payé le réseau pour chaque finaliste, un par un, avec le même
-    message répété `BOOKING_PANEL_TOP_N` fois.
+    message répété une fois par offre du classement.
 
     `compute_baggage_penalty` porte déjà la liste des valeurs admises pour
     `requirement` et lève un `ValueError` diagnostique — on la déclenche ici
@@ -557,8 +570,8 @@ async def enrich_offers_async(
             # qui a échoué, pas une étape réseau nommée : c'est le SEUL tag
             # qui signifie « bug de code » plutôt que « réseau », donc le
             # seul où le traceback complet (pas seulement le type) vaut la
-            # place qu'il prend — sans lui, BOOKING_PANEL_TOP_N lignes
-            # identiques ne pointent vers rien (I2).
+            # place qu'il prend — sans lui, une ligne identique par
+            # offre du classement ne pointe vers rien (I2).
             tb = "".join(traceback.format_exception(result)).rstrip()
             warnings.append(
                 f"offer:exception:{type(result).__name__}: {result} "

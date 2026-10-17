@@ -204,7 +204,7 @@ def test_l_empreinte_de_version_ne_traverse_pas_la_copie(tmp_path):
 
 # ============ l'avertissement de panneau appauvri doit COMPTER ============
 
-def test_le_panneau_appauvri_est_compte_a_chaque_fois_mais_annonce_une_fois(
+def test_le_panneau_appauvri_est_compte_par_lecture_mais_annonce_une_fois(
         monkeypatch, capsys):
     """Un avertissement qui ne se déclenche qu'une fois ne peut pas
     distinguer « rare » de « systématique ».
@@ -228,12 +228,21 @@ def test_le_panneau_appauvri_est_compte_a_chaque_fois_mais_annonce_une_fois(
     monkeypatch.setattr(bp, "_session_inoperante_count", 0)
 
     for _ in range(3):
-        bp._warn_session_inoperante()
+        bp._annoncer_session_inoperante()
 
     texte = capsys.readouterr().out
     # Annoncé une seule fois…
     assert texte.count("panneau:appauvri") == 1, texte
-    # …mais compté à chaque fois.
+
+    # …mais compté à chaque LECTURE. L'unité a changé avec l'arrivée de la
+    # reprise : trois tentatives d'une même lecture sont un seul panneau
+    # appauvri, sinon le compte dépasserait le nombre de lectures demandées
+    # que `main` lui oppose. Le signal reste non binaire — c'était la
+    # garantie que ce test défend — et c'est `fetch_panel_async` qui compte
+    # désormais, une fois par issue.
+    monkeypatch.setattr(bp, "_session_inoperante_count", 0)
+    for _ in range(3):
+        bp._compter_panneau_appauvri()
     assert bp.panneaux_appauvris() == 3
     # Et le message n'affirme plus une cause unique.
     assert "la session a probablement expiré" not in texte
