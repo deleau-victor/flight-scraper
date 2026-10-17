@@ -6,7 +6,9 @@ import pytest
 
 from scrapers import self_transfer_builder
 from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async, combine_offers
+from scrapers.long_haul import OptionLongCourrier, RetourResolu
 from self_transfer_query import LegQuery
+from utils import parse_price
 from tests.test_search_request import requete_aller_retour
 
 COMBO_A = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
@@ -27,22 +29,22 @@ class _Leg:
         self.stops = 0
 
 
-def test_six_queries_per_combo_and_hub():
-    """leg1 jour J + leg1 veille + leg2 + leg3 + leg4 jour R + leg4 lendemain.
+def test_cinq_queries_per_combo_and_hub():
+    """Quatre allers simples court-courrier + UN aller-retour long-courrier.
 
-    Les clés sont désormais des `LegQuery` et non des tuples : la forme
-    change, les six requêtes ne changent pas. La bascule du long-courrier
-    en aller-retour est un changement SÉPARÉ, qui demande que
-    `combine_offers` sache consommer des options appariées.
+    Six requêtes avant : leg2 et leg3 y étaient deux allers simples, au
+    plein tarif unidirectionnel. Elles fusionnent en une requête A/R, qui
+    porte le prix que les compagnies classiques réservent au voyage
+    complet — 90 % du coût d'une offre self-transfer.
     """
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     assert queries == {
         LegQuery(date(2026, 11, 20), None, "CDG", "MAD"),   # leg1 jour J
         LegQuery(date(2026, 11, 19), None, "CDG", "MAD"),   # leg1 veille
-        LegQuery(date(2026, 11, 20), None, "MAD", "LIM"),   # leg2
-        LegQuery(date(2026, 12, 13), None, "LIM", "MAD"),   # leg3
         LegQuery(date(2026, 12, 13), None, "MAD", "CDG"),   # leg4 jour R
         LegQuery(date(2026, 12, 14), None, "MAD", "CDG"),   # leg4 lendemain
+        LegQuery(date(2026, 11, 20), date(2026, 12, 13),
+                 "MAD", "LIM"),                             # long-courrier A/R
     }
 
 
@@ -52,16 +54,16 @@ def test_deduplicates_legs_shared_across_combos():
     l'intérêt de la passe collect."""
     single_combo = collect_leg_queries([COMBO_A], ["MAD"])
     two_combos = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    assert len(single_combo) == 6
-    # +2 seulement : leg2 MAD->CUZ et leg3 CUZ->MAD. Les 4 autres sont partagées.
-    assert len(two_combos) == 8
-    assert LegQuery(date(2026, 11, 20), None, "MAD", "CUZ") in two_combos
-    assert LegQuery(date(2026, 12, 13), None, "CUZ", "MAD") in two_combos
+    assert len(single_combo) == 5
+    # +1 seulement : l'A/R MAD⇄CUZ. Les 4 court-courrier sont partagées.
+    assert len(two_combos) == 6
+    assert LegQuery(date(2026, 11, 20), date(2026, 12, 13),
+                    "MAD", "CUZ") in two_combos
 
 
 def test_distinct_dates_are_not_deduplicated():
     queries = collect_leg_queries([COMBO_A, COMBO_C], ["MAD"])
-    assert len(queries) == 12
+    assert len(queries) == 10
 
 
 def test_skips_hub_equal_to_departure_or_arrival():
@@ -71,7 +73,7 @@ def test_skips_hub_equal_to_departure_or_arrival():
 
 def test_several_hubs_multiply_queries():
     queries = collect_leg_queries([COMBO_A], ["MAD", "BCN"])
-    assert len(queries) == 12
+    assert len(queries) == 10
     aeroports = {q.origine for q in queries} | {q.destination for q in queries}
     assert aeroports >= {"MAD", "BCN"}
 
@@ -83,9 +85,29 @@ def test_without_day_before_or_after(monkeypatch):
         self_transfer_builder, "SELF_TRANSFER_TEST_DAY_BEFORE", False
     )
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    assert len(queries) == 4
+    assert len(queries) == 3
     assert LegQuery(date(2026, 11, 19), None, "CDG", "MAD") not in queries
     assert LegQuery(date(2026, 12, 14), None, "MAD", "CDG") not in queries
+
+
+async def _resoudre_muet(query, options, *, k, date_retour):
+    """Résolveur injecté : la couture `search` seule ne protège pas du
+    réseau, puisque le long-courrier passe par une SECONDE couture.
+
+    Il complète chaque option d'un retour plausible, pour que les tests
+    qui vérifient la PRÉSENCE d'un long-courrier ne mesurent pas un
+    résolveur stérile.
+    """
+    return [
+        OptionLongCourrier(
+            aller=aller,
+            retour=RetourResolu("Doublure", "€0",
+                                "1:00 AM on Sunday, Dec 13",
+                                "8:00 AM on Sunday, Dec 13", "", ()),
+            prix_total=parse_price(getattr(aller, "price", "€0")),
+        )
+        for aller in options[:k]
+    ], []
 
 
 async def test_fetch_legs_one_request_per_key(monkeypatch):
@@ -101,9 +123,9 @@ async def test_fetch_legs_one_request_per_key(monkeypatch):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    legs, _ = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search, resoudre=_resoudre_muet)
 
-    assert len(calls) == len(queries) == 8
+    assert len(calls) == len(queries) == 6
     assert len(set(calls)) == len(calls), "aucune clé ne doit être demandée deux fois"
     assert set(legs) == queries
 
@@ -119,10 +141,11 @@ async def test_fetch_legs_isolates_failures(monkeypatch):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs, _ = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search, resoudre=_resoudre_muet)
 
     assert legs[LegQuery(date(2026, 11, 20), None, "CDG", "MAD")] == []
-    assert legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")] != []
+    assert legs[LegQuery(date(2026, 11, 20), date(2026, 12, 13),
+                         "MAD", "LIM")] != []
 
 
 async def test_fetch_legs_empty_set():
@@ -140,7 +163,7 @@ async def test_fetch_legs_normalises_none_to_empty_list(monkeypatch):
         return None
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs, _ = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search, resoudre=_resoudre_muet)
     assert all(v == [] for v in legs.values())
 
 
@@ -157,7 +180,7 @@ async def test_fetch_legs_aggregates_errors_in_one_warning(monkeypatch, capsys):
         raise RuntimeError("timeout simulé")
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs, _ = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search, resoudre=_resoudre_muet)
 
     # Toutes les clés restent présentes, avec [] : le contrat avec Task 11 tient.
     assert set(legs) == queries
@@ -168,7 +191,7 @@ async def test_fetch_legs_aggregates_errors_in_one_warning(monkeypatch, capsys):
     assert out.count("⚠️") == 1
     # « one-way » est tombé du message : toutes les recherches ne le sont
     # plus. Le compte agrégé, lui, reste la garantie défendue ici.
-    assert "6 recherche(s) en erreur" in out
+    assert "5 recherche(s) en erreur" in out
 
 
 async def test_fetch_legs_survives_post_call_exception(monkeypatch):
@@ -186,7 +209,7 @@ async def test_fetch_legs_survives_post_call_exception(monkeypatch):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs, _ = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search, resoudre=_resoudre_muet)
 
     # Le balayage rend bien un dict complet au lieu de lever.
     assert set(legs) == queries
@@ -200,14 +223,21 @@ def _coherent_legs():
             _Leg("Vueling", "€45",
                  "8:00 AM on Friday, Nov 20",
                  "10:00 AM on Friday, Nov 20")],
-        LegQuery(date(2026, 11, 20), None, "MAD", "LIM"): [
-            _Leg("Plus Ultra", "€450",
-                 "4:00 PM on Friday, Nov 20",
-                 "11:00 PM on Friday, Nov 20", "12 hr 0 min")],
-        LegQuery(date(2026, 12, 13), None, "LIM", "MAD"): [
-            _Leg("Plus Ultra", "€430",
-                 "1:00 AM on Sunday, Dec 13",
-                 "8:00 AM on Sunday, Dec 13", "12 hr 0 min")],
+        # Le long-courrier est UN aller-retour : son aller porte le prix
+        # TOTAL (880 €, soit l'ancien 450 + 430) et son retour n'en porte
+        # aucun. C'est tout l'objet du sous-projet — compter le voyage une
+        # fois au lieu de deux tronçons au plein tarif unidirectionnel.
+        LegQuery(date(2026, 11, 20), date(2026, 12, 13), "MAD", "LIM"): [
+            OptionLongCourrier(
+                aller=_Leg("Plus Ultra", "€880",
+                           "4:00 PM on Friday, Nov 20",
+                           "11:00 PM on Friday, Nov 20", "12 hr 0 min"),
+                retour=RetourResolu(
+                    "Plus Ultra", "€0",
+                    "1:00 AM on Sunday, Dec 13",
+                    "8:00 AM on Sunday, Dec 13", "", ()),
+                prix_total=880.0,
+            )],
         LegQuery(date(2026, 12, 13), None, "MAD", "CDG"): [
             _Leg("Vueling", "€50",
                  "2:00 PM on Sunday, Dec 13",
@@ -224,7 +254,7 @@ def test_combine_offers_builds_offer_without_network():
     assert offer.self_transfer is True
     assert offer.from_airport == "CDG"
     assert offer.to_airport == "LIM"
-    assert offer.prix_billet == 45 + 450 + 430 + 50
+    assert offer.prix_billet == 45 + 880 + 50
     assert "MAD" in offer.escale
 
 
@@ -233,19 +263,25 @@ def test_combine_offers_without_legs_produces_nothing():
 
 
 def test_combine_offers_missing_middle_leg():
-    """Si leg2 manque, aucune offre — pas d'exception."""
+    """Si le long-courrier manque, aucune offre — pas d'exception."""
     legs = _coherent_legs()
-    del legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")]
+    del legs[LegQuery(date(2026, 11, 20), date(2026, 12, 13), "MAD", "LIM")]
     assert combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour()) == []
 
 
 def test_combine_offers_rejects_too_short_layovers():
     """min_layover_minutes() = 240 min en mode soute, la configuration en place : une escale de 1 h doit être écartée."""
     legs = _coherent_legs()
-    legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")] = [
-        _Leg("Plus Ultra", "€450",
-             "11:00 AM on Friday, Nov 20",
-             "11:00 PM on Friday, Nov 20", "12 hr 0 min")]
+    legs[LegQuery(date(2026, 11, 20), date(2026, 12, 13), "MAD", "LIM")] = [
+        OptionLongCourrier(
+            aller=_Leg("Plus Ultra", "€880",
+                       "11:00 AM on Friday, Nov 20",   # 1 h après leg1
+                       "11:00 PM on Friday, Nov 20", "12 hr 0 min"),
+            retour=RetourResolu("Plus Ultra", "€0",
+                                "1:00 AM on Sunday, Dec 13",
+                                "8:00 AM on Sunday, Dec 13", "", ()),
+            prix_total=880.0,
+        )]
     assert combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour()) == []
 
 
@@ -269,7 +305,7 @@ def test_combine_offers_keeps_best_per_combo_and_hub():
     ]
     offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
     assert len(offers) == 1
-    assert offers[0].prix_billet == 45 + 450 + 430 + 50
+    assert offers[0].prix_billet == 45 + 880 + 50
 
 
 def test_combine_offers_skips_hub_equal_to_departure():
@@ -435,8 +471,12 @@ async def test_full_pipeline_without_network(monkeypatch):
     def search(query, max_results):
         return known_legs.get(query, [])
 
+    async def resoudre(query, options, *, k, date_retour):
+        # La fixture porte déjà des options complétées : les relayer.
+        return list(options[:k]), []
+
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs, _ = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search, resoudre=resoudre)
     offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
 
     assert len(offers) == 1
@@ -806,3 +846,129 @@ async def test_les_avertissements_du_retour_remontent(_sans_throttle):
         {q}, search=lambda query, n: [_VolAR()], resoudre=resoudre)
 
     assert any(w.startswith("retour:aucun") for w in avertissements)
+
+
+# ========== construction d'offre : trois billets, trois prix ==========
+
+def _option(prix_total=600.0):
+    from scrapers.long_haul import OptionLongCourrier, RetourResolu
+
+    class Aller:
+        price = f"€{prix_total:.0f}"
+        name = "Plus Ultra"
+        departure = "11:00 AM on Wed, Apr 28"
+        arrival = "5:35 PM on Wed, Apr 28"
+        duration = "12 hr 35 min"
+        segments = ()
+
+    return OptionLongCourrier(
+        aller=Aller(),
+        retour=RetourResolu("Plus Ultra", "€0",
+                            "1:40 PM on Fri, May 21",
+                            "9:20 PM on Fri, May 21", "", ()),
+        prix_total=prix_total,
+    )
+
+
+def _court(prix, depart, arrivee, nom="Iberia"):
+    class Vol:
+        price = f"€{prix}"
+        name = nom
+        duration = "2 hr 10 min"
+        segments = ()
+    Vol.departure = depart
+    Vol.arrival = arrivee
+    return Vol()
+
+
+def _requete_large():
+    from datetime import date as _d
+    from search_request import LegSpec, SearchRequest
+    return SearchRequest(
+        departure_from=_d(2027, 4, 1), departure_to=_d(2027, 6, 1),
+        legs=(LegSpec(("CDG",), ("LIM",), ("wed",), (23,)),
+              LegSpec(("LIM",), ("CDG",), ("fri",))),
+        max_duration_hours=40, min_price=100, max_price=5000,
+        baggage="cabin",
+    )
+
+
+def test_le_total_additionne_trois_prix_et_non_quatre():
+    """Le cœur du correctif. Le long-courrier porte un prix d'ALLER-RETOUR :
+    l'additionner avec un prix de retour le compterait deux fois."""
+    from scrapers.self_transfer_builder import build_offer_from_legs
+
+    offre = build_offer_from_legs(
+        _court(84, "6:00 AM on Wed, Apr 28", "8:10 AM on Wed, Apr 28"),
+        _option(600.0),
+        _court(90, "2:00 AM on Sat, May 22", "4:10 AM on Sat, May 22"),
+        date(2027, 4, 28), date(2027, 5, 21),
+        23, "CDG", "LIM", "MAD", _requete_large(),
+    )
+    assert offre is not None
+    assert offre.prix_billet == 84 + 600 + 90
+
+
+def test_une_correspondance_de_retour_impossible_ecarte_l_offre():
+    """Le retour arrive APRÈS le départ de leg4.
+
+    `calculate_layover_minutes` rend `None` sur un delta négatif, et
+    l'offre doit être écartée — jamais construite avec une durée absurde.
+    """
+    from scrapers.self_transfer_builder import build_offer_from_legs
+
+    offre = build_offer_from_legs(
+        _court(84, "6:00 AM on Wed, Apr 28", "8:10 AM on Wed, Apr 28"),
+        _option(600.0),                       # retour arrive 9:20 PM le 21
+        _court(90, "8:00 AM on Fri, May 21",  # mais leg4 part 8:00 AM
+               "10:10 AM on Fri, May 21"),
+        date(2027, 4, 28), date(2027, 5, 21),
+        23, "CDG", "LIM", "MAD", _requete_large(),
+    )
+    assert offre is None
+
+
+def test_le_croisement_porte_sur_trois_troncons_et_non_quatre():
+    """8 × 2 × 8 = 128 combinaisons par (combo, hub), contre 8⁴ = 4096 :
+    moins de combinaisons explorées, mais correctement tarifées."""
+    from scrapers.self_transfer_builder import try_combinations
+
+    offres = try_combinations(
+        [_court(84, "6:00 AM on Wed, Apr 28", "8:10 AM on Wed, Apr 28")],
+        [_option(600.0), _option(650.0)],
+        [_court(90, "2:00 AM on Sat, May 22", "4:10 AM on Sat, May 22")],
+        date(2027, 4, 28), date(2027, 5, 21),
+        23, "CDG", "LIM", "MAD", _requete_large(),
+    )
+    assert len(offres) == 2                 # 1 × 2 × 1
+    assert sorted(o.prix_billet for o in offres) == [774.0, 824.0]
+
+
+def test_un_long_courrier_absent_fait_tomber_le_couple_proprement():
+    """Aucune exception, et les autres hubs restent explorés."""
+    from scrapers.self_transfer_builder import combine_offers
+
+    combos = [(date(2027, 4, 28), date(2027, 5, 21), 23, "CDG", "LIM")]
+    legs = {
+        LegQuery(date(2027, 4, 28), None, "CDG", "MAD"):
+            [_court(84, "6:00 AM on Wed, Apr 28", "8:10 AM on Wed, Apr 28")],
+        LegQuery(date(2027, 5, 21), None, "MAD", "CDG"):
+            [_court(90, "2:00 AM on Sat, May 22", "4:10 AM on Sat, May 22")],
+        LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM"): [],
+    }
+    assert combine_offers(combos, ["MAD"], legs, _requete_large()) == []
+
+
+def test_cinq_requetes_par_couple_dont_une_aller_retour():
+    """Six avant, cinq après : les deux allers simples long-courrier
+    fusionnent en une requête A/R."""
+    combos = [(date(2027, 4, 28), date(2027, 5, 21), 23, "CDG", "LIM")]
+    queries = collect_leg_queries(combos, ["MAD"])
+
+    assert len(queries) == 5
+    ar = [q for q in queries if q.est_aller_retour]
+    assert ar == [LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")]
+    # Et AUCUN aller simple sur le long-courrier.
+    assert not [q for q in queries
+                if not q.est_aller_retour
+                and {q.origine, q.destination} == {"MAD", "LIM"}]

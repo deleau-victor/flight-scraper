@@ -11,6 +11,7 @@ from datetime import date
 
 from scrapers.fast_flights_scraper import flight_to_offer
 from tests.test_search_request import requete_aller_retour
+from scrapers.long_haul import OptionLongCourrier, RetourResolu
 from self_transfer_query import LegQuery
 
 
@@ -288,18 +289,25 @@ def test_self_transfer_builds_segments_in_travel_order():
             SegmentRef(from_iata="CDG", to_iata="MAD", carrier="VY",
                        number="1", date="2026-11-20"),
         )],
-        LegQuery(date(2026, 11, 20), None, "MAD", "LIM"): [SegLeg(
-            "Plus Ultra", "€450", "4:00 PM on Friday, Nov 20", "11:00 PM on Friday, Nov 20",
-            SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
-                       number="2", date="2026-11-20"),
-            duration="12 hr 0 min",
-        )],
-        LegQuery(date(2026, 12, 13), None, "LIM", "MAD"): [SegLeg(
-            "Plus Ultra", "€430", "1:00 AM on Sunday, Dec 13", "8:00 AM on Sunday, Dec 13",
-            SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
-                       number="3", date="2026-12-13"),
-            duration="12 hr 0 min",
-        )],
+        # Le long-courrier est UN aller-retour : un seul billet, deux
+        # tronçons, et le prix TOTAL porté par l'aller.
+        LegQuery(date(2026, 11, 20), date(2026, 12, 13), "MAD", "LIM"): [
+            OptionLongCourrier(
+                aller=SegLeg(
+                    "Plus Ultra", "€880", "4:00 PM on Friday, Nov 20",
+                    "11:00 PM on Friday, Nov 20",
+                    SegmentRef(from_iata="MAD", to_iata="LIM", carrier="PU",
+                               number="2", date="2026-11-20"),
+                    duration="12 hr 0 min",
+                ),
+                retour=RetourResolu(
+                    "Plus Ultra", "€0",
+                    "1:00 AM on Sunday, Dec 13", "8:00 AM on Sunday, Dec 13",
+                    "", (SegmentRef(from_iata="LIM", to_iata="MAD",
+                                    carrier="PU", number="3",
+                                    date="2026-12-13"),)),
+                prix_total=880.0,
+            )],
         LegQuery(date(2026, 12, 13), None, "MAD", "CDG"): [SegLeg(
             "Vueling", "€50", "2:00 PM on Sunday, Dec 13", "4:00 PM on Sunday, Dec 13",
             SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
@@ -315,11 +323,21 @@ def test_self_transfer_builds_segments_in_travel_order():
     # son premier segment. Chaque billet self-transfer ici n'a qu'un tronçon
     # à un seul segment.
     tickets = parse_segment_refs_field(offers[0].segments)
-    assert [t[0][0].number for t in tickets] == ["1", "2", "3", "4"]
-    assert [(t[0][0].from_iata, t[0][0].to_iata) for t in tickets] == [
+    # TROIS billets désormais : le long-courrier en forme un seul, avec
+    # ses deux tronçons. L'ordre de voyage reste la garantie défendue ici,
+    # donc on l'observe sur les segments APLATIS plutôt que sur le premier
+    # de chaque billet.
+    assert [len(t) for t in tickets] == [1, 2, 1]
+    plats = [seg.number for billet in tickets for tronc in billet
+             for seg in tronc]
+    assert plats == ["1", "2", "3", "4"]
+    # Observés APLATIS : le voyage garde ses quatre tronçons dans l'ordre,
+    # c'est leur regroupement en billets qui change.
+    tous = [seg for billet in tickets for tronc in billet for seg in tronc]
+    assert [(s.from_iata, s.to_iata) for s in tous] == [
         ("CDG", "MAD"), ("MAD", "LIM"), ("LIM", "MAD"), ("MAD", "CDG"),
     ]
-    assert [t[0][0].date for t in tickets] == [
+    assert [s.date for s in tous] == [
         "2026-11-20", "2026-11-20", "2026-12-13", "2026-12-13",
     ]
 
@@ -489,12 +507,14 @@ def test_self_transfer_merges_the_facts_of_its_four_legs():
     legs = {
         LegQuery(date(2026, 11, 20), None, "CDG", "MAD"): [Leg(
             "€45", "8:00 AM on Friday, Nov 20", "10:00 AM on Friday, Nov 20", "A")],
-        LegQuery(date(2026, 11, 20), None, "MAD", "LIM"): [Leg(
-            "€450", "4:00 PM on Friday, Nov 20", "11:00 PM on Friday, Nov 20", "B",
-            "12 hr 0 min")],
-        LegQuery(date(2026, 12, 13), None, "LIM", "MAD"): [Leg(
-            "€430", "1:00 AM on Sunday, Dec 13", "8:00 AM on Sunday, Dec 13", "C",
-            "12 hr 0 min")],
+        LegQuery(date(2026, 11, 20), date(2026, 12, 13), "MAD", "LIM"): [
+            OptionLongCourrier(
+                aller=Leg("€880", "4:00 PM on Friday, Nov 20",
+                          "11:00 PM on Friday, Nov 20", "B", "12 hr 0 min"),
+                retour=Leg("€0", "1:00 AM on Sunday, Dec 13",
+                           "8:00 AM on Sunday, Dec 13", "C", "12 hr 0 min"),
+                prix_total=880.0,
+            )],
         LegQuery(date(2026, 12, 13), None, "MAD", "CDG"): [Leg(
             "€50", "2:00 PM on Sunday, Dec 13", "4:00 PM on Sunday, Dec 13", "D")],
     }

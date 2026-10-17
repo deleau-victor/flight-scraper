@@ -43,10 +43,14 @@ def collect_leg_queries(
         for hub in hubs:
             if hub == dep or hub == arrival:
                 continue
+            # Court-courrier : allers simples, panachables entre eux.
             queries.add(LegQuery(date_aller, None, dep, hub))          # leg1 jour J
-            queries.add(LegQuery(date_aller, None, hub, arrival))      # leg2
-            queries.add(LegQuery(date_retour, None, arrival, hub))     # leg3
             queries.add(LegQuery(date_retour, None, hub, dep))         # leg4 jour R
+            # Long-courrier : UN aller-retour. Mesuré le 2026-10-17, c'est
+            # 90 % du prix d'une offre self-transfer (1142 € sur 1263), et
+            # la partie que la tarification unidirectionnelle punit le plus
+            # durement.
+            queries.add(LegQuery(date_aller, date_retour, hub, arrival))
             if SELF_TRANSFER_TEST_DAY_BEFORE:
                 queries.add(
                     LegQuery(date_aller - timedelta(days=1), None, dep, hub))
@@ -216,15 +220,15 @@ def combine_offers(
                 legs.get(LegQuery(day_before, None, dep, hub), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
-            legs2 = legs.get(LegQuery(date_aller, None, hub, arrival), [])
-            legs3 = legs.get(LegQuery(date_retour, None, arrival, hub), [])
+            long_courriers = legs.get(
+                LegQuery(date_aller, date_retour, hub, arrival), [])
             legs4_same_day = legs.get(LegQuery(date_retour, None, hub, dep), [])
             legs4_day_after = (
                 legs.get(LegQuery(day_after, None, hub, dep), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
 
-            if not legs2 or not legs3:
+            if not long_courriers:
                 continue
             if not legs1_same_day and not legs1_day_before:
                 continue
@@ -244,8 +248,8 @@ def combine_offers(
                     if not legs4:
                         continue
                     candidates.extend(try_combinations(
-                        legs1, legs2, legs3, legs4,
-                        leg1_date, date_aller, date_retour, leg4_date,
+                        legs1, long_courriers, legs4,
+                        leg1_date, leg4_date,
                         duration, dep, arrival, hub, request,
                     ))
 
@@ -314,13 +318,26 @@ def search_leg(query: LegQuery, max_results: int) -> list:
 
 
 def build_offer_from_legs(
-    leg1, leg2, leg3, leg4,
-    date_aller_leg1: date, date_aller_leg2: date,
-    date_retour_leg3: date, date_retour_leg4: date,
+    leg1, long_courrier, leg4,
+    date_aller_leg1: date, date_retour_leg4: date,
     duration: int, dep: str, arrival: str, hub: str,
     request,
 ) -> FlightOffer | None:
+    """Construit une offre à partir de trois BILLETS.
+
+    Le voyage garde ses quatre tronçons — l'aller et le retour du
+    long-courrier sont `long_courrier.aller` et `long_courrier.retour` —
+    mais il ne s'achète plus qu'en trois contrats. `long_courrier.prix_total`
+    est le prix de l'ALLER-RETOUR : y ajouter un prix de retour le
+    compterait deux fois, ce qui est exactement le défaut corrigé ici.
+    """
     try:
+        leg2 = long_courrier.aller
+        leg3 = long_courrier.retour
+        # Le long-courrier part le jour de l'arrivée au hub et revient le
+        # jour du retour : ce sont les dates de la requête A/R elle-même.
+        date_aller_leg2 = date_aller_leg1
+        date_retour_leg3 = date_retour_leg4
         layover_aller = calculate_layover_minutes(leg1.arrival, leg2.departure)
         layover_retour = calculate_layover_minutes(leg3.arrival, leg4.departure)
         
@@ -333,7 +350,9 @@ def build_offer_from_legs(
         if not (floor <= layover_retour <= MAX_LAYOVER_HOURS * 60):
             return None
         
-        prix_total_billet = sum(parse_price(leg.price) for leg in [leg1, leg2, leg3, leg4])
+        prix_total_billet = (parse_price(leg1.price)
+                             + long_courrier.prix_total
+                             + parse_price(leg4.price))
         
         if not request.accepts_price(prix_total_billet):
             return None
@@ -362,7 +381,8 @@ def build_offer_from_legs(
             f"Aller leg1 ({date_aller_leg1.isoformat()}): {dep}→{hub} ({leg1.name}, €{parse_price(leg1.price):.0f}, {leg1.departure}→{leg1.arrival}) "
             f"+ {nuit_aller}{layover_aller//60}h{layover_aller%60:02d} escale "
             f"+ leg2 ({date_aller_leg2.isoformat()}): {hub}→{arrival} ({leg2.name}, €{parse_price(leg2.price):.0f}, {leg2.departure}→{leg2.arrival}) | "
-            f"Retour leg3 ({date_retour_leg3.isoformat()}): {arrival}→{hub} ({leg3.name}, €{parse_price(leg3.price):.0f}) "
+            f"Retour leg3 ({date_retour_leg3.isoformat()}): {arrival}→{hub} "
+            f"({leg3.name}, inclus dans l'A/R) "
             f"+ {nuit_retour}{layover_retour//60}h{layover_retour%60:02d} escale "
             f"+ leg4 ({date_retour_leg4.isoformat()}): {hub}→{dep} ({leg4.name}, €{parse_price(leg4.price):.0f})"
         )
@@ -375,15 +395,18 @@ def build_offer_from_legs(
         # Un groupe par tronçon : la FORME change, le découpage en billets
         # non. Le regroupement de leg2 et leg3 en un seul contrat suit,
         # quand la construction d'offre saura les recevoir appariés.
+        def _tfs(leg, leg_date, frm, to):
+            return TfsLeg(date=leg_date.isoformat(), from_iata=frm,
+                          to_iata=to,
+                          segments=tuple(getattr(leg, "segments", ()) or ()))
+
+        # TROIS billets : le long-courrier en forme un seul, puisque son
+        # aller et son retour sont le même contrat.
         segments_field = self_transfer_segments_field([
-            [TfsLeg(date=leg_date.isoformat(), from_iata=frm, to_iata=to,
-                    segments=tuple(getattr(leg, "segments", ()) or ()))]
-            for leg, leg_date, frm, to in (
-                (leg1, date_aller_leg1, dep, hub),
-                (leg2, date_aller_leg2, hub, arrival),
-                (leg3, date_retour_leg3, arrival, hub),
-                (leg4, date_retour_leg4, hub, dep),
-            )
+            [_tfs(leg1, date_aller_leg1, dep, hub)],
+            [_tfs(leg2, date_aller_leg2, hub, arrival),
+             _tfs(leg3, date_retour_leg3, arrival, hub)],
+            [_tfs(leg4, date_retour_leg4, hub, dep)],
         ])
 
         from scrapers.booking_panel import format_segment_facts
@@ -435,24 +458,26 @@ def build_offer_from_legs(
 
 
 def try_combinations(
-    legs1_list, legs2_list, legs3_list, legs4_list,
-    date_aller_leg1, date_aller_leg2, date_retour_leg3, date_retour_leg4,
-    duration, dep, arrival, hub, request,
+    legs1_list, long_courriers, legs4_list,
+    leg1_date, leg4_date, duration, dep, arrival, hub, request,
 ) -> list[FlightOffer]:
+    """Croise leg1 × long-courrier × leg4.
+
+    Trois boucles et non quatre : leg2 et leg3 arrivent APPARIÉS d'un même
+    billet, donc ils ne se croisent plus entre eux. Le produit passe de
+    8⁴ = 4096 à 8 × 2 × 8 = 128 par couple (combo, hub) — moins de
+    combinaisons explorées, mais correctement tarifées.
+    """
     valid_offers = []
     for l1 in legs1_list:
-        for l2 in legs2_list:
-            for l3 in legs3_list:
-                for l4 in legs4_list:
-                    offer = build_offer_from_legs(
-                        l1, l2, l3, l4,
-                        date_aller_leg1, date_aller_leg2,
-                        date_retour_leg3, date_retour_leg4,
-                        duration, dep, arrival, hub,
-                        request,
-                    )
-                    if offer:
-                        valid_offers.append(offer)
+        for lc in long_courriers:
+            for l4 in legs4_list:
+                offer = build_offer_from_legs(
+                    l1, lc, l4, leg1_date, leg4_date,
+                    duration, dep, arrival, hub, request,
+                )
+                if offer:
+                    valid_offers.append(offer)
     return valid_offers
 
 
@@ -506,7 +531,7 @@ async def run_self_transfer_builder_async(
 
     queries = collect_leg_queries(combos, hubs)
     issued_before_dedup = len(combos) * len(hubs) * (
-        6 if SELF_TRANSFER_TEST_DAY_BEFORE else 4
+        5 if SELF_TRANSFER_TEST_DAY_BEFORE else 3
     )
     print(f"🔍 {len(queries)} recherches one-way uniques "
           f"(contre {issued_before_dedup} sans déduplication) "
