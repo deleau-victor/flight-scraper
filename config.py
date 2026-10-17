@@ -21,23 +21,6 @@ ALLOWED_RETURN_WEEKDAYS = [4, 5, 6, 0]  # ven, sam, dim, lun
 DEPARTURE_AIRPORTS = ["CDG", "ORY", "BVA", "CRL", "BRU"]
 ARRIVAL_AIRPORTS = ["LIM", "CUZ", "AQP"]
 
-# Coût d'acheminement A/R depuis ton domicile (€)
-# ESSENCE | PÉAGE | PARKING (29 jours)
-DEPARTURE_AIRPORTS_COST = {
-    "CDG": 155, #  50 | 10 | 120
-    "ORY": 180, #  70 | 15 | 130
-    "BVA": 110, #  20 | 00 | 100
-    "CRL": 280, # 100 | 30 | 150
-    "BRU": 180, # 100 | 30 |  50
-}
-
-# Coût d'acheminement local depuis l'aéroport d'arrivée (€)
-ARRIVAL_AIRPORTS_TRANSPORT_COST = {
-    "LIM": 0,
-    "CUZ": 0,
-    "AQP": 0,
-}
-
 # ============ FILTRES ============
 MAX_DURATION_HOURS = 30
 MIN_PRICE = 200

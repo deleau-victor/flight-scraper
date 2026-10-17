@@ -17,7 +17,7 @@ from config import (
 from models import FlightOffer
 from utils import (
     parse_price, parse_duration_to_minutes, format_duration,
-    calculate_layover_minutes, get_transport_cost, get_arrival_transport_cost,
+    calculate_layover_minutes,
     calculate_score, generate_combinations, min_layover_minutes,
 )
 from cache import get_one_way_cache, save_one_way_cache
@@ -257,9 +257,6 @@ def build_offer_from_legs(
         escale = f"{hub} (self-transfer{' - nuit aller' if nuit_aller else ''})"
         nb_escales = 1
         
-        transport_cost = get_transport_cost(dep)
-        arrival_cost = get_arrival_transport_cost(arrival)
-        prix_total = prix_total_billet + transport_cost + arrival_cost
         
         legs_detail = (
             f"Aller leg1 ({date_aller_leg1.isoformat()}): {dep}→{hub} ({leg1.name}, €{parse_price(leg1.price):.0f}, {leg1.departure}→{leg1.arrival}) "
@@ -309,9 +306,6 @@ def build_offer_from_legs(
             from_airport=dep,
             to_airport=arrival,
             prix_billet=prix_total_billet,
-            transport_cost=transport_cost,
-            arrival_transport_cost=arrival_cost,
-            prix_total=prix_total,
             prix_str=f"€{prix_total_billet:.0f}",
             compagnies=compagnies,
             escale=escale,
@@ -329,8 +323,8 @@ def build_offer_from_legs(
             segments=segments_field,
             segments_facts=facts_field,
             score=calculate_score(
-                prix_total_billet, duree_aller_min, nb_escales, 
-                dep, arrival, self_transfer=True
+                prix_total_billet, duree_aller_min, nb_escales,
+                self_transfer=True,
             ),
         )
     except Exception:

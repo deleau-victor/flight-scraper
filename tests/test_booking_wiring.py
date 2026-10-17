@@ -537,7 +537,6 @@ def test_an_older_csv_without_the_facts_column_still_loads(tmp_path):
         source="GF", depart_date="2027-04-28", depart_jour="mer",
         retour_date="2027-05-21", retour_jour="ven", nuits=23,
         from_airport="CDG", to_airport="LIM", prix_billet=898.0,
-        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
         prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
         duree_fmt="18h50", nb_escales=1,
     )
@@ -572,7 +571,6 @@ def test_populated_segments_facts_survive_the_csv(tmp_path):
         source="GF", depart_date="2027-04-28", depart_jour="mer",
         retour_date="2027-05-21", retour_jour="ven", nuits=23,
         from_airport="CDG", to_airport="LIM", prix_billet=898.0,
-        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
         prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
         duree_fmt="18h50", nb_escales=1,
         segments_facts=format_segment_facts(facts),
@@ -593,7 +591,6 @@ def _link_offer(**overrides):
         source="GF", depart_date="2027-04-28", depart_jour="mer",
         retour_date="2027-05-21", retour_jour="ven", nuits=23,
         from_airport="CDG", to_airport="LIM", prix_billet=898.0,
-        transport_cost=155, arrival_transport_cost=0, prix_total=1053.0,
         prix_str="898 €", compagnies="Avianca", escale="BOG", duree_min=1130,
         duree_fmt="18h50", nb_escales=1,
     )
@@ -666,7 +663,7 @@ def test_a_self_transfer_offer_gets_one_link_per_ticket():
     from scrapers.booking_panel import offer_booking_urls
 
     offer = _link_offer(
-        source="ST", prix_billet=740.0, prix_total=895.0, prix_str="740 €",
+        source="ST", prix_billet=740.0, prix_str="740 €",
         compagnies="Vueling + Plus Ultra", escale="MAD", duree_min=1400,
         duree_fmt="23h20", self_transfer=True,
         segments=(
@@ -740,3 +737,29 @@ def test_a_closed_self_transfer_chain_that_skips_the_destination_gets_no_link():
         segments="CDG-MAD-VY-8001-20270428 | MAD-CDG-VY-8004-20270521",
     )
     assert offer_booking_urls(offer, locale="en-US") == ()
+
+
+def test_le_score_ne_depend_plus_de_l_aeroport():
+    """`dep_airport` et `arrival_airport` ne servaient QU'aux deux
+    recherches de coût d'acheminement. Les retirer rend les deux arguments
+    morts, et la fonction devient un pur coût généralisé du vol."""
+    import inspect
+
+    from utils import calculate_score
+
+    params = inspect.signature(calculate_score).parameters
+    assert "dep_airport" not in params
+    assert "arrival_airport" not in params
+    assert calculate_score(500.0, 600, 0) == calculate_score(500.0, 600, 0)
+
+
+def test_les_arguments_restants_sont_en_mots_cles_obligatoires():
+    """Pour qu'aucun appel existant ne continue de tourner en silence avec
+    un argument positionnel décalé."""
+    import inspect
+
+    from utils import calculate_score
+
+    params = inspect.signature(calculate_score).parameters
+    for nom in ("self_transfer", "baggage_penalty"):
+        assert params[nom].kind is inspect.Parameter.KEYWORD_ONLY, nom

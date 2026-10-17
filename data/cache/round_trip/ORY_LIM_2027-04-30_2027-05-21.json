@@ -1,0 +1,1895 @@
+{
+  "cached_at": "2026-10-09T11:54:23.264813",
+  "current_price": "typical",
+  "flights": [
+    {
+      "name": "Air Europa",
+      "price": "€1074",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "16 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-UX-1026-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-UX-1026-20270430\":{\"dep_time\":[19,25],\"arr_time\":[21,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":120,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":80970,\"layover_after_min\":140},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1160",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "15 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-570-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-570-20270430\":{\"dep_time\":[10,10],\"arr_time\":[12,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":65},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€1165",
+      "departure": "7:10 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "19 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8007-20270430",
+        "BCN-LIM-LL-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8007-20270430\":{\"dep_time\":[7,10],\"arr_time\":[8,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":null,\"operating\":\"ORY-BCN-LL-5574-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":85518,\"layover_after_min\":290},\"BCN-LIM-LL-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":null,\"operating\":null,\"carrier_name\":\"LEVEL\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":null,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1074",
+      "departure": "5:10 PM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "18 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-UX-1222-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-UX-1222-20270430\":{\"dep_time\":[17,10],\"arr_time\":[19,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":120,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":80970,\"layover_after_min\":275},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1116",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "21 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-576-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-576-20270430\":{\"dep_time\":[15,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":465},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1137",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "17 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-584-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-584-20270430\":{\"dep_time\":[7,25],\"arr_time\":[9,30],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5417-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":230},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1160",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "20 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-576-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-576-20270430\":{\"dep_time\":[15,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":365},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1186",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "22 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-574-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-574-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":460},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1188",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "10:05 PM on Fri, Apr 30",
+      "duration": "21 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1189",
+      "departure": "10:55 AM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "24 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-UX-1028-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-UX-1028-20270430\":{\"dep_time\":[10,55],\"arr_time\":[12,55],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":120,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":80970,\"layover_after_min\":650},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "26 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-570-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-570-20270430\":{\"dep_time\":[10,10],\"arr_time\":[12,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":65},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "23 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-572-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-572-20270430\":{\"dep_time\":[12,45],\"arr_time\":[14,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":555},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "5:20 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "19 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-578-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-578-20270430\":{\"dep_time\":[17,20],\"arr_time\":[19,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":280},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "17 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-580-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-580-20270430\":{\"dep_time\":null,\"arr_time\":[21,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5441-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":180},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "15 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-582-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-582-20270430\":{\"dep_time\":[20,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-MAD-LA-1627-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":65},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "24 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-572-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-572-20270430\":{\"dep_time\":[12,45],\"arr_time\":[14,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":655},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "23 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-574-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-574-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":560},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "5:20 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "20 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-578-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-578-20270430\":{\"dep_time\":[17,20],\"arr_time\":[19,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":380},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "18 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-580-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-580-20270430\":{\"dep_time\":null,\"arr_time\":[21,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5441-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":280},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, Iberia",
+      "price": "€1258",
+      "departure": "7:10 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "19 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8007-20270430",
+        "BCN-LIM-LL-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8007-20270430\":{\"dep_time\":[7,10],\"arr_time\":[8,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":null,\"operating\":\"ORY-BCN-LL-5574-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":85518,\"layover_after_min\":290},\"BCN-LIM-LL-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":null,\"operating\":null,\"carrier_name\":\"LEVEL\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":null,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, Iberia",
+      "price": "€1258",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "17 hr 5 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8001-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8001-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-BCN-IB-5571-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":88062,\"layover_after_min\":150},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, Iberia",
+      "price": "€1258",
+      "departure": "10:40 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "15 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8005-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8005-20270430\":{\"dep_time\":[10,40],\"arr_time\":[12,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":105,\"aircraft\":\"Airbus A319\",\"operating\":\"ORY-BCN-IB-5573-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"28 in\",\"co2_grams\":97486,\"layover_after_min\":75},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1264",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "9:50 PM on Fri, Apr 30",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1281",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "16 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-582-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-582-20270430\":{\"dep_time\":[20,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-MAD-LA-1627-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":165},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1326",
+      "departure": "5:20 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "32 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-578-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-578-20270430\":{\"dep_time\":[17,20],\"arr_time\":[19,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":1075},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1326",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "30 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-580-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-580-20270430\":{\"dep_time\":null,\"arr_time\":[21,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5441-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":975},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1326",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "28 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-582-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-582-20270430\":{\"dep_time\":[20,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-MAD-LA-1627-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":860},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1333",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "35 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-574-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-574-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":1255},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1333",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "33 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-576-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-576-20270430\":{\"dep_time\":[15,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":1160},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€1415",
+      "departure": "10:40 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "15 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8005-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8005-20270430\":{\"dep_time\":[10,40],\"arr_time\":[12,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":105,\"aircraft\":\"Airbus A319\",\"operating\":\"ORY-BCN-IB-5573-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"28 in\",\"co2_grams\":97486,\"layover_after_min\":75},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1652",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "8:05 AM on Sat, May 1",
+      "duration": "26 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1961",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "27 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-570-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-570-20270430\":{\"dep_time\":[10,10],\"arr_time\":[12,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":65},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€2015",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "17 hr 5 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8001-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8001-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-BCN-IB-5571-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":88062,\"layover_after_min\":150},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Tap Air Portugal, United",
+      "price": "€2263",
+      "departure": "7:00 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "29 hr 5 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-OPO-TP-457-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€2302",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "25 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-570-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€2302",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "22 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€2417",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "10:25 PM on Fri, Apr 30",
+      "duration": "22 hr",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, United",
+      "price": "€2469",
+      "departure": "6:00 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "30 hr 5 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-441-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, United",
+      "price": "€2469",
+      "departure": "7:40 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "28 hr 25 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-443-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€3672",
+      "departure": "5:10 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "54 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-UX-1222-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€3672",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "52 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-UX-1026-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€4025",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "52 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-UX-1026-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€5284",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "20 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€5284",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "22 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-570-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€5284",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€7379",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "19 hr 5 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, Air Canada",
+      "price": "€10606",
+      "departure": "4:45 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "38 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-435-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, Air Canada",
+      "price": "€10606",
+      "departure": "7:45 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "35 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-437-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, Air Canada",
+      "price": "€10606",
+      "departure": "9:15 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "33 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-439-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "20 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "22 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-570-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "22 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-580-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-582-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1074",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "16 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-UX-1026-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-UX-1026-20270430\":{\"dep_time\":[19,25],\"arr_time\":[21,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":120,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":80970,\"layover_after_min\":140},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1160",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "15 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-570-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-570-20270430\":{\"dep_time\":[10,10],\"arr_time\":[12,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":65},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1074",
+      "departure": "5:10 PM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "18 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-UX-1222-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-UX-1222-20270430\":{\"dep_time\":[17,10],\"arr_time\":[19,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":120,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":80970,\"layover_after_min\":275},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1116",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "21 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-576-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-576-20270430\":{\"dep_time\":[15,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":465},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1137",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "17 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-584-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-584-20270430\":{\"dep_time\":[7,25],\"arr_time\":[9,30],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5417-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":230},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1160",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "20 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-576-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-576-20270430\":{\"dep_time\":[15,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":365},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1186",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "22 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-574-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-574-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":460},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1188",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "10:05 PM on Fri, Apr 30",
+      "duration": "21 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1189",
+      "departure": "10:55 AM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "24 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-UX-1028-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-UX-1028-20270430\":{\"dep_time\":[10,55],\"arr_time\":[12,55],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":120,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":80970,\"layover_after_min\":650},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "26 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-570-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-570-20270430\":{\"dep_time\":[10,10],\"arr_time\":[12,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":65},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "23 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-572-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-572-20270430\":{\"dep_time\":[12,45],\"arr_time\":[14,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":555},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "5:20 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "19 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-578-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-578-20270430\":{\"dep_time\":[17,20],\"arr_time\":[19,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":280},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "17 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-580-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-580-20270430\":{\"dep_time\":null,\"arr_time\":[21,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5441-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":180},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1202",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "15 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-582-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-582-20270430\":{\"dep_time\":[20,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-MAD-LA-1627-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":65},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "24 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-572-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-572-20270430\":{\"dep_time\":[12,45],\"arr_time\":[14,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":655},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "23 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-574-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-574-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":560},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "5:20 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "20 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-578-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-578-20270430\":{\"dep_time\":[17,20],\"arr_time\":[19,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":380},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "18 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-580-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-580-20270430\":{\"dep_time\":null,\"arr_time\":[21,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5441-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":280},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, Iberia",
+      "price": "€1258",
+      "departure": "7:10 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "19 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8007-20270430",
+        "BCN-LIM-LL-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8007-20270430\":{\"dep_time\":[7,10],\"arr_time\":[8,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":null,\"operating\":\"ORY-BCN-LL-5574-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":85518,\"layover_after_min\":290},\"BCN-LIM-LL-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":null,\"operating\":null,\"carrier_name\":\"LEVEL\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":null,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, Iberia",
+      "price": "€1258",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "17 hr 5 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8001-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8001-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-BCN-IB-5571-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":88062,\"layover_after_min\":150},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, Iberia",
+      "price": "€1258",
+      "departure": "10:40 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "15 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8005-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8005-20270430\":{\"dep_time\":[10,40],\"arr_time\":[12,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":105,\"aircraft\":\"Airbus A319\",\"operating\":\"ORY-BCN-IB-5573-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"28 in\",\"co2_grams\":97486,\"layover_after_min\":75},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1264",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "9:50 PM on Fri, Apr 30",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1281",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "16 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-582-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-582-20270430\":{\"dep_time\":[20,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-MAD-LA-1627-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":165},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1326",
+      "departure": "5:20 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "32 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-578-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-578-20270430\":{\"dep_time\":[17,20],\"arr_time\":[19,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":1075},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1326",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "30 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-580-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-580-20270430\":{\"dep_time\":null,\"arr_time\":[21,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":\"ORY-MAD-LA-5441-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":975},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1326",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "28 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-582-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-582-20270430\":{\"dep_time\":[20,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-MAD-LA-1627-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":860},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1333",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "35 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-574-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-574-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A321\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":109467,\"layover_after_min\":1255},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1333",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "33 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-576-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-576-20270430\":{\"dep_time\":[15,55],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":1160},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€1415",
+      "departure": "10:40 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "15 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8005-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8005-20270430\":{\"dep_time\":[10,40],\"arr_time\":[12,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":105,\"aircraft\":\"Airbus A319\",\"operating\":\"ORY-BCN-IB-5573-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"28 in\",\"co2_grams\":97486,\"layover_after_min\":75},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1652",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "8:05 AM on Sat, May 1",
+      "duration": "26 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1961",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "27 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "ORY-MAD-IB-570-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"ORY-MAD-IB-570-20270430\":{\"dep_time\":[10,10],\"arr_time\":[12,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":125,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":101713,\"layover_after_min\":65},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€2015",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "17 hr 5 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "ORY-BCN-VY-8001-20270430",
+        "BCN-LIM-IB-2611-20270430"
+      ],
+      "segment_facts": "{\"ORY-BCN-VY-8001-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":100,\"aircraft\":\"Airbus A321\",\"operating\":\"ORY-BCN-IB-5571-20270430\",\"carrier_name\":\"Vueling\",\"from_airport\":\"Paris Orly Airport\",\"to_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"legroom\":\"29 in\",\"co2_grams\":88062,\"layover_after_min\":150},\"BCN-LIM-IB-2611-20270430\":{\"dep_time\":[13,40],\"arr_time\":[19,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":775,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Josep Tarradellas Barcelona-El Prat Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":null,\"co2_grams\":1057526,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Tap Air Portugal, United",
+      "price": "€2263",
+      "departure": "7:00 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "29 hr 5 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-OPO-TP-457-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€2302",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "25 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-570-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€2302",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "22 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€2417",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "10:25 PM on Fri, Apr 30",
+      "duration": "22 hr",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, United",
+      "price": "€2469",
+      "departure": "6:00 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "30 hr 5 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-441-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, United",
+      "price": "€2469",
+      "departure": "7:40 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "28 hr 25 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-443-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€3672",
+      "departure": "5:10 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "54 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-UX-1222-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€3672",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "52 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-UX-1026-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€4025",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "52 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-UX-1026-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€5284",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "20 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€5284",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "22 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-570-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€5284",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€7379",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "19 hr 5 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, Air Canada",
+      "price": "€10606",
+      "departure": "4:45 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "38 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-435-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, Air Canada",
+      "price": "€10606",
+      "departure": "7:45 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "35 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-437-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, Air Canada",
+      "price": "€10606",
+      "departure": "9:15 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "33 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-LIS-TP-439-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "7:25 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "20 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-584-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "10:10 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "22 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-570-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "12:45 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-572-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "7:00 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "22 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-580-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "Price unavailable",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "ORY-MAD-IB-582-20270430"
+      ],
+      "segment_facts": ""
+    }
+  ]
+}

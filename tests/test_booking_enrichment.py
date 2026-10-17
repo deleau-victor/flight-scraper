@@ -36,8 +36,7 @@ def offer(**overrides):
         source="google_flights", depart_date=D1, depart_jour="Wed",
         retour_date=D2, retour_jour="Fri", nuits=23,
         from_airport="MAD", to_airport="LIM",
-        prix_billet=676.0, transport_cost=0, arrival_transport_cost=0,
-        prix_total=676.0, prix_str="€676", compagnies="Plus Ultra",
+        prix_billet=676.0, prix_str="€676", compagnies="Plus Ultra",
         escale="Nonstop", duree_min=730, duree_fmt="12h10", nb_escales=0,
         score=676.0,
     )
@@ -274,21 +273,37 @@ def test_apply_panels_keeps_the_displayed_price_auditable():
     assert enriched.prix_reservable == 571.0
 
 
-def test_apply_panels_recomputes_prix_total_from_the_bookable_price():
-    """C1 — le bug de revue de branche : `score` bascule sur le réservable,
-    `prix_total` restait périmé sur l'affiché.
+def test_apply_panels_recomputes_the_score_from_the_bookable_price():
+    """C1, sous la forme qui a survécu à la suppression de `prix_total`.
 
-    Reproduit le scénario mesuré : billet=676 €, transport=30+20=50 €,
-    total affiché (périmé) 726 €. Sans la ligne qui recalcule `prix_total`
-    depuis le prix réservable dans `apply_panels`, ce test échoue : le total
-    resterait à 726 € au lieu des 621 € réels (571 réservable + 50 transport).
+    Le bug de revue de branche était que `score` basculait sur le réservable
+    tandis que `prix_total` restait périmé sur l'affiché. `prix_total` a
+    disparu avec le coût d'acheminement, mais la garantie qui compte reste
+    entière : le classement doit reposer sur le prix RÉSERVABLE et non sur
+    l'affiché. Rien d'autre ne la testait — `prix_total` portait seul cette
+    vérification, et ce test reprend son rôle sur le champ qui subsiste.
+
+    Comparé aux DEUX scores possibles plutôt qu'à une constante : les poids
+    du score vivent dans config.py et peuvent changer sans que cette
+    garantie-ci change.
     """
+    from utils import calculate_score
+
     enriched = apply_panels(
-        offer(prix_billet=676.0, transport_cost=30, arrival_transport_cost=20,
-              prix_total=726.0),
-        [PANEL], requirement="checked",
-    )
-    assert enriched.prix_total == 621.0
+        offer(prix_billet=676.0), [PANEL], requirement="checked")
+    assert enriched.prix_reservable == 571.0
+
+    attendus = {
+        assiette: calculate_score(
+            assiette, enriched.duree_min, enriched.nb_escales,
+            self_transfer=enriched.self_transfer,
+            baggage_penalty=enriched.baggage_penalty,
+        )
+        for assiette in (571.0, 676.0)
+    }
+    assert attendus[571.0] != attendus[676.0], "montage sans pouvoir discriminant"
+    assert enriched.score == attendus[571.0]
+    assert enriched.score != attendus[676.0]
 
 
 def test_apply_panels_sums_the_price_over_several_tickets():

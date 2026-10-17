@@ -1,0 +1,310 @@
+{
+  "cached_at": "2026-10-09T11:54:35.945079",
+  "current_price": "low",
+  "flights": [
+    {
+      "name": "LATAM",
+      "price": "€1396",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "6:45 AM on Fri, Apr 30",
+      "duration": "24 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1532",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "10:45 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1647",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "10:45 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air France, KLM, LATAM",
+      "price": "€1851",
+      "departure": "7:10 AM on Thu, Apr 29",
+      "arrival": "8:45 PM on Thu, Apr 29",
+      "duration": "20 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [],
+      "segments": [
+        "CDG-AMS-AF-1240-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air France, KLM, LATAM",
+      "price": "€2743",
+      "departure": "7:10 AM on Thu, Apr 29",
+      "arrival": "8:10 PM on Thu, Apr 29",
+      "duration": "20 hr",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [],
+      "segments": [
+        "CDG-AMS-AF-1240-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1647",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "12:05 PM on Fri, Apr 30",
+      "duration": "24 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1654",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "12:05 PM on Fri, Apr 30",
+      "duration": "24 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "American, JetSMART",
+      "price": "€4135",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "7:42 AM on Fri, Apr 30",
+      "duration": "27 hr 42 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "American, JetSMART",
+      "price": "€4135",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "7:42 AM on Fri, Apr 30",
+      "duration": "27 hr 42 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "American, JetSMART",
+      "price": "€8061",
+      "departure": "1:55 PM on Thu, Apr 29",
+      "arrival": "7:42 AM on Fri, Apr 30",
+      "duration": "24 hr 47 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-PHL-AA-755-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "LATAM",
+      "price": "€1396",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "6:45 AM on Fri, Apr 30",
+      "duration": "24 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1532",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "10:45 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1647",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "10:45 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air France, KLM, LATAM",
+      "price": "€1851",
+      "departure": "7:10 AM on Thu, Apr 29",
+      "arrival": "8:45 PM on Thu, Apr 29",
+      "duration": "20 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-AMS-AF-1240-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1647",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "12:05 PM on Fri, Apr 30",
+      "duration": "24 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1654",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "12:05 PM on Fri, Apr 30",
+      "duration": "24 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-MAD-IB-590-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "American, JetSMART",
+      "price": "€4135",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "7:42 AM on Fri, Apr 30",
+      "duration": "27 hr 42 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "American, JetSMART",
+      "price": "€4135",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "7:42 AM on Fri, Apr 30",
+      "duration": "27 hr 42 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "American, JetSMART",
+      "price": "€8061",
+      "departure": "1:55 PM on Thu, Apr 29",
+      "arrival": "7:42 AM on Fri, Apr 30",
+      "duration": "24 hr 47 min",
+      "stops": 3,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-PHL-AA-755-20270429"
+      ],
+      "segment_facts": ""
+    }
+  ]
+}

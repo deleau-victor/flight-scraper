@@ -7,8 +7,7 @@ def _offer(**overrides):
         source="google_flights", depart_date="2027-04-28", depart_jour="Wed",
         retour_date="2027-05-21", retour_jour="Fri", nuits=23,
         from_airport="MAD", to_airport="LIM",
-        prix_billet=676.0, transport_cost=0, arrival_transport_cost=0,
-        prix_total=676.0, prix_str="€676", compagnies="Plus Ultra",
+        prix_billet=676.0, prix_str="€676", compagnies="Plus Ultra",
         escale="Nonstop", duree_min=730, duree_fmt="12h10", nb_escales=0,
     )
     base.update(overrides)
@@ -62,3 +61,46 @@ def test_a_csv_written_before_these_columns_still_loads(tmp_path):
     assert reloaded.prix_reservable == 0.0
     assert reloaded.vendeur == ""
     assert reloaded.baggage_penalty == 0.0
+
+
+def test_un_csv_portant_les_colonnes_supprimees_se_charge_encore(tmp_path):
+    """Tous les CSV de `data/` portent transport_cost, arrival_transport_cost
+    et prix_total, et `--from-csv` est un vrai flux de travail.
+
+    `load_flights_from_csv` fait `FlightOffer(**row)`, donc il passe TOUTES
+    les colonnes en arguments nommés : sans filtrage, une colonne supprimée
+    lève `TypeError: unexpected keyword argument`. Les colonnes inconnues
+    sont ignorées EN SILENCE, contrairement au contrat JSON où elles sont
+    une erreur — un CSV est une archive d'un format passé, dont les colonnes
+    périmées sont attendues ; un contrat est une requête présente, dont une
+    clé inconnue signale un malentendu.
+    """
+    import csv
+
+    from models import load_flights_from_csv
+
+    f = tmp_path / "ancien.csv"
+    with open(f, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=[
+            "source", "depart_date", "depart_jour", "retour_date",
+            "retour_jour", "nuits", "from_airport", "to_airport",
+            "prix_billet", "transport_cost", "arrival_transport_cost",
+            "prix_total", "prix_str", "compagnies", "escale", "duree_min",
+            "duree_fmt", "nb_escales", "is_best", "self_transfer", "score",
+        ])
+        w.writeheader()
+        w.writerow({
+            "source": "google", "depart_date": "2027-04-28",
+            "depart_jour": "mer", "retour_date": "2027-05-19",
+            "retour_jour": "mer", "nuits": "21", "from_airport": "CDG",
+            "to_airport": "LIM", "prix_billet": "676.0",
+            "transport_cost": "155", "arrival_transport_cost": "0",
+            "prix_total": "831.0", "prix_str": "€676",
+            "compagnies": "Plus Ultra", "escale": "Nonstop",
+            "duree_min": "900", "duree_fmt": "15 hr", "nb_escales": "0",
+            "is_best": "False", "self_transfer": "False", "score": "676.0",
+        })
+    (offre,) = load_flights_from_csv(str(f))
+    assert offre.prix_billet == 676.0
+    assert not hasattr(offre, "transport_cost")
+    assert not hasattr(offre, "prix_total")

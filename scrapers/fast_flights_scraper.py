@@ -20,7 +20,7 @@ from config import (
 from models import FlightOffer
 from utils import (
     parse_price, parse_duration_to_minutes, format_duration,
-    infer_layover, get_transport_cost, get_arrival_transport_cost,
+    infer_layover,
     calculate_score, generate_combinations,
 )
 from cache import get_round_trip_cache, save_round_trip_cache, cache_stats
@@ -219,8 +219,6 @@ def flight_to_offer(
     prix = parse_price(getattr(f, 'price', None))
     name = getattr(f, 'name', 'N/A')
     nb_escales = int(getattr(f, 'stops', 0)) if str(getattr(f, 'stops', 0)).isdigit() else 0
-    transport_cost = get_transport_cost(dep)
-    arrival_cost = get_arrival_transport_cost(arrival)
 
     # `getattr` : un objet servi par un cache antérieur à Phase 4 n'a pas
     # l'attribut. Le champ vide signifie « non enrichissable », ce qui est la
@@ -250,9 +248,6 @@ def flight_to_offer(
         from_airport=dep,
         to_airport=arrival,
         prix_billet=prix,
-        transport_cost=transport_cost,
-        arrival_transport_cost=arrival_cost,
-        prix_total=prix + transport_cost + arrival_cost if prix != float('inf') else float('inf'),
         prix_str=getattr(f, 'price', 'N/A'),
         compagnies=name,
         escale=infer_layover(name),
@@ -267,7 +262,7 @@ def flight_to_offer(
         tendance=current_price or "",
         segments=segments_field,
         segments_facts=facts_field,
-        score=calculate_score(prix, duree_min, nb_escales, dep, arrival, self_transfer=False),
+        score=calculate_score(prix, duree_min, nb_escales, self_transfer=False),
     )
 
 
@@ -341,7 +336,6 @@ async def process_combo(
                 parse_price(f.price),
                 parse_duration_to_minutes(f.duration),
                 int(f.stops) if str(f.stops).isdigit() else 0,
-                dep, arrival,
             ))
 
             offers_to_add = [

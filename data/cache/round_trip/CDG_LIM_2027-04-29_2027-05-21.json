@@ -1,0 +1,1469 @@
+{
+  "cached_at": "2026-10-09T00:10:44.650277",
+  "current_price": "low",
+  "flights": [
+    {
+      "name": "Air Canada",
+      "price": "€733",
+      "departure": "2:10 PM on Thu, Apr 29",
+      "arrival": "12:05 AM on Fri, Apr 30",
+      "duration": "16 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "YUL"
+      ],
+      "segments": [
+        "CDG-YUL-AC-871-20270429",
+        "YUL-LIM-AC-88-20270429"
+      ]
+    },
+    {
+      "name": "Avianca",
+      "price": "€898",
+      "departure": "8:55 AM on Thu, Apr 29",
+      "arrival": "8:50 PM on Thu, Apr 29",
+      "duration": "18 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AV-55-20270429",
+        "BOG-LIM-AV-51-20270429"
+      ]
+    },
+    {
+      "name": "Air France",
+      "price": "€1358",
+      "departure": "10:10 AM on Thu, Apr 29",
+      "arrival": "3:45 PM on Thu, Apr 29",
+      "duration": "12 hr 35 min",
+      "stops": 0,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [],
+      "segments": [
+        "CDG-LIM-AF-500-20270429"
+      ]
+    },
+    {
+      "name": "Air Canada",
+      "price": "€733",
+      "departure": "9:30 AM on Thu, Apr 29",
+      "arrival": "12:05 AM on Fri, Apr 30",
+      "duration": "21 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "YUL"
+      ],
+      "segments": [
+        "CDG-YUL-AC-875-20270429",
+        "YUL-LIM-AC-88-20270429"
+      ]
+    },
+    {
+      "name": "Air Canada, Avianca",
+      "price": "€843",
+      "departure": "2:10 PM on Thu, Apr 29",
+      "arrival": "10:35 AM on Fri, Apr 30",
+      "duration": "27 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-YUL-AC-871-20270429",
+        "YUL-LIM-AC-88-20270429"
+      ]
+    },
+    {
+      "name": "Avianca",
+      "price": "€898",
+      "departure": "8:55 AM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AV-55-20270429",
+        "BOG-LIM-AV-51-20270429"
+      ]
+    },
+    {
+      "name": "Avianca",
+      "price": "€898",
+      "departure": "8:55 AM on Thu, Apr 29",
+      "arrival": "1:45 AM on Fri, Apr 30",
+      "duration": "23 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AV-55-20270429",
+        "BOG-LIM-AV-51-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Avianca",
+      "price": "€1137",
+      "departure": "3:40 PM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "16 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AF-436-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Avianca",
+      "price": "€1137",
+      "departure": "3:40 PM on Thu, Apr 29",
+      "arrival": "1:45 AM on Fri, Apr 30",
+      "duration": "17 hr 5 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AF-436-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Avianca",
+      "price": "€1137",
+      "departure": "3:40 PM on Thu, Apr 29",
+      "arrival": "10:35 AM on Fri, Apr 30",
+      "duration": "25 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AF-436-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1201",
+      "departure": "6:00 AM on Thu, Apr 29",
+      "arrival": "6:20 PM on Thu, Apr 29",
+      "duration": "19 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-592-20270429",
+        "MAD-LIM-IB-125-20270429"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1201",
+      "departure": "12:45 PM on Thu, Apr 29",
+      "arrival": "5:30 AM on Fri, Apr 30",
+      "duration": "23 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-586-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1201",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "5:30 AM on Fri, Apr 30",
+      "duration": "17 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-590-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "12:45 AM on Fri, Apr 30",
+      "duration": "18 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "6:45 AM on Fri, Apr 30",
+      "duration": "24 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "9:50 AM on Fri, Apr 30",
+      "duration": "27 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "10:40 AM on Fri, Apr 30",
+      "duration": "28 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Air Europa",
+      "price": "€1260",
+      "departure": "7:00 AM on Thu, Apr 29",
+      "arrival": "4:25 AM on Fri, Apr 30",
+      "duration": "28 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-AF-1000-20270429",
+        "MAD-LIM-UX-175-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Air Europa",
+      "price": "€1318",
+      "departure": "2:35 PM on Thu, Apr 29",
+      "arrival": "4:25 AM on Fri, Apr 30",
+      "duration": "20 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-AF-1800-20270429",
+        "MAD-LIM-UX-175-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Air Europa",
+      "price": "€1318",
+      "departure": "5:00 PM on Thu, Apr 29",
+      "arrival": "4:25 AM on Fri, Apr 30",
+      "duration": "18 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-AF-1100-20270429",
+        "MAD-LIM-UX-175-20270429"
+      ]
+    },
+    {
+      "name": "KLM",
+      "price": "€1331",
+      "departure": "6:40 PM on Thu, Apr 29",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "27 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "CDG-AMS-KL-1410-20270429",
+        "AMS-LIM-KL-743-20270430"
+      ]
+    },
+    {
+      "name": "KLM",
+      "price": "€1331",
+      "departure": "8:15 PM on Thu, Apr 29",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "26 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "CDG-AMS-KL-1412-20270429",
+        "AMS-LIM-KL-743-20270430"
+      ]
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1341",
+      "departure": "12:45 PM on Thu, Apr 29",
+      "arrival": "6:30 AM on Fri, Apr 30",
+      "duration": "24 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-586-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1341",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "6:30 AM on Fri, Apr 30",
+      "duration": "18 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-590-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "American",
+      "price": "€1344",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "4:10 AM on Fri, Apr 30",
+      "duration": "24 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429",
+        "JFK-MIA-AA-2603-20270429",
+        "MIA-LIM-AA-385-20270429"
+      ]
+    },
+    {
+      "name": "American",
+      "price": "€1344",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "4:10 AM on Fri, Apr 30",
+      "duration": "24 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429",
+        "JFK-MIA-AA-2603-20270429",
+        "MIA-LIM-AA-385-20270429"
+      ]
+    },
+    {
+      "name": "American",
+      "price": "€1344",
+      "departure": "1:55 PM on Thu, Apr 29",
+      "arrival": "4:10 AM on Fri, Apr 30",
+      "duration": "21 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-PHL-AA-755-20270429",
+        "PHL-MIA-AA-1525-20270429",
+        "MIA-LIM-AA-385-20270429"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1409",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "30 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-590-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "Air France, KLM",
+      "price": "€1527",
+      "departure": "7:10 AM on Thu, Apr 29",
+      "arrival": "3:25 PM on Thu, Apr 29",
+      "duration": "15 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "CDG-AMS-AF-1240-20270429",
+        "AMS-LIM-KL-743-20270429"
+      ]
+    },
+    {
+      "name": "United",
+      "price": "€1637",
+      "departure": "11:15 AM on Thu, Apr 29",
+      "arrival": "5:05 AM on Fri, Apr 30",
+      "duration": "24 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-ORD-UA-986-20270429",
+        "ORD-IAH-UA-2821-20270429",
+        "IAH-LIM-UA-886-20270429"
+      ]
+    },
+    {
+      "name": "SWISS, LATAM",
+      "price": "€1736",
+      "departure": "7:40 PM on Thu, Apr 29",
+      "arrival": "9:50 AM on Fri, Apr 30",
+      "duration": "21 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-ZRH-LX-645-20270429",
+        "ZRH-GRU-LX-92-20270429",
+        "GRU-LIM-LA-2419-20270430"
+      ]
+    },
+    {
+      "name": "SWISS, LATAM",
+      "price": "€1736",
+      "departure": "7:40 PM on Thu, Apr 29",
+      "arrival": "10:40 AM on Fri, Apr 30",
+      "duration": "22 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-ZRH-LX-645-20270429",
+        "ZRH-GRU-LX-92-20270429",
+        "GRU-LIM-LA-2419-20270430"
+      ]
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€1756",
+      "departure": "9:40 PM on Thu, Apr 29",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "28 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "CDG-BCN-VY-8065-20270429",
+        "BCN-LIM-LL-2611-20270430"
+      ]
+    },
+    {
+      "name": "United",
+      "price": "€1757",
+      "departure": "12:25 PM on Thu, Apr 29",
+      "arrival": "5:05 AM on Fri, Apr 30",
+      "duration": "23 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-IAD-UA-914-20270429",
+        "IAD-IAH-UA-1873-20270429",
+        "IAH-LIM-UA-886-20270429"
+      ]
+    },
+    {
+      "name": "United",
+      "price": "€1757",
+      "departure": "1:10 PM on Thu, Apr 29",
+      "arrival": "5:05 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-EWR-UA-55-20270429",
+        "EWR-IAH-UA-2782-20270429",
+        "IAH-LIM-UA-886-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Delta",
+      "price": "€1870",
+      "departure": "8:30 AM on Thu, Apr 29",
+      "arrival": "9:55 PM on Thu, Apr 29",
+      "duration": "20 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AF-2-20270429",
+        "JFK-ATL-DL-2342-20270429",
+        "ATL-LIM-DL-151-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Delta",
+      "price": "€1870",
+      "departure": "10:25 AM on Thu, Apr 29",
+      "arrival": "9:55 PM on Thu, Apr 29",
+      "duration": "18 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "ATL"
+      ],
+      "segments": [
+        "CDG-ATL-AF-30-20270429",
+        "ATL-LIM-DL-151-20270429"
+      ]
+    },
+    {
+      "name": "Aeromexico",
+      "price": "€2892",
+      "departure": "2:55 PM on Thu, Apr 29",
+      "arrival": "4:45 PM on Fri, Apr 30",
+      "duration": "32 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MEX"
+      ],
+      "segments": [
+        "CDG-MEX-AM-6-20270429",
+        "MEX-LIM-AM-46-20270430"
+      ]
+    },
+    {
+      "name": "Air France, LATAM",
+      "price": "€3540",
+      "departure": "11:20 PM on Thu, Apr 29",
+      "arrival": "4:30 PM on Fri, Apr 30",
+      "duration": "24 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "SCL"
+      ],
+      "segments": [
+        "CDG-SCL-AF-406-20270429",
+        "SCL-LIM-LA-640-20270430"
+      ]
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€4137",
+      "departure": "11:20 AM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "20 hr 30 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-FRA-LH-1045-20270429",
+        "FRA-BOG-LH-542-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€4137",
+      "departure": "11:20 AM on Thu, Apr 29",
+      "arrival": "1:45 AM on Fri, Apr 30",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-FRA-LH-1045-20270429",
+        "FRA-BOG-LH-542-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "Price unavailable",
+      "departure": "10:25 AM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-FRA-LH-1043-20270429",
+        "FRA-BOG-LH-542-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Air Canada",
+      "price": "€733",
+      "departure": "2:10 PM on Thu, Apr 29",
+      "arrival": "12:05 AM on Fri, Apr 30",
+      "duration": "16 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "YUL"
+      ],
+      "segments": [
+        "CDG-YUL-AC-871-20270429",
+        "YUL-LIM-AC-88-20270429"
+      ]
+    },
+    {
+      "name": "Avianca",
+      "price": "€898",
+      "departure": "8:55 AM on Thu, Apr 29",
+      "arrival": "8:50 PM on Thu, Apr 29",
+      "duration": "18 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AV-55-20270429",
+        "BOG-LIM-AV-51-20270429"
+      ]
+    },
+    {
+      "name": "Air Canada",
+      "price": "€733",
+      "departure": "9:30 AM on Thu, Apr 29",
+      "arrival": "12:05 AM on Fri, Apr 30",
+      "duration": "21 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "YUL"
+      ],
+      "segments": [
+        "CDG-YUL-AC-875-20270429",
+        "YUL-LIM-AC-88-20270429"
+      ]
+    },
+    {
+      "name": "Air Canada, Avianca",
+      "price": "€843",
+      "departure": "2:10 PM on Thu, Apr 29",
+      "arrival": "10:35 AM on Fri, Apr 30",
+      "duration": "27 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-YUL-AC-871-20270429",
+        "YUL-LIM-AC-88-20270429"
+      ]
+    },
+    {
+      "name": "Avianca",
+      "price": "€898",
+      "departure": "8:55 AM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AV-55-20270429",
+        "BOG-LIM-AV-51-20270429"
+      ]
+    },
+    {
+      "name": "Avianca",
+      "price": "€898",
+      "departure": "8:55 AM on Thu, Apr 29",
+      "arrival": "1:45 AM on Fri, Apr 30",
+      "duration": "23 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AV-55-20270429",
+        "BOG-LIM-AV-51-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Avianca",
+      "price": "€1137",
+      "departure": "3:40 PM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "16 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AF-436-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Avianca",
+      "price": "€1137",
+      "departure": "3:40 PM on Thu, Apr 29",
+      "arrival": "1:45 AM on Fri, Apr 30",
+      "duration": "17 hr 5 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AF-436-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Avianca",
+      "price": "€1137",
+      "departure": "3:40 PM on Thu, Apr 29",
+      "arrival": "10:35 AM on Fri, Apr 30",
+      "duration": "25 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BOG"
+      ],
+      "segments": [
+        "CDG-BOG-AF-436-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1201",
+      "departure": "6:00 AM on Thu, Apr 29",
+      "arrival": "6:20 PM on Thu, Apr 29",
+      "duration": "19 hr 20 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-592-20270429",
+        "MAD-LIM-IB-125-20270429"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1201",
+      "departure": "12:45 PM on Thu, Apr 29",
+      "arrival": "5:30 AM on Fri, Apr 30",
+      "duration": "23 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-586-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1201",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "5:30 AM on Fri, Apr 30",
+      "duration": "17 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-590-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "12:45 AM on Fri, Apr 30",
+      "duration": "18 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "6:45 AM on Fri, Apr 30",
+      "duration": "24 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "9:50 AM on Fri, Apr 30",
+      "duration": "27 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "LATAM",
+      "price": "€1207",
+      "departure": "1:00 PM on Thu, Apr 29",
+      "arrival": "10:40 AM on Fri, Apr 30",
+      "duration": "28 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "GRU"
+      ],
+      "segments": [
+        "CDG-GRU-LA-8067-20270429",
+        "GRU-LIM-LA-8122-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Air Europa",
+      "price": "€1260",
+      "departure": "7:00 AM on Thu, Apr 29",
+      "arrival": "4:25 AM on Fri, Apr 30",
+      "duration": "28 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-AF-1000-20270429",
+        "MAD-LIM-UX-175-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Air Europa",
+      "price": "€1318",
+      "departure": "2:35 PM on Thu, Apr 29",
+      "arrival": "4:25 AM on Fri, Apr 30",
+      "duration": "20 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-AF-1800-20270429",
+        "MAD-LIM-UX-175-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Air Europa",
+      "price": "€1318",
+      "departure": "5:00 PM on Thu, Apr 29",
+      "arrival": "4:25 AM on Fri, Apr 30",
+      "duration": "18 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-AF-1100-20270429",
+        "MAD-LIM-UX-175-20270429"
+      ]
+    },
+    {
+      "name": "KLM",
+      "price": "€1331",
+      "departure": "6:40 PM on Thu, Apr 29",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "27 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "CDG-AMS-KL-1410-20270429",
+        "AMS-LIM-KL-743-20270430"
+      ]
+    },
+    {
+      "name": "KLM",
+      "price": "€1331",
+      "departure": "8:15 PM on Thu, Apr 29",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "26 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "CDG-AMS-KL-1412-20270429",
+        "AMS-LIM-KL-743-20270430"
+      ]
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1341",
+      "departure": "12:45 PM on Thu, Apr 29",
+      "arrival": "6:30 AM on Fri, Apr 30",
+      "duration": "24 hr 45 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-586-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1341",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "6:30 AM on Fri, Apr 30",
+      "duration": "18 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-590-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "American",
+      "price": "€1344",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "4:10 AM on Fri, Apr 30",
+      "duration": "24 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429",
+        "JFK-MIA-AA-2603-20270429",
+        "MIA-LIM-AA-385-20270429"
+      ]
+    },
+    {
+      "name": "American",
+      "price": "€1344",
+      "departure": "11:00 AM on Thu, Apr 29",
+      "arrival": "4:10 AM on Fri, Apr 30",
+      "duration": "24 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AA-43-20270429",
+        "JFK-MIA-AA-2603-20270429",
+        "MIA-LIM-AA-385-20270429"
+      ]
+    },
+    {
+      "name": "American",
+      "price": "€1344",
+      "departure": "1:55 PM on Thu, Apr 29",
+      "arrival": "4:10 AM on Fri, Apr 30",
+      "duration": "21 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-PHL-AA-755-20270429",
+        "PHL-MIA-AA-1525-20270429",
+        "MIA-LIM-AA-385-20270429"
+      ]
+    },
+    {
+      "name": "Iberia",
+      "price": "€1409",
+      "departure": "6:50 PM on Thu, Apr 29",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "30 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "CDG-MAD-IB-590-20270429",
+        "MAD-LIM-IB-121-20270430"
+      ]
+    },
+    {
+      "name": "Air France, KLM",
+      "price": "€1527",
+      "departure": "7:10 AM on Thu, Apr 29",
+      "arrival": "3:25 PM on Thu, Apr 29",
+      "duration": "15 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "CDG-AMS-AF-1240-20270429",
+        "AMS-LIM-KL-743-20270429"
+      ]
+    },
+    {
+      "name": "United",
+      "price": "€1637",
+      "departure": "11:15 AM on Thu, Apr 29",
+      "arrival": "5:05 AM on Fri, Apr 30",
+      "duration": "24 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-ORD-UA-986-20270429",
+        "ORD-IAH-UA-2821-20270429",
+        "IAH-LIM-UA-886-20270429"
+      ]
+    },
+    {
+      "name": "SWISS, LATAM",
+      "price": "€1736",
+      "departure": "7:40 PM on Thu, Apr 29",
+      "arrival": "9:50 AM on Fri, Apr 30",
+      "duration": "21 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-ZRH-LX-645-20270429",
+        "ZRH-GRU-LX-92-20270429",
+        "GRU-LIM-LA-2419-20270430"
+      ]
+    },
+    {
+      "name": "SWISS, LATAM",
+      "price": "€1736",
+      "departure": "7:40 PM on Thu, Apr 29",
+      "arrival": "10:40 AM on Fri, Apr 30",
+      "duration": "22 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-ZRH-LX-645-20270429",
+        "ZRH-GRU-LX-92-20270429",
+        "GRU-LIM-LA-2419-20270430"
+      ]
+    },
+    {
+      "name": "Vueling, LEVEL",
+      "price": "€1756",
+      "departure": "9:40 PM on Thu, Apr 29",
+      "arrival": "7:35 PM on Fri, Apr 30",
+      "duration": "28 hr 55 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "BCN"
+      ],
+      "segments": [
+        "CDG-BCN-VY-8065-20270429",
+        "BCN-LIM-LL-2611-20270430"
+      ]
+    },
+    {
+      "name": "United",
+      "price": "€1757",
+      "departure": "12:25 PM on Thu, Apr 29",
+      "arrival": "5:05 AM on Fri, Apr 30",
+      "duration": "23 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-IAD-UA-914-20270429",
+        "IAD-IAH-UA-1873-20270429",
+        "IAH-LIM-UA-886-20270429"
+      ]
+    },
+    {
+      "name": "United",
+      "price": "€1757",
+      "departure": "1:10 PM on Thu, Apr 29",
+      "arrival": "5:05 AM on Fri, Apr 30",
+      "duration": "22 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-EWR-UA-55-20270429",
+        "EWR-IAH-UA-2782-20270429",
+        "IAH-LIM-UA-886-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Delta",
+      "price": "€1870",
+      "departure": "8:30 AM on Thu, Apr 29",
+      "arrival": "9:55 PM on Thu, Apr 29",
+      "duration": "20 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-JFK-AF-2-20270429",
+        "JFK-ATL-DL-2342-20270429",
+        "ATL-LIM-DL-151-20270429"
+      ]
+    },
+    {
+      "name": "Air France, Delta",
+      "price": "€1870",
+      "departure": "10:25 AM on Thu, Apr 29",
+      "arrival": "9:55 PM on Thu, Apr 29",
+      "duration": "18 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "ATL"
+      ],
+      "segments": [
+        "CDG-ATL-AF-30-20270429",
+        "ATL-LIM-DL-151-20270429"
+      ]
+    },
+    {
+      "name": "Aeromexico",
+      "price": "€2892",
+      "departure": "2:55 PM on Thu, Apr 29",
+      "arrival": "4:45 PM on Fri, Apr 30",
+      "duration": "32 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MEX"
+      ],
+      "segments": [
+        "CDG-MEX-AM-6-20270429",
+        "MEX-LIM-AM-46-20270430"
+      ]
+    },
+    {
+      "name": "Air France, LATAM",
+      "price": "€3540",
+      "departure": "11:20 PM on Thu, Apr 29",
+      "arrival": "4:30 PM on Fri, Apr 30",
+      "duration": "24 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "SCL"
+      ],
+      "segments": [
+        "CDG-SCL-AF-406-20270429",
+        "SCL-LIM-LA-640-20270430"
+      ]
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€4137",
+      "departure": "11:20 AM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "20 hr 30 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-FRA-LH-1045-20270429",
+        "FRA-BOG-LH-542-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€4137",
+      "departure": "11:20 AM on Thu, Apr 29",
+      "arrival": "1:45 AM on Fri, Apr 30",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-FRA-LH-1045-20270429",
+        "FRA-BOG-LH-542-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "Price unavailable",
+      "departure": "10:25 AM on Thu, Apr 29",
+      "arrival": "12:50 AM on Fri, Apr 30",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "CDG-FRA-LH-1043-20270429",
+        "FRA-BOG-LH-542-20270429",
+        "BOG-LIM-AV-103-20270429"
+      ]
+    }
+  ]
+}

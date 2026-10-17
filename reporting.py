@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from models import FlightOffer
-from utils import format_duration, get_transport_cost, get_arrival_transport_cost
+from utils import format_duration
 from display import (
     get_console,
     color_price,
@@ -67,7 +67,7 @@ def _render_dashboard(flights: list[FlightOffer]) -> Panel:
     fenetre_min = min(f.depart_date for f in flights)
     fenetre_max = max(f.retour_date for f in flights)
 
-    best_price = min(flights, key=lambda f: f.prix_total)
+    best_price = min(flights, key=lambda f: _prix_retenu(f))
     best_score = min(flights, key=lambda f: f.score)
     fastest_pool = [f for f in flights if f.duree_min > 0]
     fastest = min(fastest_pool, key=lambda f: f.duree_min) if fastest_pool else None
@@ -84,8 +84,8 @@ def _render_dashboard(flights: list[FlightOffer]) -> Panel:
     body.append(f"{n_st} ST", style="magenta")
     body.append("\n\n")
 
-    body.append("Meilleur prix total : ", style="bold")
-    body.append(f"€{best_price.prix_total:.0f}", style="green bold")
+    body.append("Meilleur prix retenu : ", style="bold")
+    body.append(f"€{_prix_retenu(best_price):.0f}", style="green bold")
     body.append(
         f"  ({best_price.from_airport} → {best_price.to_airport}, "
         f"{best_price.nuits} nuits)\n",
@@ -119,12 +119,29 @@ def _render_dashboard(flights: list[FlightOffer]) -> Panel:
 # TOP 30 par score
 # ─────────────────────────────────────────────────────────────────────
 
+def _prix_retenu(f) -> float:
+    """Le prix sur lequel le classement s'appuie réellement.
+
+    `prix_total` a été supprimé avec le coût d'acheminement : il valait
+    `prix_billet + transport`, donc `prix_billet` une fois les deux termes
+    retirés. Mais le remplacer par `prix_billet` aurait fait MENTIR les
+    colonnes : `prix_total` était recalculé depuis le prix RÉSERVABLE
+    (décision C1), alors que `prix_billet` garde toujours le prix affiché.
+    Une colonne annonçant le réservable aurait montré l'affiché, pendant que
+    le score, lui, reste calculé sur le réservable.
+
+    On retient donc le réservable quand un panneau a été lu, l'affiché
+    sinon — exactement l'assiette que `calculate_score` reçoit.
+    """
+    return f.prix_reservable or f.prix_billet
+
+
 def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
     rows = flights[:n]
     score_min = min(f.score for f in rows)
     score_max = max(f.score for f in rows)
-    total_min = min(f.prix_total for f in rows)
-    total_max = max(f.prix_total for f in rows)
+    total_min = min(_prix_retenu(f) for f in rows)
+    total_max = max(_prix_retenu(f) for f in rows)
     duree_pool = [f.duree_min for f in rows if f.duree_min > 0]
     duree_min = min(duree_pool) if duree_pool else 0
     duree_max = max(duree_pool) if duree_pool else 0
@@ -138,12 +155,11 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
     )
     table.add_column("#", justify="right")
     table.add_column("Score", justify="right")
-    table.add_column("Total", justify="right")
+    table.add_column("Retenu", justify="right")
     table.add_column("Billet", justify="right", style="dim")
     table.add_column("Réserv.", justify="right", style="bold green")
     table.add_column("Vendeur", justify="left", style="cyan")
     table.add_column("Bag.", justify="center")
-    table.add_column("Trans", justify="right", style="dim")
     table.add_column("Aller", justify="left")
     table.add_column("Retour", justify="left")
     table.add_column("N", justify="right", style="dim")
@@ -200,12 +216,11 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
         table.add_row(
             idx,
             color_score(f.score, score_min, score_max),
-            color_price(f.prix_total, total_min, total_max),
+            color_price(_prix_retenu(f), total_min, total_max),
             f.prix_str,
             f"{f.prix_reservable:.0f}" if f.prix_reservable else "—",
             f.vendeur or "—",
             bag,
-            f"+{f.transport_cost}€",
             aller,
             retour,
             str(f.nuits),
@@ -228,9 +243,9 @@ def _render_top_score(flights: list[FlightOffer], n: int = 30) -> Table:
 # ─────────────────────────────────────────────────────────────────────
 
 def _render_top_price(flights: list[FlightOffer], n: int = 15) -> Table:
-    rows = sorted(flights, key=lambda f: f.prix_total)[:n]
-    total_min = min(f.prix_total for f in rows)
-    total_max = max(f.prix_total for f in rows)
+    rows = sorted(flights, key=lambda f: _prix_retenu(f))[:n]
+    total_min = min(_prix_retenu(f) for f in rows)
+    total_max = max(_prix_retenu(f) for f in rows)
     duree_pool = [f.duree_min for f in rows if f.duree_min > 0]
     duree_min = min(duree_pool) if duree_pool else 0
     duree_max = max(duree_pool) if duree_pool else 0
@@ -242,7 +257,7 @@ def _render_top_price(flights: list[FlightOffer], n: int = 15) -> Table:
         padding=(0, 1),
     )
     table.add_column("#", justify="right")
-    table.add_column("Total", justify="right")
+    table.add_column("Retenu", justify="right")
     table.add_column("Billet", justify="right", style="dim")
     table.add_column("Réserv.", justify="right", style="bold green")
     table.add_column("Vendeur", justify="left", style="cyan")
@@ -271,7 +286,7 @@ def _render_top_price(flights: list[FlightOffer], n: int = 15) -> Table:
 
         table.add_row(
             str(i),
-            color_price(f.prix_total, total_min, total_max),
+            color_price(_prix_retenu(f), total_min, total_max),
             f.prix_str,
             # I1 — sans cette colonne, « Total » (basé réservable depuis C1)
             # et « Billet » (affiché) sont côte à côte sans rien pour combler
@@ -315,12 +330,12 @@ def _render_top_fastest(flights: list[FlightOffer], n: int = 10) -> Table:
 
     duree_min = min(f.duree_min for f in rows)
     duree_max = max(f.duree_min for f in rows)
-    total_min = min(f.prix_total for f in rows)
-    total_max = max(f.prix_total for f in rows)
+    total_min = min(_prix_retenu(f) for f in rows)
+    total_max = max(_prix_retenu(f) for f in rows)
 
     table.add_column("#", justify="right")
     table.add_column("Durée", justify="right")
-    table.add_column("Total", justify="right")
+    table.add_column("Retenu", justify="right")
     table.add_column("Aller", justify="left")
     table.add_column("AP↑", justify="center", style="bold cyan")
     table.add_column("AP↓", justify="center", style="bold cyan")
@@ -336,7 +351,7 @@ def _render_top_fastest(flights: list[FlightOffer], n: int = 10) -> Table:
         table.add_row(
             str(i),
             color_duration(f.duree_min, duree_min, duree_max),
-            color_price(f.prix_total, total_min, total_max),
+            color_price(_prix_retenu(f), total_min, total_max),
             aller,
             f.from_airport,
             f.to_airport,
@@ -360,12 +375,11 @@ def _render_arrival_stats(flights: list[FlightOffer]) -> Table:
     rows_data = []
     for ap, offers in by_arrival.items():
         min_billet = min(f.prix_billet for f in offers)
-        min_total = min(f.prix_total for f in offers)
+        min_total = min(_prix_retenu(f) for f in offers)
         durees = [f.duree_min for f in offers if f.duree_min > 0]
         min_duree = min(durees) if durees else 0
         rows_data.append({
             "ap": ap,
-            "trans": get_arrival_transport_cost(ap),
             "min_billet": min_billet,
             "min_total": min_total,
             "min_duree": min_duree,
@@ -381,7 +395,6 @@ def _render_arrival_stats(flights: list[FlightOffer]) -> Table:
         padding=(0, 1),
     )
     table.add_column("AP↓", style="bold cyan")
-    table.add_column("Trans.dest", justify="right", style="dim")
     table.add_column("Billet min", justify="right")
     # I1 — « TOTAL min » et « Billet min » viennent de MINIMA indépendants
     # (cf. commentaire plus haut) : même sur une seule ligne, les deux
@@ -394,7 +407,7 @@ def _render_arrival_stats(flights: list[FlightOffer]) -> Table:
     # aussi, un minimum indépendant, donc pas davantage réconciliable ligne à
     # ligne — un simple renommage est donc plus honnête qu'une colonne de plus
     # dans un tableau déjà dense.
-    table.add_column("TOTAL min (réserv.)", justify="right")
+    table.add_column("Retenu min", justify="right")
     table.add_column("Δ vs min", justify="right")
     table.add_column("Durée min", justify="right")
     table.add_column("Nb vols", justify="right", style="dim")
@@ -410,7 +423,6 @@ def _render_arrival_stats(flights: list[FlightOffer]) -> Table:
         )
         table.add_row(
             r["ap"],
-            f"+{r['trans']}€",
             f"€{r['min_billet']:.0f}",
             f"€{r['min_total']:.0f}",
             color_delta_pct(delta_pct),
@@ -431,12 +443,11 @@ def _render_departure_stats(flights: list[FlightOffer]) -> Table:
     rows_data = []
     for ap, offers in by_dep.items():
         min_billet = min(f.prix_billet for f in offers)
-        min_total = min(f.prix_total for f in offers)
+        min_total = min(_prix_retenu(f) for f in offers)
         durees = [f.duree_min for f in offers if f.duree_min > 0]
         min_duree = min(durees) if durees else 0
         rows_data.append({
             "ap": ap,
-            "trans": get_transport_cost(ap),
             "min_billet": min_billet,
             "min_total": min_total,
             "min_duree": min_duree,
@@ -452,12 +463,11 @@ def _render_departure_stats(flights: list[FlightOffer]) -> Table:
         padding=(0, 1),
     )
     table.add_column("AP↑", style="bold cyan")
-    table.add_column("Trans.", justify="right", style="dim")
     table.add_column("Billet min", justify="right")
     # I1 — même raisonnement que _render_arrival_stats ci-dessus : renommer
     # plutôt qu'ajouter une colonne « Réserv. min » qui resterait, elle aussi,
     # un minimum indépendant du « Billet min » de la même ligne.
-    table.add_column("TOTAL min (réserv.)", justify="right")
+    table.add_column("Retenu min", justify="right")
     table.add_column("Δ vs min", justify="right")
     table.add_column("Durée min", justify="right")
     table.add_column("Nb vols", justify="right", style="dim")
@@ -473,7 +483,6 @@ def _render_departure_stats(flights: list[FlightOffer]) -> Table:
         )
         table.add_row(
             r["ap"],
-            f"+{r['trans']}€",
             f"€{r['min_billet']:.0f}",
             f"€{r['min_total']:.0f}",
             color_delta_pct(delta_pct),
@@ -492,7 +501,7 @@ def _render_route_stats(flights: list[FlightOffer]) -> Table:
     rows_data = []
     for (dep, arr), offers in by_route.items():
         min_billet = min(f.prix_billet for f in offers)
-        min_total = min(f.prix_total for f in offers)
+        min_total = min(_prix_retenu(f) for f in offers)
         durees = [f.duree_min for f in offers if f.duree_min > 0]
         min_duree = min(durees) if durees else 0
         rows_data.append({
@@ -514,7 +523,7 @@ def _render_route_stats(flights: list[FlightOffer]) -> Table:
     table.add_column("Route", style="bold cyan")
     table.add_column("Billet min", justify="right")
     # I1 — même raisonnement que _render_arrival_stats ci-dessus.
-    table.add_column("TOTAL min (réserv.)", justify="right")
+    table.add_column("Retenu min", justify="right")
     table.add_column("Δ vs min", justify="right")
     table.add_column("Durée min", justify="right")
     table.add_column("Nb vols", justify="right", style="dim")
@@ -557,12 +566,12 @@ def _render_source_stats(flights: list[FlightOffer]) -> Table:
     )
     table.add_column("Source", justify="center")
     table.add_column("Nb vols", justify="right")
-    table.add_column("Min total", justify="right")
-    table.add_column("Moy total", justify="right")
+    table.add_column("Retenu min", justify="right")
+    table.add_column("Retenu moy", justify="right")
 
     for source, offers in by_source.items():
-        min_total = min(f.prix_total for f in offers)
-        avg_total = sum(f.prix_total for f in offers) / len(offers)
+        min_total = min(_prix_retenu(f) for f in offers)
+        avg_total = sum(_prix_retenu(f) for f in offers) / len(offers)
         table.add_row(
             source_badge(source),
             str(len(offers)),
@@ -580,7 +589,7 @@ def _render_source_stats(flights: list[FlightOffer]) -> Table:
 def _render_self_transfer_blocks(flights: list[FlightOffer]) -> list[Panel]:
     self_transfers = sorted(
         [f for f in flights if f.self_transfer],
-        key=lambda f: f.prix_total,
+        key=lambda f: _prix_retenu(f),
     )[:10]
 
     if not self_transfers:
@@ -601,23 +610,21 @@ def _render_self_transfer_blocks(flights: list[FlightOffer]) -> list[Panel]:
 
         body.append("💶 ", style="bold")
         body.append(f"{f.prix_billet:.0f}€ billet", style="cyan")
-        # I1 — le titre du panel annonce `prix_total`, calculé depuis
-        # `prix_reservable` (C1) et plus depuis `prix_billet` : sans cette
-        # branche, l'addition affichée ici (billet + transports) ne pouvait
-        # plus retomber sur le total du titre (676+30+20=726≠621 dans le cas
-        # relevé par la revue). Montrer le réservable et son vendeur rend la
-        # chaîne vérifiable à l'œil : billet → réservable (vendeur) + dep +
-        # dest = total. Sans vendeur, on n'a pas de panneau exploitable pour
-        # cette offre (cf. `apply_panels`) : l'addition retombe alors sur le
-        # prix affiché, comme avant cette branche.
+        # I1 — le titre du panel et cette ligne doivent concorder. Avant,
+        # le titre portait `prix_total` (recalculé depuis le réservable) et
+        # l'addition ne montrait que billet + transports : 676+30+20=726≠621
+        # dans le cas relevé par la revue. Le coût d'acheminement supprimé,
+        # il n'y a plus rien à additionner — la contradiction est devenue
+        # structurellement impossible. Montrer le réservable et son vendeur
+        # reste utile : la chaîne billet → réservable (vendeur) = retenu se
+        # vérifie à l'œil. Sans vendeur, aucun panneau n'est exploitable pour
+        # cette offre et l'on retombe sur le prix affiché.
         if f.prix_reservable and f.vendeur:
             body.append("  →  ", style="dim")
             body.append(f"{f.prix_reservable:.0f}€ réservable", style="bold green")
             body.append(f" ({f.vendeur})", style="cyan")
         body.append(
-            f"  +  {f.transport_cost}€ dep"
-            f"  +  {f.arrival_transport_cost}€ dest"
-            f"  =  {f.prix_total:.0f}€\n",
+            f"  =  {_prix_retenu(f):.0f}€\n",
             style="dim",
         )
 
@@ -634,7 +641,7 @@ def _render_self_transfer_blocks(flights: list[FlightOffer]) -> list[Panel]:
                 body.append(f"   • {line}\n", style="dim")
 
         title = (
-            f"#{i} · €{f.prix_total:.0f} total"
+            f"#{i} · €{_prix_retenu(f):.0f} retenu"
             f" · {f.from_airport} → {f.to_airport}"
             f" · {f.nuits} nuits"
         )

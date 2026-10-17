@@ -1,0 +1,2155 @@
+{
+  "cached_at": "2026-10-09T11:54:27.833145",
+  "current_price": "typical",
+  "flights": [
+    {
+      "name": "Air Europa",
+      "price": "€974",
+      "departure": "6:55 PM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "16 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-UX-1174-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"BRU-MAD-UX-1174-20270430\":{\"dep_time\":[18,55],\"arr_time\":[21,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":96889,\"layover_after_min\":140},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1247",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "16 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": true,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-602-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-602-20270430\":{\"dep_time\":[19,40],\"arr_time\":[22,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":118877,\"layover_after_min\":115},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Lufthansa, Air Canada",
+      "price": "€883",
+      "departure": "2:30 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "40 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1011-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Air Canada",
+      "price": "€908",
+      "departure": "11:55 AM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "43 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1009-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Canada",
+      "price": "€964",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "45 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "YUL"
+      ],
+      "segments": [
+        "BRU-YUL-AC-833-20270430",
+        "YUL-LIM-AC-88-20270501"
+      ],
+      "segment_facts": "{\"BRU-YUL-AC-833-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":465,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Air Canada\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Montréal-Pierre Elliott Trudeau International Airport\",\"legroom\":\"31 in\",\"co2_grams\":324162,\"layover_after_min\":1770},\"YUL-LIM-AC-88-20270501\":{\"dep_time\":[16,45],\"arr_time\":null,\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-02\",\"duration_min\":500,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Air Canada\",\"from_airport\":\"Montréal-Pierre Elliott Trudeau International Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":353321,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1067",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "19 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1067",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1088",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "25 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-598-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-598-20270430\":{\"dep_time\":[12,5],\"arr_time\":[14,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":\"BRU-MAD-LA-5416-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":122554,\"layover_after_min\":670},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1101",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Sat, May 1",
+      "duration": "43 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-CDG-SN-3633-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1101",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sun, May 2",
+      "duration": "47 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-CDG-SN-3633-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1109",
+      "departure": "10:45 AM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "24 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-UX-1172-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"BRU-MAD-UX-1172-20270430\":{\"dep_time\":[10,45],\"arr_time\":[13,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":96889,\"layover_after_min\":630},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1215",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "24 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-598-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-598-20270430\":{\"dep_time\":[12,5],\"arr_time\":[14,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":\"BRU-MAD-LA-5416-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":122554,\"layover_after_min\":670},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1228",
+      "departure": "3:30 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "21 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-1300-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-1300-20270430\":{\"dep_time\":[15,30],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Canadair RJ 1000\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"31 in\",\"co2_grams\":149070,\"layover_after_min\":365},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1228",
+      "departure": "3:30 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "22 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-1300-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-1300-20270430\":{\"dep_time\":[15,30],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Canadair RJ 1000\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"31 in\",\"co2_grams\":149070,\"layover_after_min\":465},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "10:05 PM on Fri, Apr 30",
+      "duration": "22 hr",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-604-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1235",
+      "departure": "4:55 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "24 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-SN-2095-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1235",
+      "departure": "4:55 PM on Fri, Apr 30",
+      "arrival": "4:30 PM on Sat, May 1",
+      "duration": "30 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-SN-2095-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€1254",
+      "departure": "6:55 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "28 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-UX-1174-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1290",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "20 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-604-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1290",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1290",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "21 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-602-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia",
+      "price": "€1300",
+      "departure": "3:30 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "33 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-1300-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-1300-20270430\":{\"dep_time\":[15,30],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Canadair RJ 1000\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"31 in\",\"co2_grams\":149070,\"layover_after_min\":1160},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1300",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "29 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-602-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-602-20270430\":{\"dep_time\":[19,40],\"arr_time\":[22,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":118877,\"layover_after_min\":910},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1304",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "18 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-604-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-604-20270430\":{\"dep_time\":[7,5],\"arr_time\":[9,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":122554,\"layover_after_min\":225},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Tap Air Portugal, LATAM",
+      "price": "€1352",
+      "departure": "5:55 AM on Fri, Apr 30",
+      "arrival": "12:45 AM on Sat, May 1",
+      "duration": "25 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LIS-TP-647-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, LATAM",
+      "price": "€1352",
+      "departure": "5:55 AM on Fri, Apr 30",
+      "arrival": "1:10 AM on Sat, May 1",
+      "duration": "26 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LIS-TP-647-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Aeromexico",
+      "price": "€1390",
+      "departure": "3:10 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "32 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1706-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€1402",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "23 hr 5 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1418",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "17 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-602-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-602-20270430\":{\"dep_time\":[19,40],\"arr_time\":[22,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":118877,\"layover_after_min\":215},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM",
+      "price": "€1481",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "16 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430",
+        "AMS-LIM-KL-743-20270430"
+      ],
+      "segment_facts": "{\"BRU-AMS-KL-1700-20270430\":{\"dep_time\":[6,10],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":50,\"aircraft\":\"Embraer 190\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Amsterdam Airport Schiphol\",\"legroom\":\"31 in\",\"co2_grams\":45533,\"layover_after_min\":175},\"AMS-LIM-KL-743-20270430\":{\"dep_time\":[9,55],\"arr_time\":[15,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":750,\"aircraft\":\"Boeing 777\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Amsterdam Airport Schiphol\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":597381,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM, Delta",
+      "price": "€1489",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "9:55 PM on Fri, Apr 30",
+      "duration": "22 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "British Airways, American",
+      "price": "€1516",
+      "departure": "10:45 AM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "24 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-BA-385-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Avianca",
+      "price": "€1533",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "21 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1535",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "28 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3731-20270430",
+        "MAD-LIM-IB-125-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3731-20270430\":{\"dep_time\":[20,55],\"arr_time\":[23,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":835},\"MAD-LIM-IB-125-20270501\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":515058,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Tap Air Portugal, LATAM",
+      "price": "€1547",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "10:45 AM on Sat, May 1",
+      "duration": "25 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LIS-TP-643-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1585",
+      "departure": "5:40 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "18 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3729-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3729-20270430\":{\"dep_time\":[17,40],\"arr_time\":[20,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":145,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":240},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, LATAM",
+      "price": "€1585",
+      "departure": "5:40 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "19 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3729-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3729-20270430\":{\"dep_time\":[17,40],\"arr_time\":[20,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":145,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":340},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM, Delta",
+      "price": "€1589",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "9:55 PM on Fri, Apr 30",
+      "duration": "22 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM",
+      "price": "€1595",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "14 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "BRU-AMS-KL-1702-20270430",
+        "AMS-LIM-KL-743-20270430"
+      ],
+      "segment_facts": "{\"BRU-AMS-KL-1702-20270430\":{\"dep_time\":null,\"arr_time\":[8,55],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":55,\"aircraft\":\"Embraer 175\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Amsterdam Airport Schiphol\",\"legroom\":\"29 in\",\"co2_grams\":54495,\"layover_after_min\":60},\"AMS-LIM-KL-743-20270430\":{\"dep_time\":[9,55],\"arr_time\":[15,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":750,\"aircraft\":\"Boeing 777\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Amsterdam Airport Schiphol\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":597381,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€1607",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "10:25 PM on Fri, Apr 30",
+      "duration": "22 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-604-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "United",
+      "price": "€1640",
+      "departure": "11:10 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "24 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-EWR-UA-995-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "United",
+      "price": "€1644",
+      "departure": "11:10 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "24 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-EWR-UA-995-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Delta",
+      "price": "€1689",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "9:55 PM on Fri, Apr 30",
+      "duration": "20 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1702-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1701",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "22 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3727-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3727-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,45],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":145,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":440},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1710",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "27 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3721-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":140,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":735},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, LATAM",
+      "price": "€1710",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "28 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3721-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":140,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":835},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM, Avianca",
+      "price": "€1768",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "19 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1702-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1869",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-SN-3731-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "British Airways, Iberia",
+      "price": "€1914",
+      "departure": "5:00 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "19 hr 30 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-BA-387-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "British Airways, Iberia",
+      "price": "€1914",
+      "departure": "5:00 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "19 hr 30 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-BA-387-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2071",
+      "departure": "9:55 AM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "31 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-SN-2093-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€2214",
+      "departure": "10:45 AM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "37 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-UX-1172-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2317",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "22 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2317",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "23 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Aeromexico",
+      "price": "€2436",
+      "departure": "10:25 AM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "37 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1704-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2915",
+      "departure": "6:25 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Sat, May 1",
+      "duration": "45 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-CDG-SN-3631-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€3106",
+      "departure": "6:55 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "52 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-UX-1174-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, SWISS, LATAM",
+      "price": "€3433",
+      "departure": "6:10 PM on Fri, Apr 30",
+      "arrival": "9:50 AM on Sat, May 1",
+      "duration": "22 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-ZRH-SN-2731-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "SWISS, LATAM",
+      "price": "€3433",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "9:50 AM on Sat, May 1",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-ZRH-LX-789-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "10:35 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "21 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1007-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "10:35 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "22 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1007-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "11:55 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "19 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1009-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "11:55 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1009-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Edelweiss Air, LATAM",
+      "price": "€3609",
+      "departure": "6:55 AM on Fri, Apr 30",
+      "arrival": "9:40 PM on Fri, Apr 30",
+      "duration": "21 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-ZRH-SN-2729-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa",
+      "price": "€974",
+      "departure": "6:55 PM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "16 hr 30 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-UX-1174-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"BRU-MAD-UX-1174-20270430\":{\"dep_time\":[18,55],\"arr_time\":[21,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":96889,\"layover_after_min\":140},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Lufthansa, Air Canada",
+      "price": "€883",
+      "departure": "2:30 PM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "40 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1011-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Air Canada",
+      "price": "€908",
+      "departure": "11:55 AM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "43 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1009-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Canada",
+      "price": "€964",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "12:05 AM on Sun, May 2",
+      "duration": "45 hr 35 min",
+      "stops": 1,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "YUL"
+      ],
+      "segments": [
+        "BRU-YUL-AC-833-20270430",
+        "YUL-LIM-AC-88-20270501"
+      ],
+      "segment_facts": "{\"BRU-YUL-AC-833-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":465,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Air Canada\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Montréal-Pierre Elliott Trudeau International Airport\",\"legroom\":\"31 in\",\"co2_grams\":324162,\"layover_after_min\":1770},\"YUL-LIM-AC-88-20270501\":{\"dep_time\":[16,45],\"arr_time\":null,\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-02\",\"duration_min\":500,\"aircraft\":\"Airbus A330\",\"operating\":null,\"carrier_name\":\"Air Canada\",\"from_airport\":\"Montréal-Pierre Elliott Trudeau International Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":353321,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1067",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "19 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1067",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1088",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "25 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-598-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-598-20270430\":{\"dep_time\":[12,5],\"arr_time\":[14,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":\"BRU-MAD-LA-5416-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":122554,\"layover_after_min\":670},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1101",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Sat, May 1",
+      "duration": "43 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-CDG-SN-3633-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1101",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sun, May 2",
+      "duration": "47 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-CDG-SN-3633-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa",
+      "price": "€1109",
+      "departure": "10:45 AM on Fri, Apr 30",
+      "arrival": "4:25 AM on Sat, May 1",
+      "duration": "24 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-UX-1172-20270430",
+        "MAD-LIM-UX-175-20270430"
+      ],
+      "segment_facts": "{\"BRU-MAD-UX-1172-20270430\":{\"dep_time\":[10,45],\"arr_time\":[13,15],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Boeing 737MAX 8 Passenger\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":96889,\"layover_after_min\":630},\"MAD-LIM-UX-175-20270430\":{\"dep_time\":[23,45],\"arr_time\":[4,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-05-01\",\"duration_min\":700,\"aircraft\":\"Boeing 787\",\"operating\":null,\"carrier_name\":\"Air Europa\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":456825,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1215",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "24 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-598-20270430",
+        "MAD-LIM-LA-2485-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-598-20270430\":{\"dep_time\":[12,5],\"arr_time\":[14,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":\"BRU-MAD-LA-5416-20270430\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":122554,\"layover_after_min\":670},\"MAD-LIM-LA-2485-20270501\":{\"dep_time\":[1,45],\"arr_time\":[6,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":705,\"aircraft\":\"Boeing 787\",\"operating\":\"MAD-LIM-IB-6660-20270501\",\"carrier_name\":\"LATAM\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"32 in\",\"co2_grams\":526424,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1228",
+      "departure": "3:30 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "21 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-1300-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-1300-20270430\":{\"dep_time\":[15,30],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Canadair RJ 1000\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"31 in\",\"co2_grams\":149070,\"layover_after_min\":365},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1228",
+      "departure": "3:30 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "22 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-1300-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-1300-20270430\":{\"dep_time\":[15,30],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Canadair RJ 1000\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"31 in\",\"co2_grams\":149070,\"layover_after_min\":465},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1231",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "10:05 PM on Fri, Apr 30",
+      "duration": "22 hr",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-604-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1235",
+      "departure": "4:55 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "24 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-SN-2095-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1235",
+      "departure": "4:55 PM on Fri, Apr 30",
+      "arrival": "4:30 PM on Sat, May 1",
+      "duration": "30 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-SN-2095-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€1254",
+      "departure": "6:55 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "28 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-UX-1174-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1290",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "20 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-604-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1290",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, Avianca",
+      "price": "€1290",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "21 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-602-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia",
+      "price": "€1300",
+      "departure": "3:30 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "33 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-1300-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-1300-20270430\":{\"dep_time\":[15,30],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Canadair RJ 1000\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"31 in\",\"co2_grams\":149070,\"layover_after_min\":1160},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1300",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "29 hr 40 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-602-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-602-20270430\":{\"dep_time\":[19,40],\"arr_time\":[22,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":118877,\"layover_after_min\":910},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia",
+      "price": "€1304",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "6:20 PM on Fri, Apr 30",
+      "duration": "18 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-604-20270430",
+        "MAD-LIM-IB-125-20270430"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-604-20270430\":{\"dep_time\":[7,5],\"arr_time\":[9,35],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":122554,\"layover_after_min\":225},\"MAD-LIM-IB-125-20270430\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":569983,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Tap Air Portugal, LATAM",
+      "price": "€1352",
+      "departure": "5:55 AM on Fri, Apr 30",
+      "arrival": "12:45 AM on Sat, May 1",
+      "duration": "25 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LIS-TP-647-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Tap Air Portugal, LATAM",
+      "price": "€1352",
+      "departure": "5:55 AM on Fri, Apr 30",
+      "arrival": "1:10 AM on Sat, May 1",
+      "duration": "26 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LIS-TP-647-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Aeromexico",
+      "price": "€1390",
+      "departure": "3:10 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "32 hr 35 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1706-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€1402",
+      "departure": "12:05 PM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "23 hr 5 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-598-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Iberia, LATAM",
+      "price": "€1418",
+      "departure": "7:40 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "17 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-IB-602-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-IB-602-20270430\":{\"dep_time\":[19,40],\"arr_time\":[22,10],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Iberia\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"28 in\",\"co2_grams\":118877,\"layover_after_min\":215},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM",
+      "price": "€1481",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "16 hr 15 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430",
+        "AMS-LIM-KL-743-20270430"
+      ],
+      "segment_facts": "{\"BRU-AMS-KL-1700-20270430\":{\"dep_time\":[6,10],\"arr_time\":null,\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":50,\"aircraft\":\"Embraer 190\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Amsterdam Airport Schiphol\",\"legroom\":\"31 in\",\"co2_grams\":45533,\"layover_after_min\":175},\"AMS-LIM-KL-743-20270430\":{\"dep_time\":[9,55],\"arr_time\":[15,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":750,\"aircraft\":\"Boeing 777\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Amsterdam Airport Schiphol\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":597381,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM, Delta",
+      "price": "€1489",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "9:55 PM on Fri, Apr 30",
+      "duration": "22 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "British Airways, American",
+      "price": "€1516",
+      "departure": "10:45 AM on Fri, Apr 30",
+      "arrival": "4:10 AM on Sat, May 1",
+      "duration": "24 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-BA-385-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Avianca",
+      "price": "€1533",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "21 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1535",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "6:20 PM on Sat, May 1",
+      "duration": "28 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3731-20270430",
+        "MAD-LIM-IB-125-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3731-20270430\":{\"dep_time\":[20,55],\"arr_time\":[23,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":150,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":835},\"MAD-LIM-IB-125-20270501\":{\"dep_time\":[13,20],\"arr_time\":[18,20],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":720,\"aircraft\":\"Airbus A350\",\"operating\":\"MAD-LIM-LA-5392-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":515058,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Tap Air Portugal, LATAM",
+      "price": "€1547",
+      "departure": "3:55 PM on Fri, Apr 30",
+      "arrival": "10:45 AM on Sat, May 1",
+      "duration": "25 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LIS-TP-643-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1585",
+      "departure": "5:40 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "18 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3729-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3729-20270430\":{\"dep_time\":[17,40],\"arr_time\":[20,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":145,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":240},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, LATAM",
+      "price": "€1585",
+      "departure": "5:40 PM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "19 hr 50 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3729-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3729-20270430\":{\"dep_time\":[17,40],\"arr_time\":[20,5],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":145,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":340},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM, Delta",
+      "price": "€1589",
+      "departure": "6:10 AM on Fri, Apr 30",
+      "arrival": "9:55 PM on Fri, Apr 30",
+      "duration": "22 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1700-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM",
+      "price": "€1595",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "3:25 PM on Fri, Apr 30",
+      "duration": "14 hr 25 min",
+      "stops": 1,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "AMS"
+      ],
+      "segments": [
+        "BRU-AMS-KL-1702-20270430",
+        "AMS-LIM-KL-743-20270430"
+      ],
+      "segment_facts": "{\"BRU-AMS-KL-1702-20270430\":{\"dep_time\":null,\"arr_time\":[8,55],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":55,\"aircraft\":\"Embraer 175\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Amsterdam Airport Schiphol\",\"legroom\":\"29 in\",\"co2_grams\":54495,\"layover_after_min\":60},\"AMS-LIM-KL-743-20270430\":{\"dep_time\":[9,55],\"arr_time\":[15,25],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":750,\"aircraft\":\"Boeing 777\",\"operating\":null,\"carrier_name\":\"KLM\",\"from_airport\":\"Amsterdam Airport Schiphol\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":597381,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Iberia, American",
+      "price": "€1607",
+      "departure": "7:05 AM on Fri, Apr 30",
+      "arrival": "10:25 PM on Fri, Apr 30",
+      "duration": "22 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-IB-604-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "United",
+      "price": "€1640",
+      "departure": "11:10 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "24 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-EWR-UA-995-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "United",
+      "price": "€1644",
+      "departure": "11:10 AM on Fri, Apr 30",
+      "arrival": "5:05 AM on Sat, May 1",
+      "duration": "24 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-EWR-UA-995-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Delta",
+      "price": "€1689",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "9:55 PM on Fri, Apr 30",
+      "duration": "20 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1702-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1701",
+      "departure": "2:20 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "22 hr 10 min",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3727-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3727-20270430\":{\"dep_time\":[14,20],\"arr_time\":[16,45],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":145,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":440},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, Iberia",
+      "price": "€1710",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "27 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3721-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":140,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":735},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "Brussels Airlines, LATAM",
+      "price": "€1710",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "6:30 AM on Sat, May 1",
+      "duration": "28 hr",
+      "stops": 1,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [
+        "MAD"
+      ],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430",
+        "MAD-LIM-IB-121-20270501"
+      ],
+      "segment_facts": "{\"BRU-MAD-SN-3721-20270430\":{\"dep_time\":[9,30],\"arr_time\":[11,50],\"dep_date\":\"2027-04-30\",\"arr_date\":\"2027-04-30\",\"duration_min\":140,\"aircraft\":\"Airbus A320\",\"operating\":null,\"carrier_name\":\"Brussels Airlines\",\"from_airport\":\"Brussels Airport\",\"to_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"legroom\":\"29 in\",\"co2_grams\":136147,\"layover_after_min\":835},\"MAD-LIM-IB-121-20270501\":{\"dep_time\":null,\"arr_time\":[5,30],\"dep_date\":\"2027-05-01\",\"arr_date\":\"2027-05-01\",\"duration_min\":745,\"aircraft\":\"Airbus A330\",\"operating\":\"MAD-LIM-LA-1615-20270501\",\"carrier_name\":\"Iberia\",\"from_airport\":\"Adolfo Suárez Madrid-Barajas Airport\",\"to_airport\":\"New Jorge Chávez International Airport\",\"legroom\":\"31 in\",\"co2_grams\":674110,\"layover_after_min\":null}}"
+    },
+    {
+      "name": "KLM, Avianca",
+      "price": "€1768",
+      "departure": "8:00 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Fri, Apr 30",
+      "duration": "19 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1702-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€1869",
+      "departure": "8:55 PM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "20 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-SN-3731-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "British Airways, Iberia",
+      "price": "€1914",
+      "departure": "5:00 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "19 hr 30 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-BA-387-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "British Airways, Iberia",
+      "price": "€1914",
+      "departure": "5:00 PM on Fri, Apr 30",
+      "arrival": "5:30 AM on Sat, May 1",
+      "duration": "19 hr 30 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-BA-387-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2071",
+      "departure": "9:55 AM on Fri, Apr 30",
+      "arrival": "10:35 AM on Sat, May 1",
+      "duration": "31 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-LHR-SN-2093-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€2214",
+      "departure": "10:45 AM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "37 hr",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-UX-1172-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2317",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "22 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2317",
+      "departure": "9:30 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "23 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-SN-3721-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "KLM, Aeromexico",
+      "price": "€2436",
+      "departure": "10:25 AM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sat, May 1",
+      "duration": "37 hr 20 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-AMS-KL-1704-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Avianca",
+      "price": "€2915",
+      "departure": "6:25 AM on Fri, Apr 30",
+      "arrival": "8:50 PM on Sat, May 1",
+      "duration": "45 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-CDG-SN-3631-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Air Europa, Aeromexico",
+      "price": "€3106",
+      "departure": "6:55 PM on Fri, Apr 30",
+      "arrival": "4:45 PM on Sun, May 2",
+      "duration": "52 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+2",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-MAD-UX-1174-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, SWISS, LATAM",
+      "price": "€3433",
+      "departure": "6:10 PM on Fri, Apr 30",
+      "arrival": "9:50 AM on Sat, May 1",
+      "duration": "22 hr 40 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-ZRH-SN-2731-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "SWISS, LATAM",
+      "price": "€3433",
+      "departure": "7:25 PM on Fri, Apr 30",
+      "arrival": "9:50 AM on Sat, May 1",
+      "duration": "21 hr 25 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-ZRH-LX-789-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "10:35 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "21 hr 15 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1007-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "10:35 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "22 hr 10 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1007-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "11:55 AM on Fri, Apr 30",
+      "arrival": "12:50 AM on Sat, May 1",
+      "duration": "19 hr 55 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1009-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Lufthansa, Avianca",
+      "price": "€3439",
+      "departure": "11:55 AM on Fri, Apr 30",
+      "arrival": "1:45 AM on Sat, May 1",
+      "duration": "20 hr 50 min",
+      "stops": 2,
+      "arrival_time_ahead": "+1",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-FRA-LH-1009-20270430"
+      ],
+      "segment_facts": ""
+    },
+    {
+      "name": "Brussels Airlines, Edelweiss Air, LATAM",
+      "price": "€3609",
+      "departure": "6:55 AM on Fri, Apr 30",
+      "arrival": "9:40 PM on Fri, Apr 30",
+      "duration": "21 hr 45 min",
+      "stops": 2,
+      "arrival_time_ahead": "",
+      "delay": null,
+      "is_best": false,
+      "layover_codes": [],
+      "segments": [
+        "BRU-ZRH-SN-2729-20270430"
+      ],
+      "segment_facts": ""
+    }
+  ]
+}

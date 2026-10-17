@@ -1,6 +1,6 @@
 """Modèle de données unifié pour tous les scrapers"""
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, fields
 import csv
 import os
 
@@ -19,9 +19,6 @@ class FlightOffer:
     to_airport: str
     
     prix_billet: float
-    transport_cost: int
-    arrival_transport_cost: int
-    prix_total: float
     prix_str: str
     
     compagnies: str
@@ -92,29 +89,29 @@ def save_flights_to_csv(flights: list[FlightOffer], filepath: str):
 def load_flights_from_csv(filepath: str) -> list[FlightOffer]:
     if not os.path.exists(filepath):
         return []
-    
+
+    # Les colonnes inconnues sont IGNORÉES, contrairement au contrat JSON où
+    # elles sont une erreur. Un CSV est une archive d'un format passé, dont
+    # les colonnes périmées sont attendues ; un contrat est une requête
+    # présente, dont une clé inconnue signale un malentendu. Sans ce filtre,
+    # `FlightOffer(**row)` lève sur tout CSV écrit avant une suppression de
+    # champ — et tous ceux de `data/` portent les trois champs retirés.
+    connus = {f.name for f in fields(FlightOffer)}
+
     flights = []
     with open(filepath, "r", encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        for row in reader:
+        for brut in reader:
+            row = {k: v for k, v in brut.items() if k in connus}
             row["nuits"] = int(row["nuits"])
             row["prix_billet"] = float(row["prix_billet"])
-            row["transport_cost"] = int(row["transport_cost"])
-            row["arrival_transport_cost"] = int(row.get("arrival_transport_cost", 0))
-            # `or 0.0` couvre deux cas distincts : colonne absente (CSV
-            # antérieur à Phase 4) et colonne présente mais vide.
             row["prix_reservable"] = float(row.get("prix_reservable") or 0.0)
             row["baggage_penalty"] = float(row.get("baggage_penalty") or 0.0)
-            row["vendeur"] = row.get("vendeur", "")
-            row["booking_options"] = row.get("booking_options", "")
-            row["baggage_detail"] = row.get("baggage_detail", "")
-            row["segments"] = row.get("segments", "")
-            row["prix_total"] = float(row["prix_total"])
             row["duree_min"] = int(row["duree_min"])
             row["nb_escales"] = int(row["nb_escales"])
             row["is_best"] = row["is_best"] == "True"
             row["self_transfer"] = row["self_transfer"] == "True"
             row["score"] = float(row["score"])
             flights.append(FlightOffer(**row))
-    
+
     return flights

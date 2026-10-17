@@ -2,7 +2,15 @@
   "permissions": {
     "allow": [
       "Bash(uv run *)",
-      "Bash(git add *)"
+      "Bash(git add *)",
+      "Bash(awk -F',' 'NR>1{print $1}' data/final_ranking.csv)",
+      "Bash(python3 -c ' *)",
+      "Bash(python3 *)",
+      "WebFetch(domain:en.wikipedia.org)",
+      "Bash(grep -n '^#\\\\{1,3\\\\} ' docs/superpowers/specs/2026-05-10-calendar-picker-design.md)",
+      "Bash(grep -n '^#\\\\{1,3\\\\} ' docs/superpowers/specs/2026-05-07-rich-final-ranking-design.md)",
+      "Bash(git -c 'user.name=Victor DELEAU' commit -q -m ' *)",
+      "Bash(curl -s -G https://en.wikipedia.org/w/api.php --data-urlencode action=parse --data-urlencode 'page=Jorge Chávez International Airport' --data-urlencode prop=text --data-urlencode format=json --data-urlencode formatversion=2 -o lim_parse.json)"
     ]
   }
 }

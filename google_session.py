@@ -30,7 +30,10 @@ import argparse
 import asyncio
 import os
 import re
+import shutil
+import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 import fast_flights_patch as P  # noqa: F401  (patch des timeouts et du consent)
@@ -105,6 +108,118 @@ def _prix(ligne: str) -> int | None:
     return int(chiffres) if chiffres else None
 
 
+#: Firefox range ses cookies en SQLite NON CHIFFRÉ, là où Chrome sous Linux
+#: les chiffre avec une clé du trousseau. C'est ce qui rend cette voie possible.
+FIREFOX = Path.home() / ".mozilla" / "firefox"
+
+#: Les cookies qui attestent une session connectée. S'ils manquent, inutile
+#: d'aller plus loin : l'état produit ne vaudrait pas mieux que l'anonymat.
+MARQUEURS = {"SID", "HSID", "SSID", "APISID", "SAPISID",
+             "__Secure-1PSID", "__Secure-3PSID"}
+
+#: Firefox code le sameSite en entier ; Playwright l'attend en toutes lettres.
+_SAMESITE = {0: "None", 1: "Lax", 2: "Strict"}
+
+
+def _profil_firefox() -> Path | None:
+    """Le profil Firefox dont la base de cookies a été modifiée le plus
+    récemment — donc celui dont on se sert vraiment."""
+    bases = sorted(
+        (f for f in FIREFOX.glob("*/cookies.sqlite") if f.is_file()),
+        key=lambda f: f.stat().st_mtime, reverse=True,
+    )
+    return bases[0] if bases else None
+
+
+def depuis_firefox() -> int:
+    """Convertit les cookies Google de Firefox en état Playwright.
+
+    Pourquoi cette voie : Google refuse la connexion depuis un navigateur
+    piloté (« This browser or app may not be secure »), et aucun réglage de
+    furtivité n'y change rien — c'est la page de connexion elle-même qui
+    bloque. On ne se connecte donc PAS depuis l'automatisation : on réutilise
+    une session déjà ouverte dans le vrai navigateur.
+
+    Aucune valeur de cookie n'est affichée, et seuls les cookies `google.com`
+    sont lus — pas les 2 282 autres de la base.
+    """
+    source = _profil_firefox()
+    if source is None:
+        print(f"  aucun profil Firefox sous {FIREFOX}")
+        return 0
+
+    # Firefox tient un verrou sur sa base : on travaille sur une copie, et on
+    # emporte les journaux WAL sans lesquels la copie serait en retard.
+    with tempfile.TemporaryDirectory() as tmp:
+        copie = Path(tmp) / "cookies.sqlite"
+        shutil.copy2(source, copie)
+        for suffixe in ("-wal", "-shm"):
+            annexe = source.with_name(source.name + suffixe)
+            if annexe.exists():
+                shutil.copy2(annexe, copie.with_name(copie.name + suffixe))
+
+        db = sqlite3.connect(f"file:{copie}?mode=ro", uri=True)
+        lignes = db.execute(
+            "SELECT name, value, host, path, expiry, isSecure, isHttpOnly, "
+            "sameSite FROM moz_cookies "
+            "WHERE host LIKE '%google.com' AND originAttributes = ''"
+        ).fetchall()
+        db.close()
+
+    cookies, corrections = [], {}
+    for nom, valeur, hote, chemin, expiry, secure, http_only, same in lignes:
+        expires, correction = _expires(expiry)
+        if correction:
+            corrections.setdefault(correction, []).append((nom, repr(expiry)))
+        cookie = {
+            "name": nom, "value": valeur, "domain": hote, "path": chemin,
+            "expires": expires,
+            "httpOnly": bool(http_only), "secure": bool(secure),
+            "sameSite": _SAMESITE.get(same, "Lax"),
+        }
+        # Playwright refuse sameSite=None sur un cookie non sécurisé.
+        if cookie["sameSite"] == "None" and not cookie["secure"]:
+            cookie["sameSite"] = "Lax"
+        cookies.append(cookie)
+
+    # Les corrections sont ANNONCÉES, pas subies : la cause du refus n'était
+    # pas celle qu'on croyait, et c'est ce rapport qui la nommera. On montre
+    # le nom du cookie et sa date brute — jamais sa valeur, qui est le secret.
+    for cause, touches in corrections.items():
+        exemples = ", ".join(f"{n}={d}" for n, d in touches[:3])
+        print(f"  expiration {cause} : {len(touches)} cookie(s) normalisé(s)"
+              f" — {exemples}")
+
+    # Garde-fou dur : Playwright rejette l'état ENTIER sur un seul
+    # enregistrement mal formé, et l'erreur remonte sur `new_context`, loin du
+    # coupable. Mieux vaut refuser ici, en nommant la ligne fautive.
+    invalides = [(c["name"], c["expires"]) for c in cookies
+                 if not (c["expires"] == -1 or c["expires"] > 0)]
+    if invalides:
+        print(f"  ANOMALIE : {len(invalides)} cookie(s) encore hors des bornes "
+              f"admises après normalisation :")
+        for nom, exp in invalides[:5]:
+            print(f"    {nom} → {exp!r} ({type(exp).__name__})")
+        return 0
+
+    presents = MARQUEURS & {c["name"] for c in cookies}
+    print(f"  profil   : {source.parent.name}")
+    print(f"  cookies  : {len(cookies)} pour google.com")
+    print(f"  session  : {len(presents)}/{len(MARQUEURS)} marqueurs présents")
+    if len(presents) < 3:
+        print("  → pas de session connectée dans ce profil ; rien à enregistrer.")
+        return 0
+
+    import json
+
+    ETAT.parent.mkdir(parents=True, exist_ok=True)
+    ETAT.write_text(json.dumps({"cookies": cookies, "origins": []}),
+                    encoding="utf-8")
+    os.chmod(ETAT, 0o600)
+    print(f"  état enregistré : {ETAT}  (0600)")
+    return len(cookies)
+
+
 async def capturer() -> None:
     """Ouvre un navigateur VISIBLE et attend que tu te connectes toi-même."""
     ETAT.parent.mkdir(parents=True, exist_ok=True)
@@ -137,13 +252,13 @@ async def verifier() -> int:
         return -1
 
     async with async_playwright() as p:
-        navigateur, ctx = await _contexte(p, visible=False, etat=ETAT)
+        navigateur, ctx = await _contexte(p, visible=True, etat=ETAT)
         html = None
         for essai in range(3):
             page = await ctx.new_page()
             try:
                 await page.goto(URL_TEMOIN, timeout=45000)
-                await page.locator(PANEL_READY).first.wait_for(timeout=35000)
+                await page.locator(PANEL_READY).first.wait_for(timeout=90000)
                 await asyncio.sleep(2.5)
                 html = await page.content()
                 break
@@ -185,12 +300,37 @@ def main() -> None:
     parseur = argparse.ArgumentParser(description=__doc__)
     parseur.add_argument("--check", action="store_true",
                          help="vérifier l'état existant sans recapturer")
+    parseur.add_argument("--from-firefox", action="store_true",
+                         help="reprendre la session déjà ouverte dans Firefox "
+                              "(Google refuse la connexion depuis un "
+                              "navigateur piloté)")
     args = parseur.parse_args()
 
-    if not args.check:
+    if args.from_firefox:
+        if not depuis_firefox():
+            sys.exit(1)
+    elif not args.check:
         asyncio.run(capturer())
     code = asyncio.run(verifier())
     sys.exit(0 if code > VENDEURS_ANONYME else 1)
+
+
+
+
+
+_EXPIRES_MAX = 2**31 - 1
+
+
+def _expires(brut):
+    try:
+        v = int(brut)
+    except (TypeError, ValueError, OverflowError):
+        return -1.0, "illisible"
+    if v <= 0:
+        return -1.0, "nulle ou negative"
+    if v > _EXPIRES_MAX:
+        return float(_EXPIRES_MAX), "au-dela de 2038"
+    return float(v), None
 
 
 if __name__ == "__main__":

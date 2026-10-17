@@ -49,8 +49,7 @@ def offer(**overrides):
         source="google_flights", depart_date=D1, depart_jour="Wed",
         retour_date=D2, retour_jour="Fri", nuits=23,
         from_airport="MAD", to_airport="LIM",
-        prix_billet=676.0, transport_cost=0, arrival_transport_cost=0,
-        prix_total=676.0, prix_str="€676", compagnies="Plus Ultra",
+        prix_billet=676.0, prix_str="€676", compagnies="Plus Ultra",
         escale="Nonstop", duree_min=730, duree_fmt="12h10", nb_escales=0,
         score=676.0,
     )

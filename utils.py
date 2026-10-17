@@ -5,8 +5,8 @@ from datetime import date, datetime, timedelta
 from config import (
     START_DATE, END_DATE, TRIP_DURATIONS,
     ALLOWED_DEPARTURE_WEEKDAYS, ALLOWED_RETURN_WEEKDAYS,
-    DEPARTURE_AIRPORTS, DEPARTURE_AIRPORTS_COST,
-    ARRIVAL_AIRPORTS, ARRIVAL_AIRPORTS_TRANSPORT_COST,
+    DEPARTURE_AIRPORTS,
+    ARRIVAL_AIRPORTS,
     COST_PER_HOUR_OVER_REF, DURATION_REFERENCE_HOURS,
     COST_PER_EXTRA_STOP, SELF_TRANSFER_PENALTY,
 )
@@ -146,14 +146,6 @@ def derive_layover_minutes(before, after) -> int | None:
     return minutes if minutes >= 0 else None
 
 
-def get_transport_cost(dep_airport: str) -> int:
-    return DEPARTURE_AIRPORTS_COST.get(dep_airport, 0)
-
-
-def get_arrival_transport_cost(arrival_airport: str) -> int:
-    return ARRIVAL_AIRPORTS_TRANSPORT_COST.get(arrival_airport, 0)
-
-
 #: Ce que chaque valeur de BAGGAGE_REQUIREMENT implique d'emporter.
 #: « checked » inclut le cabine : personne ne voyage avec une soute et rien en
 #: cabine. L'hypothèse est ici explicite plutôt que tacite.
@@ -229,35 +221,35 @@ def min_layover_minutes() -> int:
 
 
 def calculate_score(
-    prix: float, duree_min: int, escales: int,
-    dep_airport: str, arrival_airport: str = None,
-    self_transfer: bool = False,
-    baggage_penalty: float = 0.0,
+    prix: float, duree_min: int, escales: int, *,
+    self_transfer: bool = False, baggage_penalty: float = 0.0,
 ) -> float:
-    """Coût généralisé, tout en euros.
+    """Coût généralisé d'un VOL, tout en euros.
 
-    `prix` reçoit le prix RÉSERVABLE dès qu'un panneau a été lu, sinon le prix
-    affiché par Google. `baggage_penalty` est déjà sommée sur les directions de
-    l'offre par `compute_baggage_penalty` — ici c'est un coût de plus, au même
-    titre que `transport_cost`. Sa valeur par défaut neutre est ce qui permet
-    aux sites d'appel antérieurs à Phase 4 de rester inchangés.
+    `prix` reçoit le prix RÉSERVABLE dès qu'un panneau a été lu, sinon le
+    prix affiché par Google. `baggage_penalty` est déjà sommée sur les
+    directions de l'offre par `compute_baggage_penalty`.
+
+    Ne dépend PLUS de l'aéroport : `dep_airport` et `arrival_airport` ne
+    servaient qu'aux deux recherches de coût d'acheminement, supprimées
+    parce qu'en choisissant ses aéroports de départ l'utilisateur déclare
+    déjà qu'ils sont à sa portée. Les deux arguments étaient donc morts.
+
+    Les paramètres restants sont en mots-clés OBLIGATOIRES : un appel
+    antérieur qui passait `dep_airport` en quatrième position positionnelle
+    doit échouer bruyamment, pas glisser sa valeur dans `self_transfer`.
     """
-    if prix == float('inf'):
-        return float('inf')
+    if prix == float("inf"):
+        return float("inf")
 
     duree_h = duree_min / 60
-
-    duree_penalty = max(0, (duree_h - DURATION_REFERENCE_HOURS) * COST_PER_HOUR_OVER_REF)
+    duree_penalty = max(
+        0, (duree_h - DURATION_REFERENCE_HOURS) * COST_PER_HOUR_OVER_REF)
     escale_penalty = max(0, escales - 1) * COST_PER_EXTRA_STOP
-    transport_cost = get_transport_cost(dep_airport)
-    arrival_cost = get_arrival_transport_cost(arrival_airport) if arrival_airport else 0
     self_transfer_pen = SELF_TRANSFER_PENALTY if self_transfer else 0
 
-    return (
-        prix + duree_penalty + escale_penalty +
-        transport_cost + arrival_cost + self_transfer_pen +
-        baggage_penalty
-    )
+    return (prix + duree_penalty + escale_penalty + self_transfer_pen
+            + baggage_penalty)
 
 
 def generate_combinations() -> list[tuple]:
