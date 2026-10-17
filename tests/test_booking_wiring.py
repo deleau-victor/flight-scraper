@@ -903,3 +903,74 @@ def test_aucun_panneau_appauvri_ne_produit_aucune_ligne(monkeypatch, capsys):
 
     m.enrich_with_booking_panels(rendues, type("R", (), {"baggage": "checked"})())
     assert "appauvri" not in capsys.readouterr().out
+
+
+# ============ le plancher d'enrichissement, rapporté par cause ============
+
+def _passe_enrichissement(monkeypatch, rendues):
+    """Lance `enrich_with_booking_panels` avec un enrichissement factice."""
+    import config
+    import main as m
+
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+
+    async def faux(*a, **k):
+        return rendues, []
+    monkeypatch.setattr(
+        "scrapers.booking_enrichment.enrich_offers_async", faux)
+    m.enrich_with_booking_panels(
+        rendues, type("R", (), {"baggage": "checked"})())
+
+
+def test_le_plancher_est_rapporte_par_cause(monkeypatch, capsys):
+    """« 12 sur 73 » ne dit pas quoi corriger ; « 6 chaînes absentes, 8
+    reprises appauvri, 4 reprises timeout » le dit.
+
+    Le critère d'acceptation l'exige : une offre perdue en silence est un
+    échec, même si le taux global est bon.
+    """
+    import fast_flights_patch as ffp
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement",
+                        {"absente": 6, "ambigue": 2})
+    monkeypatch.setattr(bp, "_reprises", {"appauvri": 8, "timeout": 4})
+
+    _passe_enrichissement(monkeypatch, [_offre_min(500.0, "eDreams"),
+                                        _offre_min(600.0)])
+    texte = capsys.readouterr().out
+
+    assert "6" in texte and "absente" in texte, texte
+    assert "2" in texte and "ambigue" in texte, texte
+    assert "8" in texte and "appauvri" in texte, texte
+    assert "4" in texte and "timeout" in texte, texte
+
+
+def test_un_plancher_nul_ne_produit_aucune_ligne(monkeypatch, capsys):
+    """Le silence est l'information : une ligne « 0 partout » à chaque run
+    rejoindrait le bruit qu'on a retiré."""
+    import fast_flights_patch as ffp
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(bp, "_reprises", {})
+    monkeypatch.setattr(bp, "_session_inoperante_count", 0)
+
+    _passe_enrichissement(monkeypatch, [_offre_min(500.0, "eDreams")])
+    texte = capsys.readouterr().out
+    assert "plancher" not in texte, texte
+
+
+def test_le_denominateur_est_le_classement_entier(monkeypatch, capsys):
+    """Depuis que la coupe a disparu, « N/M » compare les panneaux LUS au
+    classement entier — pas à une coupe qui n'existe plus."""
+    import fast_flights_patch as ffp
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(bp, "_reprises", {})
+
+    rendues = [_offre_min(500.0, "eDreams")] + [_offre_min(600.0 + i)
+                                                for i in range(4)]
+    _passe_enrichissement(monkeypatch, rendues)
+    assert "💳 1/5" in capsys.readouterr().out

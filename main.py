@@ -110,6 +110,22 @@ def enrich_with_booking_panels(final: list, request) -> list:
         print(f"📉 {appauvris} panneau(x) appauvri(s) rencontré(s) — à ~20 % "
               f"de variance c'est attendu ; ne soupçonner la session que si "
               f"ce nombre approche les {demandes} lectures demandées.")
+
+    # Le PLANCHER, par cause. « 12 sur 73 » ne dit pas quoi corriger ;
+    # « 6 chaînes absentes, 8 reprises appauvri, 4 reprises timeout » le
+    # dit. Une offre perdue en silence est un échec du critère
+    # d'acceptation, même si le taux global est bon.
+    import fast_flights_patch
+
+    postes = [
+        f"{n} chaîne(s) {cause}"
+        for cause, n in sorted(fast_flights_patch.chaines_sans_appariement().items())
+    ] + [
+        f"{n} reprise(s) {cause}"
+        for cause, n in sorted(booking_panel.reprises_de_panneau().items())
+    ]
+    if postes:
+        print(f"📉 plancher : {', '.join(postes)}")
     return enriched
 
 
