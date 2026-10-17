@@ -163,3 +163,30 @@ async def cliquer_playwright(page, index: int, *, delai_ms: int = 6000):
         if _est_vendeur(url):
             return url
     return None
+
+
+async def capturer_pour_url(
+    url: str, *, ouvrir, cliquer, maintenant,
+) -> tuple[list[LienVendeur], list[str]]:
+    """Capture les liens d'un panneau en ouvrant SA PROPRE page.
+
+    La spec justifiait l'économie du mécanisme en supposant que la passe
+    d'enrichissement laissait sa page ouverte. C'est faux :
+    `fetch_html_async` ferme son contexte dès qu'il a rendu le HTML, et la
+    page n'existe plus au moment où l'on voudrait cliquer.
+
+    Capturer les liens coûte donc **un chargement de page en plus par
+    offre**, pas seulement des clics. C'est exactement ce que la spec
+    avait écarté sous le nom de « passe séparée » — mais elle l'écartait
+    au motif que la page survivait, ce qui n'est pas le cas.
+
+    Un échec de chargement ne coûte que les liens : l'offre garde son
+    prix et son classement.
+    """
+    try:
+        page = await ouvrir(url)
+    except Exception as exc:
+        return [], [f"lien:irrecuperable — panneau injoignable "
+                    f"({type(exc).__name__})"]
+    return await capturer_liens(
+        page, cliquer=lambda i: cliquer(page, i), maintenant=maintenant)

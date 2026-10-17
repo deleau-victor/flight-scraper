@@ -153,3 +153,58 @@ def test_un_morceau_abime_est_ignore_sans_lever():
     from scrapers.ota_links import parse_liens
 
     assert parse_liens("ceci-nest-pas-un-lien") == ()
+
+
+# ============ la couture de production ============
+
+async def test_le_capteur_de_production_ouvre_sa_propre_page():
+    """La page du panneau n'existe PLUS au moment de cliquer.
+
+    La spec justifiait l'économie du mécanisme en supposant que la passe
+    d'enrichissement laissait sa page ouverte. C'est faux :
+    `fetch_html_async` ferme son contexte dès qu'il a rendu le HTML.
+    Capturer les liens coûte donc un chargement de page EN PLUS par
+    offre — pas seulement des clics.
+
+    `capturer_pour_url` l'assume : elle ouvre sa page, capture, et ferme.
+    """
+    from scrapers.ota_links import capturer_pour_url
+
+    ouvertures = []
+
+    async def ouvrir(url):
+        ouvertures.append(url)
+
+        class _Page:
+            async def vendeurs(self):
+                return ["eDreams", "Gotogate"]
+        return _Page()
+
+    async def cliquer(page, i):
+        return f"https://v{i}.fr/b"
+
+    liens, avertissements = await capturer_pour_url(
+        "https://www.google.com/travel/flights/booking?tfs=XYZ",
+        ouvrir=ouvrir, cliquer=cliquer,
+        maintenant=lambda: "2027-04-28T10:00:00")
+
+    assert ouvertures == [
+        "https://www.google.com/travel/flights/booking?tfs=XYZ"]
+    assert [l.vendeur for l in liens] == ["eDreams", "Gotogate"]
+    assert avertissements == []
+
+
+async def test_une_page_qui_ne_s_ouvre_pas_ne_coute_que_ses_liens():
+    """Le chargement peut échouer comme n'importe quelle lecture : l'offre
+    garde son prix, elle perd son raccourci."""
+    from scrapers.ota_links import capturer_pour_url
+
+    async def ouvrir(url):
+        raise TimeoutError("panneau injoignable")
+
+    liens, avertissements = await capturer_pour_url(
+        "https://x", ouvrir=ouvrir, cliquer=None,
+        maintenant=lambda: "2027-04-28T10:00:00")
+
+    assert liens == []
+    assert any("lien:irrecuperable" in w for w in avertissements)
