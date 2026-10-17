@@ -242,3 +242,88 @@ classique, et c'est une promesse à tenir.
 panneau ne lisent que l'en-US. On interroge en `hl=en-US`, donc c'est sans
 effet — mais le contrat porte désormais des paramètres de recherche, et rien
 n'y porte la locale : elle reste en déploiement (`BOOKING_PANEL_LOCALE`).
+
+---
+
+## Le run d'intégration a eu lieu (2026-10-17)
+
+Le run réseau complet, seule couverture des cinq orchestrateurs, a tourné
+14 min 40 s. **Il a rendu 2 offres sur 55.** Le scraping, lui, avait
+fonctionné : 84 offres Google et 22 self-transfer étaient sur le disque. La
+perte était entièrement dans la dernière étape, et elle tenait à trois
+défauts composés.
+
+**Le profil persistant partagé était à moi** (`a4020a5`).
+`launch_persistent_context` prend un verrou **exclusif** sur le répertoire
+qu'on lui donne, et il y **écrit**. À quatre workers sur un profil unique,
+trois contextes sur quatre échouaient — 25 occurrences de « Firefox is
+already running », 23 panneaux perdus. Deux effets de bord que la sonde
+séquentielle de la veille ne pouvait pas montrer : le profil préparé par
+l'utilisateur était passé de 7 à 51 fichiers et 41 Mo, et un run tué y
+laissait un verrou qui faisait échouer le suivant. Ce verrou est un lien
+symbolique **pendant** (`lock -> hôte:+pid`), donc `os.path.exists` rend
+`False` sur une entrée bien présente : un nettoyage naïf ne l'aurait pas vu.
+
+**Un profil préparé est une source, pas un plan de travail.** C'est la leçon
+de conception, et elle vaut au-delà de ce cas : tout artefact que
+l'utilisateur fabrique à la main et confie au programme doit être traité en
+lecture seule, parce qu'il n'est pas reproductible.
+
+**L'échec partiel était pire que l'échec total.** `main` ne se protégeait que
+du cas « aucun panneau lu » (`if not enriched: return final`). Deux succès
+suffisaient donc à écarter les 53 autres offres, là où zéro succès les aurait
+toutes rendues. Une garde qui ne couvre que le cas extrême transforme une
+panne partielle en catastrophe, et c'est le genre d'asymétrie qu'aucun test
+unitaire ne soulève : il faut un run réel pour la voir.
+
+**Le filtre coupable venait d'un correctif bien intentionné.** Le commit
+`22fd5b0`, « survive a transient pinning failure instead of losing the
+batch », gardait l'offre **enrichie** et non l'offre : son test affirmait
+explicitement « ne rendre que les offres enrichies », au motif qu'un tableau
+mêlant prix affichés et prix réservables serait malhonnête. L'argument était
+juste sur la provenance et faux sur la conclusion — une offre non enrichie est
+classée sur son prix **affiché**, donc sur son pire cas, et ne peut être que
+sous-estimée, jamais survendue. Le biais penche du côté qui ne trompe pas.
+
+**La coupe top-N borne le coût réseau, pas la sortie.** Les 30 offres hors
+coupe n'étaient jamais réattachées, donc 55 devenaient 25 **même quand tout
+réussissait**. L'avertissement `coupe-top-N` doit rester calculé avant le
+réattachement : il compare finalistes et reste, et perdrait son sens sur une
+liste où les deux sont mêlés.
+
+**Une assertion de tri peut être vraie par construction.** Mon premier test du
+tri final était vacueux : `select_finalists` trie, donc finalistes-puis-reste
+est déjà croissant. Le tri ne s'observe que lorsqu'un finaliste **double** un
+finaliste mieux classé au départ — exactement le cas qui motive toute la
+passe, l'offre qui décroche sa remise OTA passant devant celle dont le panneau
+a échoué. Trouvé par mutation, pas par relecture.
+
+**Ce qui restait non couvert l'était vraiment.** Le compteur
+« N offres enrichies » n'avait aucun test : le réattachement du reste l'aurait
+fait annoncer « 55/25 », et le signal « aucun panneau lisible » devenait
+inatteignable. Les tests de câblage remplacent cette fonction par une lambda,
+donc rien ne défendait son arithmétique.
+
+### Ce que le run dit encore, et qui n'est pas corrigé
+
+**`profil:inopérant` a été émis.** Même les panneaux lus ont rendu le gabarit
+appauvri : les deux offres classées montrent `Réserv. == Billet`, donc aucune
+remise OTA. La session du profil avait probablement expiré. À revérifier au
+prochain run, puisque la cause pouvait aussi être le verrou.
+
+**`Réserv.` est une colonne qui peut mentir.** Quand aucun panneau n'est lu,
+le module **recopie** le prix affiché dans `prix_reservable` (c'est le sens de
+l'avertissement « prix affiché conservé »). La colonne affiche donc un nombre
+qui n'a jamais été lu sur un panneau. C'est `vendeur`, vide, qui porte la
+provenance — le classement reste juste, mais la table se lit mal. Non corrigé.
+
+**Phase 0 a produit ~80 timeouts** sur ses sondes leg-1 (44 passerelles ×
+5 départs, 12 s de plafond). Comportement préexistant, non régressé, mais il
+domine la console et aucune statistique ne le résume.
+
+**La stratégie du self-transfer cherche des allers simples.** Relevé par le
+propriétaire sur ce run : pour CDG→MAD→LIM, le constructeur lance quatre
+recherches **one-way** là où deux **aller-retour** (CDG↔MAD, MAD↔LIM) seraient
+moins chères sur les compagnies classiques et jamais plus chères sur les
+low-cost, tout en divisant par deux le coût réseau de la phase et le nombre de
+billets à réserver. Changement de stratégie, pas correction : à brainstormer.
