@@ -14,7 +14,6 @@ sans éditer son fichier.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import date
 
@@ -43,7 +42,7 @@ class UnsupportedSearch(Exception):
             f"encore. Rien à corriger de votre côté.")
 
 
-def _parser() -> argparse.ArgumentParser:
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="main.py",
         description="Recherche de vols. Les critères viennent d'un contrat "
@@ -76,22 +75,17 @@ def build_request(argv: list[str]) -> SearchRequest:
     `--search` manquant sort par `SystemExit(2)`, via `argparse` : c'est une
     erreur d'usage et non une requête invalide, et le code est le même.
     """
-    args = _parser().parse_args(argv)
+    args = parser().parse_args(argv)
 
-    chemin = args.search
-    try:
-        brut = json.loads(open(chemin, encoding="utf-8").read())
-    except OSError as e:
-        raise SearchRequestError([f"{chemin} : illisible ({e.strerror})"])
-    except json.JSONDecodeError as e:
-        raise SearchRequestError(
-            [f"{chemin} : JSON mal formé ligne {e.lineno} ({e.msg})"])
+    # UN seul chargeur, celui de `SearchRequest` : cette fonction avait sa
+    # propre copie, et c'est elle qui avait perdu le garde sur un contrat qui
+    # n'est pas un objet JSON.
+    brut = SearchRequest.load_contract(args.search)
 
-    if isinstance(brut, dict):
-        for attribut, cle in _SURCHARGES.items():
-            valeur = getattr(args, attribut)
-            if valeur is not None:
-                brut[cle] = valeur
+    for attribut, cle in _SURCHARGES.items():
+        valeur = getattr(args, attribut)
+        if valeur is not None:
+            brut[cle] = valeur
 
     request = SearchRequest.from_dict(brut)
 

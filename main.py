@@ -118,8 +118,9 @@ def _run_phase1_then_phase2(request) -> list:
           f"(top-{TOP_COMBOS_PHASE2}/route après filtre weekday/durée/prix)")
 
     if not combos:
-        print("⚠️  0 combo après filtrage. Vérifie ALLOWED_DEPARTURE_WEEKDAYS, "
-              "ALLOWED_RETURN_WEEKDAYS, TRIP_DURATIONS, MIN/MAX_PRICE.")
+        print("⚠️  0 combo après filtrage. Vérifie, dans ton contrat : "
+              "legs[].weekdays, legs[].nights, min_price/max_price, "
+              "et la fenêtre departure_from/departure_to.")
         return []
 
     return run_google_flights_scraper(request, combos_override=combos)
@@ -312,30 +313,44 @@ def main_cache_stats():
 
 
 def print_usage():
-    print("Usage:")
-    print("  python main.py                       # Run complet (Phase 1 calendar + Phase 2 fast-flights + self-transfer)")
-    print("  python main.py --legacy              # Pipeline legacy (skip Phase 1)")
-    print("  python main.py --calendar-only       # Phase 1 seule, dump calendar_matrix.csv")
-    print("  python main.py --google-only         # Google Flights uniquement (utilise Phase 1 si activée)")
-    print("  python main.py --self-transfer-only  # Self-transfer uniquement")
-    print("  python main.py --from-csv            # Re-rank depuis CSVs (instantané)")
-    print("  python main.py --clear-cache         # Vide le cache")
-    print("  python main.py --force-prefilter     # Force un nouveau préfiltrage")
-    print("  python main.py --discover-hubs       # Phase 0 seule : hubs calculés + justification")
-    print("  python main.py --force-hubs          # Force un recalcul des hubs")
-    print("  python main.py --cache-stats         # Stats du cache")
-    print("  python main.py --help                # Cette aide")
+    """L'aide des MODES, qui complète celle d'`argparse` sur les paramètres.
+
+    Les deux sont imprimées ensemble : l'ancienne version interceptait
+    `--help` avant argparse, donc l'utilisateur ne voyait jamais `--search`
+    — désormais obligatoire — ni les six drapeaux de surcharge. C'est le
+    premier texte que lit quelqu'un, et il annonçait une invocation qui sort
+    maintenant en code 2.
+    """
+    import cli
+
+    cli.parser().print_help()
+    print()
+    print("Modes (combinables avec les paramètres ci-dessus) :")
+    print("  --legacy              pipeline legacy, sans la phase calendaire")
+    print("  --calendar-only       phase 1 seule, dump calendar_matrix.csv")
+    print("  --google-only         Google Flights seul")
+    print("  --self-transfer-only  self-transfer seul")
+    print("  --from-csv            re-classement depuis les CSV, sans réseau")
+    print("  --discover-hubs       phase 0 seule : hubs et leur justification")
+    print("  --force-hubs          recalcul des hubs, cache ignoré")
+    print("  --force-prefilter     nouveau préfiltrage, cache ignoré")
+    print()
+    print("Modes sans paramètres (ni --search ni réseau) :")
+    print("  --clear-cache         vide le cache")
+    print("  --cache-stats         statistiques du cache")
+    print()
+    print("Exemple :")
+    print("  python main.py --search data/exemples/aller-retour.json "
+          "--max-price 3000")
 
 
 if __name__ == "__main__":
     import cli
     from search_request import SearchRequestError
 
-    # Étape 2 du plan : la requête est construite et validée, mais pas encore
-    # transmise aux phases, qui lisent toujours les globales. C'est la SEULE
-    # étape où deux sources de vérité coexistent, et c'est délibéré — c'est
-    # ce qui permet aux étapes suivantes d'être chacune vérifiable sur un
-    # programme qui tourne.
+    # La requête est construite et validée AVANT toute dépense réseau, puis
+    # transmise à la phase choisie. `config.py` ne porte plus aucun paramètre
+    # de recherche : il n'y a qu'une source de vérité.
     modes = {
         "--from-csv": main_from_csv,
         "--self-transfer-only": main_self_transfer_only,
@@ -349,12 +364,17 @@ if __name__ == "__main__":
         "--force-hubs": main_force_hubs,
     }
     argv = sys.argv[1:]
-    sans_reseau = {"--clear-cache", "--cache-stats", "-h", "--help"}
-    if argv and argv[0] in sans_reseau:
-        if argv[0] in ("-h", "--help"):
+    # Ces modes ne prennent NI requête ni réseau. Ils sont reconnus où qu'ils
+    # soient sur la ligne : les chercher seulement en première position créait
+    # une dépendance à l'ordre des drapeaux que rien n'annonçait, et
+    # `--search x.json --cache-stats` plantait en TypeError.
+    sans_requete = {"--clear-cache", "--cache-stats", "-h", "--help"}
+    nu = next((a for a in argv if a in sans_requete), None)
+    if nu is not None:
+        if nu in ("-h", "--help"):
             print_usage()
         else:
-            modes[argv[0]]()
+            modes[nu]()
         sys.exit(0)
 
     try:

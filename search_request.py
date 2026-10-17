@@ -27,7 +27,10 @@ WEEKDAY_INDEX = {
 
 BAGGAGE_VALUES = ("cabin", "checked")
 
-_IATA_RE = re.compile(r"^[A-Z]{3}$")
+#: `fullmatch` et non `match` : avec `match`, `$` accepte un saut de ligne
+#: final, donc « CDG\n » passait — dans un validateur dont la raison
+#: d'être est de refuser plutôt que de normaliser.
+_IATA_RE = re.compile(r"[A-Z]{3}")
 
 
 class SearchRequestError(ValueError):
@@ -159,7 +162,7 @@ class SearchRequest:
             faults.append(f"{label} : au moins un aéroport est requis")
             return
         for code in codes:
-            if not _IATA_RE.match(code):
+            if not _IATA_RE.fullmatch(code):
                 faults.append(
                     f"{label} : {code!r} n'est pas un code IATA (trois "
                     f"lettres majuscules) — aucune normalisation n'est faite, "
@@ -341,6 +344,34 @@ class SearchRequest:
         "origins", "destinations", "weekdays", "nights",
     })
 
+    @staticmethod
+    def _entier(faults: list[str], label: str, valeur) -> bool:
+        """Un entier, et pas un booléen ni une chaîne de chiffres.
+
+        Les fautes de TYPE sont des fautes de DOMAINE, pas des plantages :
+        sans ce contrôle, un `"min_price": "200"` levait un `TypeError` nu et
+        sortait en code 1 — réessayable — alors que le worker a besoin du
+        code 2 pour savoir qu'il ne doit jamais réessayer.
+
+        `bool` est exclu parce qu'il est sous-classe de `int` : un
+        `"min_price": true` passerait pour 1.
+        """
+        if isinstance(valeur, bool) or not isinstance(valeur, int):
+            faults.append(
+                f"{label} : {valeur!r} n'est pas un entier "
+                f"(reçu {type(valeur).__name__})")
+            return False
+        return True
+
+    @staticmethod
+    def _liste(faults: list[str], label: str, valeur) -> bool:
+        if not isinstance(valeur, list):
+            faults.append(
+                f"{label} : attendu une liste, reçu "
+                f"{type(valeur).__name__}")
+            return False
+        return True
+
     @classmethod
     def from_dict(cls, raw: dict) -> SearchRequest:
         """Depuis un contrat déjà désérialisé.
@@ -402,12 +433,26 @@ class SearchRequest:
                 faults.append(
                     f"legs[{i}] : clés manquantes {sorted(manquantes)}")
                 continue
+            formes_ok = True
+            for cle in ("origins", "destinations", "weekdays"):
+                formes_ok &= cls._liste(faults, f"legs[{i}].{cle}", brut[cle])
+            nuits = brut.get("nights", [])
+            if "nights" in brut:
+                formes_ok &= cls._liste(faults, f"legs[{i}].nights", nuits)
+            if not formes_ok:
+                continue
+            for n in nuits:
+                cls._entier(faults, f"legs[{i}].nights", n)
             legs.append(LegSpec(
                 origins=tuple(brut["origins"]),
                 destinations=tuple(brut["destinations"]),
                 weekdays=tuple(brut["weekdays"]),
-                nights=tuple(brut.get("nights", ())),
+                nights=tuple(nuits),
             ))
+
+        for cle in ("max_duration_hours", "min_price", "max_price"):
+            if cle in raw:
+                cls._entier(faults, cle, raw[cle])
 
         if faults:
             raise SearchRequestError(faults)
@@ -423,8 +468,16 @@ class SearchRequest:
         )
 
     @classmethod
-    def from_json_file(cls, path: str | Path) -> SearchRequest:
-        """Lit, désérialise, délègue.
+    def load_contract(cls, path: str | Path) -> dict:
+        """Lit et désérialise un contrat, SANS le valider.
+
+        Public et partagé, parce que l'adaptateur de ligne de commande a
+        besoin du dictionnaire avant validation pour y appliquer ses
+        surcharges. Il avait sa propre copie de ce code, et cette copie avait
+        perdu le garde `isinstance(brut, dict)` : un contrat enveloppé dans un
+        tableau sortait en `AttributeError` et code 1. Deux copies d'un
+        chargeur divergent toujours, et c'est la copie qui TOURNE qui perd le
+        garde-fou — l'autre étant celle que les tests regardent.
 
         Un fichier absent ou un JSON mal formé lèvent `SearchRequestError`,
         pas `OSError` ni `JSONDecodeError` : l'appelant n'a qu'une famille
@@ -444,7 +497,12 @@ class SearchRequest:
             raise SearchRequestError(
                 [f"{chemin} : attendu un objet JSON, reçu "
                  f"{type(brut).__name__}"])
-        return cls.from_dict(brut)
+        return brut
+
+    @classmethod
+    def from_json_file(cls, path: str | Path) -> SearchRequest:
+        """Lit, désérialise, valide."""
+        return cls.from_dict(cls.load_contract(path))
 
     def to_dict(self) -> dict:
         """Rend un contrat `search/v1` sérialisable.

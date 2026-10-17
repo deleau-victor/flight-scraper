@@ -220,7 +220,7 @@ def build_offer_from_legs(
     date_aller_leg1: date, date_aller_leg2: date,
     date_retour_leg3: date, date_retour_leg4: date,
     duration: int, dep: str, arrival: str, hub: str,
-    request=None,
+    request,
 ) -> FlightOffer | None:
     try:
         layover_aller = calculate_layover_minutes(leg1.arrival, leg2.departure)

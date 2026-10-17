@@ -252,13 +252,13 @@ async def verifier() -> int:
         return -1
 
     async with async_playwright() as p:
-        navigateur, ctx = await _contexte(p, visible=True, etat=ETAT)
+        navigateur, ctx = await _contexte(p, visible=False, etat=ETAT)
         html = None
         for essai in range(3):
             page = await ctx.new_page()
             try:
                 await page.goto(URL_TEMOIN, timeout=45000)
-                await page.locator(PANEL_READY).first.wait_for(timeout=90000)
+                await page.locator(PANEL_READY).first.wait_for(timeout=35000)
                 await asyncio.sleep(2.5)
                 html = await page.content()
                 break

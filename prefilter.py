@@ -383,7 +383,7 @@ async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dic
     total_tests = len(routes_to_test) * len(test_dates)
     progress = PrefilterProgress(total=total_tests, workers=PARALLEL_WORKERS)
     tasks = [
-        _test_route_async(dep, arrival, semaphore, progress)
+        _test_route_async(dep, arrival, semaphore, progress, test_dates)
         for (dep, arrival) in routes_to_test
     ]
     results_async = await asyncio.gather(*tasks)

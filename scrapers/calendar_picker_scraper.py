@@ -210,10 +210,22 @@ def filter_and_select_top_n(
 
     NOTE DE COMPORTEMENT : l'ancien filtre rejetait un retour postérieur à
     `END_DATE`. Le modèle de voyage ne borne que le PREMIER vol, et
-    `candidates()` produit donc des retours au-delà de la fenêtre. Le filtre
-    doit s'accorder au générateur, sans quoi Phase 1 et Phase 2 ne
-    s'entendraient pas sur ce qui est légal — c'est l'invariant testé entre
+    `candidates()` produit donc des retours au-delà de la fenêtre. Le FILTRE
+    s'accorde désormais au générateur — c'est l'invariant testé entre
     `candidates()` et `accepts_candidate`.
+
+    DÉSACCORD RESTANT, non corrigé et délibérément : la marche d'ancres de
+    `run_calendar_picker_scraper_async` calcule encore
+    `end_anchor = END_DATE - min(nights)`, qui est l'ANCIENNE sémantique. Sur
+    la fenêtre d'exemple (24 jours, séjours 21-27), elle cesse d'explorer les
+    départs trois jours après le début, là où `candidates()` les explore
+    jusqu'au bout. Phase 1 rend donc moins de cellules que Phase 2
+    n'accepterait de combos.
+
+    Le corriger (`end_anchor = END_DATE`) multiplie le coût du run : c'est un
+    arbitrage de propriétaire, pas une correction évidente, et il est
+    consigné au registre du sous-projet plutôt que tranché ici. Relevé par la
+    revue de branche, qui n'a pas pu l'observer faute d'exécuter Phase 1.
     """
     # Étapes 1-4 : critères, délégués
     valid: list[CalendarCell] = []

@@ -388,7 +388,7 @@ async def run_google_flights_scraper_async(
     else:
         valid_routes = {}
         if USE_PREFILTER:
-            valid_routes = await prefilter_routes_async()
+            valid_routes = await prefilter_routes_async(request)
 
         all_combos = to_legacy_combos(request.candidates())
 

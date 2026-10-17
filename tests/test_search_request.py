@@ -510,3 +510,73 @@ def test_accepts_candidate_refuse_un_aeroport_hors_de_la_requete():
         (date(2027, 5, 21), "LIM", "CDG"),
     ))
     assert r.accepts_candidate(hors) is False
+
+
+# ─── Les fautes de TYPE sont des fautes de domaine, pas des plantages ───
+
+def test_un_entier_entre_guillemets_est_une_faute_nommee():
+    """L'erreur la plus banale d'un JSON écrit à la main ou produit par un
+    générateur faiblement typé.
+
+    Trouvée par la revue de branche : `from_dict` accumulait les fautes de
+    FORME mais passait les valeurs sans contrôler leur TYPE, donc un
+    `"min_price": "200"` levait un `TypeError` nu et sortait en code 1. Or le
+    worker du sous-projet 4 se sert de la distinction 2/3 pour décider de ne
+    JAMAIS réessayer : un code 1 est réessayable, donc il réessaierait
+    indéfiniment un contrat qui ne pourra jamais aboutir.
+    """
+    for cle in ("min_price", "max_price", "max_duration_hours"):
+        raw = {**CONTRAT_VALIDE, cle: str(CONTRAT_VALIDE[cle])}
+        with pytest.raises(SearchRequestError) as exc:
+            SearchRequest.from_dict(raw)
+        assert cle in str(exc.value), cle
+        assert "entier" in str(exc.value), cle
+
+
+def test_un_sejour_scalaire_au_lieu_d_une_liste_est_nomme():
+    legs = [{**CONTRAT_VALIDE["legs"][0], "nights": 21},
+            CONTRAT_VALIDE["legs"][1]]
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict({**CONTRAT_VALIDE, "legs": legs})
+    assert "legs[0].nights" in str(exc.value)
+    assert "liste" in str(exc.value)
+
+
+def test_un_sejour_non_entier_est_nomme():
+    """`21.5` était accepté, puis `candidates()` tronquait à 21 jours et
+    `accepts_candidate` rejetait tout : 105 candidats produits, 0 accepté.
+    L'invariant entre les deux était rompu, et le run rendait zéro offre sans
+    dire pourquoi. Trouvé par la revue."""
+    legs = [{**CONTRAT_VALIDE["legs"][0], "nights": [21.5]},
+            CONTRAT_VALIDE["legs"][1]]
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict({**CONTRAT_VALIDE, "legs": legs})
+    assert "legs[0].nights" in str(exc.value) and "entier" in str(exc.value)
+
+
+def test_une_liste_d_aeroports_scalaire_est_nommee():
+    legs = [{**CONTRAT_VALIDE["legs"][0], "origins": 5},
+            CONTRAT_VALIDE["legs"][1]]
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict({**CONTRAT_VALIDE, "legs": legs})
+    assert "legs[0].origins" in str(exc.value) and "liste" in str(exc.value)
+
+
+def test_les_fautes_de_type_s_accumulent_comme_les_autres():
+    """Une faute de type ne doit pas tuer le rapport : l'appelant doit
+    apprendre les trois d'un coup."""
+    raw = {**CONTRAT_VALIDE, "min_price": "200", "max_price": "5000",
+           "max_duration_hours": "30"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert len(exc.value.faults) == 3
+
+
+def test_un_code_iata_suivi_d_un_saut_de_ligne_est_refuse():
+    """`re.match` avec `$` accepte un saut de ligne final, donc `"CDG\\n"`
+    passait — dans un validateur dont la raison d'être affichée est
+    « aucune normalisation, parce qu'elle masquerait une faute de frappe ».
+    Trouvé par la revue."""
+    f = fautes(legs=(replace(ALLER, origins=("CDG\n",)), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].origins" in f[0]
