@@ -364,3 +364,113 @@ def test_une_fenetre_entierement_passee_est_detectable():
     assert r.window_is_past(today=date(2027, 1, 1)) is True
     assert requete_aller_retour().window_is_past(
         today=date(2027, 1, 1)) is False
+
+
+CONTRAT_VALIDE = {
+    "contract": "search/v1",
+    "departure_from": "2027-04-28",
+    "departure_to": "2027-05-21",
+    "legs": [
+        {"origins": ["CDG", "ORY"], "destinations": ["LIM"],
+         "weekdays": ["wed", "thu"], "nights": [21, 22]},
+        {"origins": ["LIM"], "destinations": ["CDG", "ORY"],
+         "weekdays": ["fri", "sat"]},
+    ],
+    "max_duration_hours": 30,
+    "min_price": 200,
+    "max_price": 5000,
+    "baggage": "checked",
+}
+
+
+def test_un_contrat_valide_construit_la_requete():
+    r = SearchRequest.from_dict(CONTRAT_VALIDE)
+    assert r.departure_from == date(2027, 4, 28)
+    assert r.legs[0].nights == (21, 22)
+    assert r.legs[1].nights == ()
+    assert isinstance(r.legs, tuple) and isinstance(r.legs[0].origins, tuple)
+
+
+def test_le_round_trip_est_fidele():
+    """Le seul test qui attrape une divergence entre lecture et écriture du
+    contrat — et le sous-projet 4 écrira la recherche en base avec to_dict."""
+    assert SearchRequest.from_dict(CONTRAT_VALIDE).to_dict() == CONTRAT_VALIDE
+
+
+def test_une_version_de_contrat_inconnue_est_refusee():
+    raw = {**CONTRAT_VALIDE, "contract": "search/v2"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert "search/v2" in str(exc.value) and "search/v1" in str(exc.value)
+
+
+def test_un_contrat_sans_version_est_refuse():
+    raw = {k: v for k, v in CONTRAT_VALIDE.items() if k != "contract"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert "contract" in str(exc.value)
+
+
+def test_une_cle_racine_inconnue_est_refusee():
+    """Sur un contrat entre deux dépôts, une clé que le lecteur ignore est
+    presque toujours une clé que l'écrivain croyait prise en compte."""
+    raw = {**CONTRAT_VALIDE, "currency": "EUR"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert "currency" in str(exc.value)
+
+
+def test_une_cle_de_troncon_inconnue_est_refusee():
+    raw = {**CONTRAT_VALIDE,
+           "legs": [{**CONTRAT_VALIDE["legs"][0], "cabin": "economy"},
+                    CONTRAT_VALIDE["legs"][1]]}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert "cabin" in str(exc.value) and "legs[0]" in str(exc.value)
+
+
+def test_une_cle_racine_manquante_est_nommee():
+    raw = {k: v for k, v in CONTRAT_VALIDE.items() if k != "min_price"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert "min_price" in str(exc.value)
+
+
+def test_toutes_les_cles_manquantes_sont_nommees_ensemble():
+    raw = {"contract": "search/v1"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    texte = str(exc.value)
+    for cle in ("departure_from", "departure_to", "legs", "max_duration_hours",
+                "min_price", "max_price", "baggage"):
+        assert cle in texte, cle
+
+
+def test_une_date_mal_formee_est_nommee():
+    raw = {**CONTRAT_VALIDE, "departure_from": "28/04/2027"}
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_dict(raw)
+    assert "departure_from" in str(exc.value) and "28/04/2027" in str(exc.value)
+
+
+def test_un_fichier_absent_leve_une_erreur_de_requete():
+    """Une seule famille d'erreurs pour l'appelant : pas d'OSError qui
+    remonte."""
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_json_file("/n/existe/pas.json")
+    assert "pas.json" in str(exc.value)
+
+
+def test_un_json_mal_forme_leve_une_erreur_de_requete(tmp_path):
+    f = tmp_path / "casse.json"
+    f.write_text("{ ceci n'est pas du json", encoding="utf-8")
+    with pytest.raises(SearchRequestError) as exc:
+        SearchRequest.from_json_file(f)
+    assert str(f) in str(exc.value)
+
+
+def test_le_fichier_d_exemple_du_depot_est_valide():
+    """L'exemple livré doit rester valide : c'est la première chose qu'un
+    nouvel utilisateur copie."""
+    r = SearchRequest.from_json_file("data/exemples/aller-retour.json")
+    assert r.unsupported_reason() is None

@@ -7,9 +7,11 @@ l'importeront.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
+from pathlib import Path
 
 #: Le contrat porte son numéro de version : un contrat entre deux dépôts qui
 #: ne le porte pas se casse en silence au premier ajout de champ.
@@ -319,3 +321,146 @@ class SearchRequest:
         test ne dépende pas du jour où il tourne.
         """
         return self.departure_to < today
+
+    # ─── sérialisation ───
+
+    _ROOT_KEYS = frozenset({
+        "contract", "departure_from", "departure_to", "legs",
+        "max_duration_hours", "min_price", "max_price", "baggage",
+    })
+    _LEG_KEYS = frozenset({
+        "origins", "destinations", "weekdays", "nights",
+    })
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> SearchRequest:
+        """Depuis un contrat déjà désérialisé.
+
+        Accumule les fautes de FORME (version, clés, types) ici, puis laisse
+        `__post_init__` accumuler celles de DOMAINE. Deux passes parce qu'on
+        ne peut pas construire l'objet avant d'avoir des types corrects — et
+        une requête vide ne doit pas rendre un `KeyError` nu.
+        """
+        faults: list[str] = []
+
+        version = raw.get("contract")
+        if version is None:
+            faults.append(
+                f"contract : clé manquante (attendu : {CONTRACT!r})")
+        elif version != CONTRACT:
+            faults.append(
+                f"contract : {version!r} inconnu (attendu : {CONTRACT!r})")
+
+        inconnues = set(raw) - cls._ROOT_KEYS
+        if inconnues:
+            faults.append(
+                f"clés inconnues à la racine : {sorted(inconnues)} — sur un "
+                f"contrat entre deux dépôts, une clé que le lecteur ignore "
+                f"est presque toujours une clé que l'écrivain croyait prise "
+                f"en compte")
+
+        for cle in sorted(cls._ROOT_KEYS - {"contract"}):
+            if cle not in raw:
+                faults.append(f"{cle} : clé manquante")
+
+        dates = {}
+        for cle in ("departure_from", "departure_to"):
+            brut = raw.get(cle)
+            if brut is None:
+                continue
+            try:
+                dates[cle] = date.fromisoformat(brut)
+            except (TypeError, ValueError):
+                faults.append(
+                    f"{cle} : {brut!r} n'est pas une date ISO 8601 "
+                    f"(YYYY-MM-DD)")
+
+        legs: list[LegSpec] = []
+        brut_legs = raw.get("legs")
+        if brut_legs is not None and not isinstance(brut_legs, list):
+            faults.append(f"legs : attendu une liste, reçu {type(brut_legs).__name__}")
+            brut_legs = None
+        for i, brut in enumerate(brut_legs or []):
+            if not isinstance(brut, dict):
+                faults.append(f"legs[{i}] : attendu un objet")
+                continue
+            inconnues = set(brut) - cls._LEG_KEYS
+            if inconnues:
+                faults.append(
+                    f"legs[{i}] : clés inconnues {sorted(inconnues)}")
+            manquantes = {"origins", "destinations", "weekdays"} - set(brut)
+            if manquantes:
+                faults.append(
+                    f"legs[{i}] : clés manquantes {sorted(manquantes)}")
+                continue
+            legs.append(LegSpec(
+                origins=tuple(brut["origins"]),
+                destinations=tuple(brut["destinations"]),
+                weekdays=tuple(brut["weekdays"]),
+                nights=tuple(brut.get("nights", ())),
+            ))
+
+        if faults:
+            raise SearchRequestError(faults)
+
+        return cls(
+            departure_from=dates["departure_from"],
+            departure_to=dates["departure_to"],
+            legs=tuple(legs),
+            max_duration_hours=raw["max_duration_hours"],
+            min_price=raw["min_price"],
+            max_price=raw["max_price"],
+            baggage=raw["baggage"],
+        )
+
+    @classmethod
+    def from_json_file(cls, path: str | Path) -> SearchRequest:
+        """Lit, désérialise, délègue.
+
+        Un fichier absent ou un JSON mal formé lèvent `SearchRequestError`,
+        pas `OSError` ni `JSONDecodeError` : l'appelant n'a qu'une famille
+        d'erreurs à traiter.
+        """
+        chemin = Path(path)
+        try:
+            brut = json.loads(chemin.read_text(encoding="utf-8"))
+        except OSError as e:
+            raise SearchRequestError(
+                [f"{chemin} : illisible ({e.strerror})"]) from e
+        except json.JSONDecodeError as e:
+            raise SearchRequestError(
+                [f"{chemin} : JSON mal formé ligne {e.lineno} ({e.msg})"]
+            ) from e
+        if not isinstance(brut, dict):
+            raise SearchRequestError(
+                [f"{chemin} : attendu un objet JSON, reçu "
+                 f"{type(brut).__name__}"])
+        return cls.from_dict(brut)
+
+    def to_dict(self) -> dict:
+        """Rend un contrat `search/v1` sérialisable.
+
+        Pas de la symétrie gratuite : le sous-projet 4 en aura besoin pour
+        écrire la recherche en base, et le round-trip est le seul test qui
+        attrape une divergence entre lecture et écriture du contrat.
+        """
+        legs = []
+        for leg in self.legs:
+            out = {
+                "origins": list(leg.origins),
+                "destinations": list(leg.destinations),
+                "weekdays": list(leg.weekdays),
+            }
+            if leg.nights:
+                out["nights"] = list(leg.nights)
+            legs.append(out)
+        return {
+            "contract": CONTRACT,
+            "departure_from": self.departure_from.isoformat(),
+            "departure_to": self.departure_to.isoformat(),
+            "legs": legs,
+            "max_duration_hours": self.max_duration_hours,
+            "min_price": self.min_price,
+            "max_price": self.max_price,
+            "baggage": self.baggage,
+        }

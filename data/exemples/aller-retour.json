@@ -1,0 +1,22 @@
+{
+  "contract": "search/v1",
+  "departure_from": "2027-04-28",
+  "departure_to": "2027-05-21",
+  "legs": [
+    {
+      "origins": ["CDG", "ORY", "BVA", "CRL", "BRU"],
+      "destinations": ["LIM", "CUZ", "AQP"],
+      "weekdays": ["wed", "thu", "fri", "sat"],
+      "nights": [21, 22, 23, 24, 25, 26, 27]
+    },
+    {
+      "origins": ["LIM", "CUZ", "AQP"],
+      "destinations": ["CDG", "ORY", "BVA", "CRL", "BRU"],
+      "weekdays": ["fri", "sat", "sun", "mon"]
+    }
+  ],
+  "max_duration_hours": 30,
+  "min_price": 200,
+  "max_price": 5000,
+  "baggage": "checked"
+}
