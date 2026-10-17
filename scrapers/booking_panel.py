@@ -1631,6 +1631,21 @@ _session_inoperante_warned = False
 _session_inoperante_count = 0
 
 
+_lectures_de_panneau = 0
+
+
+def lectures_de_panneau() -> int:
+    """Combien de panneaux ont été LUS dans ce process.
+
+    Public parce que `main` en a besoin comme dénominateur. Un panneau se
+    lit par BILLET, pas par offre : un self-transfer en demande jusqu'à
+    quatre. Opposer les panneaux appauvris à un nombre d'offres rendait
+    l'heuristique inutilisable — le run du 2026-10-17 rapportait 161
+    appauvris contre « 75 lectures demandées ».
+    """
+    return _lectures_de_panneau
+
+
 def _compter_panneau_appauvri() -> None:
     """Note qu'une LECTURE a fini sur le gabarit pauvre.
 
@@ -1674,8 +1689,11 @@ def _annoncer_session_inoperante() -> None:
     On compte donc, et on laisse le taux parler. Même convention que
     `_layover_disagreement_count` dans `fast_flights_patch`.
     """
+    # N'ANNONCE que. Le comptage appartient à `fetch_panel_async`, qui
+    # seul connaît l'issue d'une lecture : compter ici aussi additionnait
+    # les deux, et le run du 2026-10-17 a rapporté 161 panneaux appauvris
+    # pour 75 offres — un nombre qui dépassait son propre dénominateur.
     global _session_inoperante_warned
-    _compter_panneau_appauvri()
     if _session_inoperante_warned:
         return
     _session_inoperante_warned = True
@@ -1991,6 +2009,34 @@ async def resolve_return_segments_async(
 #: Base de la temporisation de reprise, en secondes : 2 s puis
 #: 4 s. Nommée pour que la suite puisse la neutraliser — un test
 #: qui dort pour de vrai rend la suite inutilisable.
+def _est_timeout(exc: BaseException) -> bool:
+    """Ce timeout-ci se rejoue-t-il ?
+
+    Playwright n'utilise PAS le `TimeoutError` natif de Python : sa classe
+    dérive de `playwright...Error` → `Exception`, et
+    `issubclass(PwTimeout, TimeoutError)` rend False — vérifié le
+    2026-10-17. Un `except TimeoutError` ne voit donc AUCUN timeout
+    Playwright, et c'est précisément la panne que le run du même jour a
+    révélée : « reprise interrompue : TimeoutError: Locator.wait_for »,
+    une étiquette que seul le chemin des exceptions non rejouables pose.
+
+    On teste donc les deux : la classe publique de Playwright quand elle
+    est importable, et le nom en dernier recours — un timeout reste un
+    timeout même si Playwright réorganise ses modules, et se taire
+    coûterait plus que d'en rejouer un de trop.
+    """
+    if isinstance(exc, TimeoutError):
+        return True
+    try:
+        from playwright.async_api import TimeoutError as _PwTimeout
+    except ImportError:
+        pass
+    else:
+        if isinstance(exc, _PwTimeout):
+            return True
+    return type(exc).__name__ == "TimeoutError"
+
+
 _PAUSE_REPRISE_BASE = 2
 
 _reprises: dict[str, int] = {}
@@ -2027,6 +2073,8 @@ async def fetch_panel_async(
     import asyncio
 
     pause = pause or asyncio.sleep
+    global _lectures_de_panneau
+    _lectures_de_panneau += 1
     tfs = build_tfs(legs, trip=trip)
     html = None
     appauvri_persistant = False
@@ -2036,36 +2084,38 @@ async def fetch_panel_async(
     for essai in range(tentatives):
         try:
             html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
-        except TimeoutError as e:
+        except Exception as e:
+            # UN SEUL `except`, et la branche à l'intérieur. La question
+            # « est-ce un timeout ? » ne se répond plus par la classe :
+            # Playwright ne dérive pas du `TimeoutError` natif, donc deux
+            # clauses `except` ne peuvent pas les départager. Et une
+            # exception relevée dans un `except` échappe aux clauses
+            # frères du même `try`.
+            if not _est_timeout(e):
+                # Non rejouable : ce serait masquer une erreur de
+                # programmation. Mais on ne jette pas ce qui est DÉJÀ EN
+                # MAIN — un panneau appauvri lu au premier essai sortait
+                # avec ses quatre vendeurs avant la reprise, et la reprise
+                # ne doit jamais rendre l'issue pire que son absence.
+                if html is None:
+                    return PanelResult(
+                        panel=None,
+                        stage=f"panel:exception:{type(e).__name__}: "
+                              f"{_cause_courte(str(e))}")
+                cause_arret = f"{type(e).__name__}: {_cause_courte(str(e))}"
+                break
             # Les timeouts SEULS se rejouent : ce sont des pannes de DÉBIT.
-            # Rejouer une erreur de programmation la masquerait tout en
-            # triplant son coût.
             dernier_timeout = e
             _compter_reprise("timeout")
             if essai < tentatives - 1:
                 # CROISSANTE : 2 s, 4 s. Une reprise immédiate aggraverait
                 # la charge qui a causé le timeout — les 4 timeouts du run
                 # du 2026-10-17 sont arrivés après ~195 appels. Et pas de
-                # pause après la dernière tentative : il n'y a plus d'essai
-                # derrière, ce serait du temps payé pour rien.
+                # pause après la dernière tentative : il n'y a plus
+                # d'essai derrière, ce serait du temps payé pour rien.
                 await pause(_PAUSE_REPRISE_BASE ** (essai + 1)
                             if _PAUSE_REPRISE_BASE else 0)
             continue
-        except Exception as e:
-            # Une exception non-timeout ne se rejoue pas — ce serait
-            # masquer une erreur de programmation. Mais elle ne jette pas
-            # ce qui est DÉJÀ EN MAIN : un panneau appauvri lu au premier
-            # essai sortait avec ses quatre vendeurs avant la reprise, et
-            # la reprise ne doit jamais rendre l'issue pire que son
-            # absence. « Un panneau pauvre vaut mieux que pas de panneau »
-            # est la règle de cette fonction.
-            if html is None:
-                return PanelResult(
-                    panel=None,
-                    stage=f"panel:exception:{type(e).__name__}: "
-                          f"{_cause_courte(str(e))}")
-            cause_arret = f"{type(e).__name__}: {_cause_courte(str(e))}"
-            break
         appauvri_persistant = _session_inoperante(html)
         if not appauvri_persistant:
             break

@@ -257,3 +257,29 @@ def test_le_compte_des_panneaux_appauvris_est_lisible_de_l_exterieur():
 
     assert callable(bp.panneaux_appauvris)
     assert isinstance(bp.panneaux_appauvris(), int)
+
+
+def test_l_annonce_ne_compte_pas_elle_meme(monkeypatch, capsys):
+    """Annoncer et compter sont deux gestes distincts.
+
+    Le transport annonce — il voit une tentative. `fetch_panel_async`
+    compte — lui seul connaît l'issue d'une LECTURE. Si l'annonce comptait
+    aussi, le total serait la somme des deux, et c'est exactement ce qui
+    s'est produit au run du 2026-10-17 : 161 panneaux appauvris annoncés
+    pour 75 offres, soit un nombre qui dépassait son propre dénominateur
+    et rallumait le voyant collé.
+
+    Le test de reprise ne pouvait pas l'attraper : sa doublure de `fetch`
+    contourne `fetch_html_async`, donc le comptage du transport ne s'y
+    exerce jamais.
+    """
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_session_inoperante_warned", False)
+    monkeypatch.setattr(bp, "_session_inoperante_count", 0)
+
+    bp._annoncer_session_inoperante()
+    capsys.readouterr()
+
+    assert bp.panneaux_appauvris() == 0, (
+        "l'annonce ne compte pas : seule la LECTURE compte")

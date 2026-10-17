@@ -107,9 +107,15 @@ def enrich_with_booking_panels(final: list, request) -> list:
     # silence est l'information.
     appauvris = booking_panel.panneaux_appauvris()
     if appauvris:
-        print(f"📉 {appauvris} panneau(x) appauvri(s) rencontré(s) — à ~20 % "
-              f"de variance c'est attendu ; ne soupçonner la session que si "
-              f"ce nombre approche les {demandes} lectures demandées.")
+        # Le dénominateur compte des LECTURES, pas des offres : un
+        # panneau se lit par billet, et un self-transfer en demande
+        # jusqu'à quatre. Comparer à `len(final)` rendait l'heuristique
+        # inutilisable — 161 appauvris contre « 75 lectures demandées ».
+        lectures = booking_panel.lectures_de_panneau()
+        part = f" ({appauvris}/{lectures})" if lectures else ""
+        print(f"📉 {appauvris} panneau(x) appauvri(s) sur {lectures} "
+              f"lecture(s){part} — ne soupçonner la session que si cette "
+              f"part approche la totalité.")
 
     # Le PLANCHER, par cause. « 12 sur 73 » ne dit pas quoi corriger ;
     # « 6 chaînes absentes, 8 reprises appauvri, 4 reprises timeout » le

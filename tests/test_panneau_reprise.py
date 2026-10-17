@@ -240,3 +240,77 @@ async def test_un_panneau_durablement_pauvre_ne_compte_qu_une_fois(monkeypatch):
     assert bp.panneaux_appauvris() == 1, (
         f"3 tentatives d'une même lecture = 1 panneau appauvri, "
         f"pas {bp.panneaux_appauvris()}")
+
+
+async def test_le_denominateur_compte_des_lectures_pas_des_offres():
+    """`main` oppose le nombre de panneaux appauvris à un dénominateur.
+
+    Ce dénominateur était `len(final)` — des OFFRES. Or un panneau se lit
+    par BILLET : un self-transfer en demande jusqu'à quatre. Comparer les
+    deux rendait l'heuristique inutilisable, et le run du 2026-10-17 a
+    rapporté 161 panneaux appauvris contre « 75 lectures demandées ».
+    """
+    from scrapers import booking_panel as bp
+
+    depart = bp.lectures_de_panneau()
+
+    async def fetch(url, ready):
+        return RICHE
+
+    for _ in range(3):
+        await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                                fetch=fetch, pause=_sans_attente)
+
+    assert bp.lectures_de_panneau() - depart == 3
+
+
+class _TimeoutPlaywright(Exception):
+    """Imite la hiérarchie réelle de Playwright.
+
+    `playwright._impl._errors.TimeoutError` dérive de `Error` → `Exception`,
+    PAS du `TimeoutError` natif de Python — vérifié le 2026-10-17 :
+    `issubclass(PwTimeout, TimeoutError)` est False.
+
+    C'est pourquoi la reprise des timeouts n'a jamais fonctionné en
+    production : elle attrapait le natif. Le run du 2026-10-17 le montre
+    noir sur blanc — « reprise interrompue : TimeoutError: Locator.wait_for »,
+    étiquette que seul le chemin `except Exception` sait poser.
+    """
+    __name__ = "TimeoutError"
+
+
+_TimeoutPlaywright.__name__ = "TimeoutError"
+
+
+async def test_un_timeout_playwright_est_rejoue_comme_un_timeout_natif():
+    """La classe qui compte est celle que Playwright lève, pas celle que
+    Python définit."""
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        if len(appels) < 3:
+            raise _TimeoutPlaywright("Locator.wait_for: Timeout 12000ms exceeded.")
+        return RICHE
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert len(appels) == 3, f"le timeout Playwright doit être rejoué : {appels}"
+    assert resultat.panel is not None
+    assert "reprise interrompue" not in resultat.stage, (
+        "un timeout n'est pas une interruption : il se rejoue")
+
+
+async def test_la_vraie_classe_de_playwright_est_reconnue():
+    """Garde-fou contre un renommage interne de Playwright : si le chemin
+    d'import change, ce test tombe au lieu de laisser la reprise muette."""
+    from playwright.async_api import TimeoutError as PwTimeout
+
+    from scrapers.booking_panel import _est_timeout
+
+    assert _est_timeout(PwTimeout("Timeout 12000ms exceeded")), (
+        "la classe publique de Playwright doit être reconnue")
+    assert _est_timeout(TimeoutError("natif"))
+    assert not _est_timeout(ValueError("autre chose"))
