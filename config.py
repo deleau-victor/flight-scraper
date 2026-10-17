@@ -50,6 +50,11 @@ TOP_FLIGHTS_PER_COMBO = 3
 MAX_RETRIES = 2
 SKIP_AIRPORT_AFTER_FAILURES = 3
 
+# Au-delà de ce nombre de combinaisons, le run durera des heures et on le
+# dit avant de commencer. Un seuil, pas une limite : une recherche large
+# reste légitime, elle doit juste être annoncée.
+MAX_CANDIDATES_WARN = 5000
+
 # ============ PARALLÉLISATION ============
 PARALLEL_WORKERS = 4  # 3-4 optimal, plus = risque blocage Google
 

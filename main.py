@@ -319,32 +319,45 @@ def print_usage():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        cmd = sys.argv[1]
-        if cmd == "--from-csv":
-            main_from_csv()
-        elif cmd == "--self-transfer-only":
-            main_self_transfer_only()
-        elif cmd == "--google-only":
-            main_google_only()
-        elif cmd == "--legacy":
-            main_legacy()
-        elif cmd == "--calendar-only":
-            main_calendar_only()
-        elif cmd == "--clear-cache":
-            main_clear_cache()
-        elif cmd == "--force-prefilter":
-            main_force_prefilter()
-        elif cmd == "--cache-stats":
-            main_cache_stats()
-        elif cmd == "--discover-hubs":
-            main_discover_hubs()
-        elif cmd == "--force-hubs":
-            main_force_hubs()
-        elif cmd in ("-h", "--help"):
+    import cli
+    from search_request import SearchRequestError
+
+    # Étape 2 du plan : la requête est construite et validée, mais pas encore
+    # transmise aux phases, qui lisent toujours les globales. C'est la SEULE
+    # étape où deux sources de vérité coexistent, et c'est délibéré — c'est
+    # ce qui permet aux étapes suivantes d'être chacune vérifiable sur un
+    # programme qui tourne.
+    modes = {
+        "--from-csv": main_from_csv,
+        "--self-transfer-only": main_self_transfer_only,
+        "--google-only": main_google_only,
+        "--legacy": main_legacy,
+        "--calendar-only": main_calendar_only,
+        "--clear-cache": main_clear_cache,
+        "--force-prefilter": main_force_prefilter,
+        "--cache-stats": main_cache_stats,
+        "--discover-hubs": main_discover_hubs,
+        "--force-hubs": main_force_hubs,
+    }
+    argv = sys.argv[1:]
+    sans_reseau = {"--clear-cache", "--cache-stats", "-h", "--help"}
+    if argv and argv[0] in sans_reseau:
+        if argv[0] in ("-h", "--help"):
             print_usage()
         else:
-            print(f"❌ Commande inconnue : {cmd}\n")
-            print_usage()
-    else:
-        main()
+            modes[argv[0]]()
+        sys.exit(0)
+
+    try:
+        request = cli.build_request(
+            [a for a in argv if a not in modes])
+    except SearchRequestError as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(cli.EXIT_INVALID)
+    except cli.UnsupportedSearch as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(cli.EXIT_UNSUPPORTED)
+
+    mode = next((a for a in argv if a in modes), None)
+    (modes[mode] if mode else main)()
+    sys.exit(0)
