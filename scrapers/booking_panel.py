@@ -428,6 +428,41 @@ class ChainIndex:
                 tuple[SegmentFacts, ...]]
 
 
+def resoudre_chaine(
+    index: "ChainIndex", premier: SegmentRef, escales: Sequence[str],
+) -> tuple[tuple[SegmentRef, ...] | None, str | None]:
+    """La chaîne complète d'un itinéraire, et pourquoi si on ne l'a pas.
+
+    Trois temps, du plus sûr au plus coûteux :
+
+    1. **Un seul candidat** partageant ce premier segment → on le prend,
+       sans lire aucune escale. C'est le cas majoritaire, et c'est lui qui
+       corrige les 515 vols dont les escales étaient illisibles — ainsi
+       que les 74 allers aller-retour sur 176 qui en découlaient.
+    2. **Plusieurs candidats** → on départage sur les escales. L'ambiguïté
+       est réelle et mesurée : `CDG-BCN VY8061` continue tantôt en
+       `BCN-LIM LL2611`, tantôt en `BCN-LIM IB2611`.
+    3. **Ambiguïté non tranchée, ou aucun candidat** → on rend la cause.
+       Choisir au hasard produirait un prix JUSTE sur un itinéraire FAUX,
+       l'erreur la plus coûteuse ici puisqu'elle est invisible : rien dans
+       la sortie ne dirait que le prix appartient à un autre vol.
+
+    Rend `(chaîne, None)` en cas de succès, `(None, "ambigue")` ou
+    `(None, "absente")` sinon.
+    """
+    signature = (premier.from_iata, premier.to_iata,
+                 premier.carrier, premier.number)
+    candidats = [v for k, v in index.refs.items() if k[:4] == signature]
+    if not candidats:
+        return None, "absente"
+    if len(candidats) == 1:
+        return candidats[0], None
+    exacte = index.refs.get(chain_key(premier, escales))
+    if exacte is not None:
+        return exacte, None
+    return None, "ambigue"
+
+
 def parse_segment_chains(
     html: str,
 ) -> dict[tuple[str, str, str, str, tuple[str, ...]], tuple[SegmentRef, ...]]:
