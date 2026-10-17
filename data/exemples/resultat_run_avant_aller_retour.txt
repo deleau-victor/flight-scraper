@@ -1,0 +1,367 @@
+⚙️  fast-flights patché : goto 12000ms + wait_for 12000ms + consent RGPD + locale en-US + playwright-stealth
+⚙️  fast-flights patché : Airport.type=1 (IATA) injecté → fixe CUZ/AQP/exotiques
+⚙️  fast-flights patché : Flight.layover_codes (escales réelles capturées)
+⚙️  fast-flights patché : Flight.segments (numéros de vol capturés)
+
+════════════════════════════════════════════════════════════════════════════════
+                      🔍 PRÉFILTRAGE DES ROUTES (hot zones)
+════════════════════════════════════════════════════════════════════════════════
+
+ 📦 4 routes en cache (2
+   ✅ vivantes / 2 ❌
+         mortes)
+┏━━━━━━━━━━━┳━━━━━━━━━━━┓
+┃ From \ To ┃    LIM    ┃
+┡━━━━━━━━━━━╇━━━━━━━━━━━┩
+│       CDG │ ✅ 1 zone │
+│       BVA │ ❌ morte  │
+│       CRL │ ❌ morte  │
+│       ORY │ ✅ 1 zone │
+└───────────┴───────────┘
+
+✨ Toutes les routes sont en cache, pas de test à faire
+
+
+════════════════════════════════════════════════════════════════════════════════
+                          📅 PHASE 1 — CALENDAR PICKER
+════════════════════════════════════════════════════════════════════════════════
+
+🔍 2 routes | 5 workers
+
+📅 [████████████████████████████████████████] 2/2 (100%) | écoulé 3s
+🧮 112 cellules  📦 1 cache  🌐 1 net  ❌ 0 err
+
+
+
+
+
+
+
+
+
+
+
+📦 ✅ CDG→LIM: 63 cellules (0.0s)
+🌐 ✅ ORY→LIM: 49 cellules (3.0s)
+
+✅ Phase 1 terminée : 112 cellules brutes pour 2 routes
+
+🎯 Phase 1 → Phase 2 : 30 combos sélectionnés (top-25/route après filtre weekday/durée/prix)
+
+════════════════════════════════════════════════════════════════════════════════
+                    🛫 SCRAPER GOOGLE FLIGHTS (async + cache)
+════════════════════════════════════════════════════════════════════════════════
+
+🎯 Mode ciblé : 30 combos passés en override (skip prefilter)
+
+
+🔍 30 combinaisons | 5 workers
+⏱️  Estimation initiale : ~0.8 min (raffinée en live)
+📦 Cache : 510 round-trip + 233 one-way + 11 calendar (14145.6 KB)
+
+⚠️  parse_segment_chains : clé en double ('ORY', 'BCN', 'VY', '8007', ('BCN',)) — nouvelle chaîne ignorée, la première conservée (avertissement unique par process).
+⚠️  escale [ORY-MAD IB572 2027-04-28, escale n°1 à MAD (Adolfo Suárez Madrid-Barajas Airport)] : 555 min dérivée des heures contre 655 min annoncées par le DOM (écart 100 min) — la dérivée est retenue. 1er désaccord de ce process ; les suivants sont comptés (_layover_disagreement_count), pas affichés.
+🛫 [████████████████████████████████████████] 30/30 (100%) | écoulé 15s | ETA 0s
+📦 15 cache  🌐 15 net  ⚠️  0 vides  ❌ 0 err
+
+[ 21/30] 🌐 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-21(Fri) (22j) | min: €1074 (16 hr, 1esc)
+[ 22/30] 🌐 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-23(Sun) (24j) | min: €1074 (16 hr, 1esc)
+[ 23/30] 🌐 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-24(Mon) (25j) | min: €1074 (15 hr 10 min, 1esc)
+[ 24/30] 🌐 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-21(Fri) (21j) | min: €1074 (16 hr, 1esc)
+[ 25/30] 🌐 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-23(Sun) (23j) | min: €1074 (16 hr, 1esc)
+[ 26/30] 🌐 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-24(Mon) (24j) | min: €1074 (16 hr, 1esc)
+[ 27/30] 🌐 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-22(Sat) (23j) | min: €1129 (16 hr, 1esc)
+[ 28/30] 🌐 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-22(Sat) (22j) | min: €1129 (16 hr, 1esc)
+[ 29/30] 🌐 ✅ ORY→LIM 2027-04-28(Wed) → 2027-05-22(Sat) (24j) | min: €1129 (16 hr, 1esc)
+[ 30/30] 🌐 ✅ ORY→LIM 2027-05-01(Sat) → 2027-05-22(Sat) (21j) | min: €1129 (16 hr, 1esc)
+
+✅ Google Flights terminé : 90 offres
+📊 Stats : 📦 15 cache | 🌐 15 réseau | ⚠️  0 vides | ❌ 0 erreurs
+💾 Google Flights sauvé : data/google_flights.csv
+
+════════════════════════════════════════════════════════════════════════════════
+                       🛰️  PHASE 0 — DÉCOUVERTE DES HUBS
+════════════════════════════════════════════════════════════════════════════════
+
+📦 Hubs en cache (data/hub_discovery.json) : ['BCN', 'MAD', 'AMS']
+
+════════════════════════════════════════════════════════════════════════════════
+                            🔀 SELF-TRANSFER BUILDER
+════════════════════════════════════════════════════════════════════════════════
+
+🛰️  Hubs : ['BCN', 'MAD', 'AMS']
+📊 30 meilleures combinaisons sélectionnées du run Google
+
+🔍 84 recherches one-way uniques (contre 540 sans déduplication) | 5 workers
+
+⚠️  _operating_from : sg[15] porte 2 transporteurs opérants, la première entrée est retenue (avertissement unique par process).
+⚠️  parse_segment_chains : chains-dropped:1/123 — segment de forme inattendue ou chaîne non contiguë, ignorée(s) individuellement ; les autres chaînes de cette page restent exploitables (avertissement unique par process).
+📥 84/84 clés avec au moins un vol
+
+✅ Self-transfer builder terminé : 24 offres construites
+💾 Self-transfer sauvé : data/self_transfer.csv
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 🔀 AGGREGATION & RANKING ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+📥 Google Flights         : 90 offres
+📥 Self-transfer construit : 24 offres
+📊 Total avant dédup : 114
+✨ Total après dédup : 65 (49 doublons)
+⚠️  profil:inopérant — un profil est configuré (FLIGHT_SCRAPER_FIREFOX_PROFILE) mais Google sert le panneau appauvri : la session a probablement expiré. ~4 vendeurs au lieu de ~13. Reprépare le profil depuis un Firefox connecté (avertissement unique par process).
+ℹ️  panel:self-transfer — le panneau porte une offre à billets séparés, retenue comme un vendeur ordinaire : son prix est juste mais ses garanties de correspondance diffèrent, et `BookingOption` ne les distingue pas encore (information unique par process).
+⚠️  baggage-unknown CDG→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  baggage-unknown CDG→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  price-above-displayed CDG→LIM 2027-04-28 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  baggage-unknown ORY→LIM 2027-04-28 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+💳 19/25 offres enrichies du prix réservable
+💾 Ranking final sauvé : data/final_ranking.csv
+
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 🏆 RANKING FINAL ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│  Total offres : 65      Fenêtre : 2027-04-27 → 2027-05-24                                                                                                                                                                                                                                                                                                                               │
+│  Sources      : 41 GF + 0 ST                                                                                                                                                                                                                                                                                                                                                            │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│  Meilleur prix retenu : €682  (CDG → LIM, 22 nuits)                                                                                                                                                                                                                                                                                                                                     │
+│  Meilleur score      : 740   (CDG → LIM, 21 nuits)                                                                                                                                                                                                                                                                                                                                      │
+│  Plus rapide         : 15h10 (ORY → LIM)                                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+                                                                         🏆 TOP 30 — RANKING FINAL (par score)
+
+      #   Score   Retenu   Billet   Réserv.   Vendeur     Bag.   Aller            Retour            N   AP↑   AP↓   Durée   E   ST   Compagnie        Escale                   Source
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   ⭐ 1     740     €713     €733       713   BudgetAir    ?     2027-04-29 Thu   2027-05-21 Fri   21   CDG   LIM   16h55   1        Air Canada       Montréal (YUL) / Toro…   🛫 GF
+   ⭐ 2     766     €738     €758       738   BudgetAir    ?     2027-04-29 Thu   2027-05-23 Sun   23   CDG   LIM   16h55   1        Air Canada       Montréal (YUL) / Toro…   🛫 GF
+   ⭐ 3     792     €704     €704       704   —            ?     2027-04-29 Thu   2027-05-24 Mon   24   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+   ⭐ 4     792     €704     €704       704   —            ?     2027-04-30 Fri   2027-05-21 Fri   20   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+   ⭐ 5     792     €704     €704       704   —            ?     2027-04-30 Fri   2027-05-23 Sun   22   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+   ⭐ 6     792     €704     €704       704   —            ?     2027-04-28 Wed   2027-05-22 Sat   23   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+   ⭐ 7     792     €704     €704       704   —            ?     2027-05-01 Sat   2027-05-23 Sun   21   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+   ⭐ 8     810     €783     €783       783   —            ?     2027-05-01 Sat   2027-05-23 Sun   21   CDG   LIM   16h55   1        Air Canada       Montréal (YUL) / Toro…   🛫 GF
+   ⭐ 9     840     €682     €704       682   BudgetAir   +70€   2027-04-29 Thu   2027-05-22 Sat   22   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 10     840     €682     €704       682   BudgetAir   +70€   2027-04-29 Thu   2027-05-23 Sun   23   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 11     840     €682     €704       682   BudgetAir   +70€   2027-04-30 Fri   2027-05-22 Sat   21   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 12     840     €682     €704       682   BudgetAir   +70€   2027-04-30 Fri   2027-05-24 Mon   23   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 13     840     €682     €704       682   BudgetAir   +70€   2027-04-28 Wed   2027-05-23 Sun   24   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 14     840     €682     €704       682   BudgetAir   +70€   2027-04-28 Wed   2027-05-24 Mon   25   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 15     840     €682     €704       682   BudgetAir   +70€   2027-05-01 Sat   2027-05-22 Sat   20   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 16     840     €682     €704       682   BudgetAir   +70€   2027-05-01 Sat   2027-05-24 Mon   22   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 17     856     €698     €704       698   Trip.com    +70€   2027-04-29 Thu   2027-05-21 Fri   21   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 18     898     €741     €704       741   Gotogate    +70€   2027-04-28 Wed   2027-05-21 Fri   22   CDG   LIM   18h55   1        Avianca          Bogotá (BOG)             🛫 GF
+  ⭐ 19    1041    €1041    €1074      1041   Expedia      ?     2027-04-28 Wed   2027-05-24 Mon   25   ORY   LIM   15h35   1        Iberia           Madrid (MAD)             🛫 GF
+  ⭐ 20    1074    €1074    €1074         —   —            ?     2027-04-28 Wed   2027-05-23 Sun   24   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 21    1074    €1074    €1074         —   —            ?     2027-04-29 Thu   2027-05-21 Fri   21   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 22    1074    €1074    €1074         —   —            ?     2027-04-29 Thu   2027-05-23 Sun   23   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 23    1074    €1074    €1074         —   —            ?     2027-04-29 Thu   2027-05-24 Mon   24   ORY   LIM   15h10   1        Iberia           Madrid (MAD)             🛫 GF
+  ⭐ 24    1074    €1074    €1074         —   —            ?     2027-04-29 Thu   2027-05-24 Mon   24   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 25    1074    €1074    €1074         —   —            ?     2027-04-30 Fri   2027-05-21 Fri   20   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 26    1074    €1074    €1074         —   —            ?     2027-04-30 Fri   2027-05-23 Sun   22   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 27    1074    €1074    €1074         —   —            ?     2027-04-30 Fri   2027-05-24 Mon   23   ORY   LIM     16h   1        Air Europa       Madrid (MAD)             🛫 GF
+  ⭐ 28    1078     €975     €975       975   LEVEL       +70€   2027-04-28 Wed   2027-05-21 Fri   22   ORY   LIM   17h05   1        Vueling, LEVEL   Barcelone (BCN)          🛫 GF
+  ⭐ 29    1078     €975     €975       975   LEVEL       +70€   2027-04-28 Wed   2027-05-24 Mon   25   ORY   LIM   17h05   1        Vueling, LEVEL   Barcelone (BCN)          🛫 GF
+  ⭐ 30    1078     €975     €975       975   LEVEL       +70€   2027-04-28 Wed   2027-05-23 Sun   24   ORY   LIM   17h05   1        Vueling, LEVEL   Barcelone (BCN)          🛫 GF
+
+
+                                                     💰 TOP 15 PAR PRIX TOTAL
+
+   #   Retenu   Billet   Réserv.   Vendeur     Aller            Retour            N   AP↑   AP↓   Durée   E   Compagnie    Source
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   1     €682     €704       682   BudgetAir   2027-04-29 Thu   2027-05-22 Sat   22   CDG   LIM   18h55   1   Avianca      🛫 GF
+   2     €682     €704       682   BudgetAir   2027-04-29 Thu   2027-05-23 Sun   23   CDG   LIM   18h55   1   Avianca      🛫 GF
+   3     €682     €704       682   BudgetAir   2027-04-30 Fri   2027-05-22 Sat   21   CDG   LIM   18h55   1   Avianca      🛫 GF
+   4     €682     €704       682   BudgetAir   2027-04-30 Fri   2027-05-24 Mon   23   CDG   LIM   18h55   1   Avianca      🛫 GF
+   5     €682     €704       682   BudgetAir   2027-04-28 Wed   2027-05-23 Sun   24   CDG   LIM   18h55   1   Avianca      🛫 GF
+   6     €682     €704       682   BudgetAir   2027-04-28 Wed   2027-05-24 Mon   25   CDG   LIM   18h55   1   Avianca      🛫 GF
+   7     €682     €704       682   BudgetAir   2027-05-01 Sat   2027-05-22 Sat   20   CDG   LIM   18h55   1   Avianca      🛫 GF
+   8     €682     €704       682   BudgetAir   2027-05-01 Sat   2027-05-24 Mon   22   CDG   LIM   18h55   1   Avianca      🛫 GF
+   9     €698     €704       698   Trip.com    2027-04-29 Thu   2027-05-21 Fri   21   CDG   LIM   18h55   1   Avianca      🛫 GF
+  10     €704     €704       704   —           2027-04-29 Thu   2027-05-24 Mon   24   CDG   LIM   18h55   1   Avianca      🛫 GF
+  11     €704     €704       704   —           2027-04-30 Fri   2027-05-21 Fri   20   CDG   LIM   18h55   1   Avianca      🛫 GF
+  12     €704     €704       704   —           2027-04-30 Fri   2027-05-23 Sun   22   CDG   LIM   18h55   1   Avianca      🛫 GF
+  13     €704     €704       704   —           2027-04-28 Wed   2027-05-22 Sat   23   CDG   LIM   18h55   1   Avianca      🛫 GF
+  14     €704     €704       704   —           2027-05-01 Sat   2027-05-23 Sun   21   CDG   LIM   18h55   1   Avianca      🛫 GF
+  15     €713     €733       713   BudgetAir   2027-04-29 Thu   2027-05-21 Fri   21   CDG   LIM   16h55   1   Air Canada   🛫 GF
+
+
+                               ⚡ TOP 10 LES PLUS RAPIDES
+
+   #   Durée   Retenu   Aller            AP↑   AP↓   Compagnie    Escale         Source
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   1   15h10    €1074   2027-04-29 Thu   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF
+   2   15h10    €1083   2027-04-29 Thu   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF
+   3   15h10    €1091   2027-04-29 Thu   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF
+   4   15h10    €1110   2027-05-01 Sat   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF
+   5   15h10    €1127   2027-05-01 Sat   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF
+   6   15h35    €1041   2027-04-28 Wed   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF
+   7     16h    €1074   2027-04-28 Wed   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF
+   8     16h    €1074   2027-04-29 Thu   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF
+   9     16h    €1074   2027-04-29 Thu   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF
+  10     16h    €1074   2027-04-29 Thu   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF
+
+
+                 🎯 STATS PAR AÉROPORT D'ARRIVÉE
+
+  AP↓   Billet min   Retenu min   Δ vs min   Durée min   Nb vols
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  LIM         €704         €682       0.0%       15h10        65
+
+
+                 🛫 STATS PAR AÉROPORT DE DÉPART
+
+  AP↑   Billet min   Retenu min   Δ vs min   Durée min   Nb vols
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  CDG         €704         €682       0.0%       16h55        30
+  ORY         €975         €975     +43.0%       15h10        35
+
+
+                          🛬 STATS PAR ROUTE
+
+  Route     Billet min   Retenu min   Δ vs min   Durée min   Nb vols
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  CDG→LIM         €704         €682       0.0%       16h55        30
+  ORY→LIM         €975         €975     +43.0%       15h10        35
+
+
+                    📊 STATS PAR SOURCE
+
+        Source          Nb vols   Retenu min   Retenu moy
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+         🛫 GF               41         €682         €909
+  self_transfer_built        24        €1209        €1288
+
+
+╭─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 🔀 TOP 10 SELF-TRANSFER — à réserver en 2 billets séparés                                                                                                                                                                                                                                                                                                                               │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #1 · €1209 retenu · ORY → LIM · 22 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-21 (Fri)  ·  22 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1209€ billet  =  1209€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Transavia + LEVEL + Avianca + Vueling                                                                                                                                                                                                                                                                                                                                               │
+│ ⏱️  Durée aller : 18h50  ·  Escale : BCN (self-transfer)                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-28): ORY→BCN (Transavia, €42, 7:45 AM on Wed, Apr 28→9:25 AM on Wed, Apr 28) + 4h15 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                           │
+│    • Retour leg3 (2027-05-21): LIM→BCN (Avianca, €579) + 6h10 escale + leg4 (2027-05-22): BCN→ORY (Vueling, €46)                                                                                                                                                                                                                                                                        │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #2 · €1217 retenu · ORY → LIM · 24 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-23 (Sun)  ·  24 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1217€ billet  =  1217€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Transavia + LEVEL + Avianca + Vueling                                                                                                                                                                                                                                                                                                                                               │
+│ ⏱️  Durée aller : 18h50  ·  Escale : BCN (self-transfer)                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-28): ORY→BCN (Transavia, €42, 7:45 AM on Wed, Apr 28→9:25 AM on Wed, Apr 28) + 4h15 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                           │
+│    • Retour leg3 (2027-05-23): LIM→BCN (Avianca, €579) + 🛏️ 11h00 escale + leg4 (2027-05-24): BCN→ORY (Vueling, €54)                                                                                                                                                                                                                                                                    │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #3 · €1226 retenu · ORY → LIM · 20 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-30 (Fri) → 2027-05-21 (Fri)  ·  20 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1226€ billet  =  1226€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Transavia + LEVEL + Avianca + Vueling                                                                                                                                                                                                                                                                                                                                               │
+│ ⏱️  Durée aller : 19h40  ·  Escale : BCN (self-transfer)                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-30): ORY→BCN (Transavia, €59, 6:55 AM on Fri, Apr 30→8:35 AM on Fri, Apr 30) + 5h05 escale + leg2 (2027-04-30): BCN→LIM (LEVEL, €542, 1:40 PM on Fri, Apr 30→7:35 PM on Fri, Apr 30)                                                                                                                                                                           │
+│    • Retour leg3 (2027-05-21): LIM→BCN (Avianca, €579) + 6h10 escale + leg4 (2027-05-22): BCN→ORY (Vueling, €46)                                                                                                                                                                                                                                                                        │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #4 · €1233 retenu · CDG → LIM · 24 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-23 (Sun)  ·  24 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1233€ billet  =  1233€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Vueling + LEVEL + Avianca                                                                                                                                                                                                                                                                                                                                                           │
+│ ⏱️  Durée aller : 28h55  ·  Escale : BCN (self-transfer - nuit aller)                                                                                                                                                                                                                                                                                                                   │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-27): CDG→BCN (Vueling, €52, 9:40 PM on Tue, Apr 27→11:35 PM on Tue, Apr 27) + 🛏️ 14h05 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                        │
+│    • Retour leg3 (2027-05-23): LIM→BCN (Avianca, €579) + 🛏️ 10h10 escale + leg4 (2027-05-24): BCN→CDG (Vueling, €60)                                                                                                                                                                                                                                                                    │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #5 · €1234 retenu · ORY → LIM · 22 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-30 (Fri) → 2027-05-23 (Sun)  ·  22 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1234€ billet  =  1234€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Transavia + LEVEL + Avianca + Vueling                                                                                                                                                                                                                                                                                                                                               │
+│ ⏱️  Durée aller : 19h40  ·  Escale : BCN (self-transfer)                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-30): ORY→BCN (Transavia, €59, 6:55 AM on Fri, Apr 30→8:35 AM on Fri, Apr 30) + 5h05 escale + leg2 (2027-04-30): BCN→LIM (LEVEL, €542, 1:40 PM on Fri, Apr 30→7:35 PM on Fri, Apr 30)                                                                                                                                                                           │
+│    • Retour leg3 (2027-05-23): LIM→BCN (Avianca, €579) + 🛏️ 11h00 escale + leg4 (2027-05-24): BCN→ORY (Vueling, €54)                                                                                                                                                                                                                                                                    │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #6 · €1238 retenu · ORY → LIM · 25 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-24 (Mon)  ·  25 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1238€ billet  =  1238€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Transavia + LEVEL + Avianca + Vueling                                                                                                                                                                                                                                                                                                                                               │
+│ ⏱️  Durée aller : 18h50  ·  Escale : BCN (self-transfer)                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-28): ORY→BCN (Transavia, €42, 7:45 AM on Wed, Apr 28→9:25 AM on Wed, Apr 28) + 4h15 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                           │
+│    • Retour leg3 (2027-05-24): LIM→BCN (Avianca, €617) + 8h50 escale + leg4 (2027-05-25): BCN→ORY (Vueling, €37)                                                                                                                                                                                                                                                                        │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #7 · €1241 retenu · CDG → LIM · 22 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-21 (Fri)  ·  22 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1241€ billet  =  1241€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Vueling + LEVEL + Avianca                                                                                                                                                                                                                                                                                                                                                           │
+│ ⏱️  Durée aller : 28h55  ·  Escale : BCN (self-transfer - nuit aller)                                                                                                                                                                                                                                                                                                                   │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-27): CDG→BCN (Vueling, €52, 9:40 PM on Tue, Apr 27→11:35 PM on Tue, Apr 27) + 🛏️ 14h05 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                        │
+│    • Retour leg3 (2027-05-21): LIM→BCN (Avianca, €579) + 🛏️ 10h10 escale + leg4 (2027-05-22): BCN→CDG (Vueling, €68)                                                                                                                                                                                                                                                                    │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #8 · €1245 retenu · CDG → LIM · 23 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-22 (Sat)  ·  23 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1245€ billet  =  1245€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Vueling + LEVEL + Avianca + Air France                                                                                                                                                                                                                                                                                                                                              │
+│ ⏱️  Durée aller : 28h55  ·  Escale : BCN (self-transfer - nuit aller)                                                                                                                                                                                                                                                                                                                   │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-27): CDG→BCN (Vueling, €52, 9:40 PM on Tue, Apr 27→11:35 PM on Tue, Apr 27) + 🛏️ 14h05 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                        │
+│    • Retour leg3 (2027-05-22): LIM→BCN (Avianca, €579) + 🛏️ 12h30 escale + leg4 (2027-05-23): BCN→CDG (Air France, €72)                                                                                                                                                                                                                                                                 │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #9 · €1252 retenu · CDG → LIM · 25 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-24 (Mon)  ·  25 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1252€ billet  =  1252€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Vueling + LEVEL + Avianca                                                                                                                                                                                                                                                                                                                                                           │
+│ ⏱️  Durée aller : 28h55  ·  Escale : BCN (self-transfer - nuit aller)                                                                                                                                                                                                                                                                                                                   │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-27): CDG→BCN (Vueling, €52, 9:40 PM on Tue, Apr 27→11:35 PM on Tue, Apr 27) + 🛏️ 14h05 escale + leg2 (2027-04-28): BCN→LIM (LEVEL, €542, 1:40 PM on Wed, Apr 28→7:35 PM on Wed, Apr 28)                                                                                                                                                                        │
+│    • Retour leg3 (2027-05-24): LIM→BCN (Avianca, €617) + 🛏️ 10h10 escale + leg4 (2027-05-25): BCN→CDG (Vueling, €41)                                                                                                                                                                                                                                                                    │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #10 · €1255 retenu · ORY → LIM · 23 nuits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-30 (Fri) → 2027-05-24 (Mon)  ·  23 nuits                                                                                                                                                                                                                                                                                                                                     │
+│ 💶 1255€ billet  =  1255€                                                                                                                                                                                                                                                                                                                                                               │
+│ ✈️  Transavia + LEVEL + Avianca + Vueling                                                                                                                                                                                                                                                                                                                                               │
+│ ⏱️  Durée aller : 19h40  ·  Escale : BCN (self-transfer)                                                                                                                                                                                                                                                                                                                                │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+│ 📋 Détail :                                                                                                                                                                                                                                                                                                                                                                             │
+│    • Aller leg1 (2027-04-30): ORY→BCN (Transavia, €59, 6:55 AM on Fri, Apr 30→8:35 AM on Fri, Apr 30) + 5h05 escale + leg2 (2027-04-30): BCN→LIM (LEVEL, €542, 1:40 PM on Fri, Apr 30→7:35 PM on Fri, Apr 30)                                                                                                                                                                           │
+│    • Retour leg3 (2027-05-24): LIM→BCN (Avianca, €617) + 8h50 escale + leg4 (2027-05-25): BCN→ORY (Vueling, €37)                                                                                                                                                                                                                                                                        │
+│                                                                                                                                                                                                                                                                                                                                                                                         │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ ⚠️  À LIRE ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Ces offres sont des CONSTRUCTIONS, à réserver en 2 billets séparés.                                                                                                                                                                                                                                                                                                                     │
+│ Marge d'escale : 4–28h pour absorber retards et bagages.                                                                                                                                                                                                                                                                                                                                │
+│ En cas de retard du 1er vol, le 2ème n'est PAS garanti.                                                                                                                                                                                                                                                                                                                                 │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -431,3 +431,53 @@ modèle.
 cesse de sonder les prix, le constructeur self-transfer devient seul juge du
 coût. Il faut donc qu'il cherche juste — c'est-à-dire en aller-retour —
 **avant** qu'on lui retire son garde-fou tarifaire.
+
+---
+
+## 10. Mesure de référence — run du 2026-10-17, session réparée
+
+Ce run est l'**avant** auquel comparer. Il tourne avec le profil Firefox
+réparé, donc avec les tarifs OTA accessibles, et sans aucun changement de
+stratégie de recherche. Il isole ainsi ce que l'aller-retour devra apporter.
+
+Sortie conservée : `data/exemples/resultat_run_avant_aller_retour.txt`.
+
+| | |
+|---|---|
+| panneaux lus | **19/25** (contre 11/25 puis 2/25 aux runs précédents) |
+| remise OTA appliquée | 15 offres, jusqu'à 3,4 % (704 € → 682 €) |
+| vendeurs vus | BudgetAir, Expedia, Flightnetwork, Gotogate, LEVEL, Trip.com |
+| meilleur billet unique | **682 €** — Avianca via Bogotá, CDG→LIM |
+| meilleur self-transfer | **1209 €** — via Barcelone, ORY→LIM |
+| Plus Ultra dans le self-transfer | **absent** |
+
+### Ce que ces chiffres établissent
+
+**Le self-transfer est aujourd'hui 77 % PLUS CHER que le billet unique.**
+La fonctionnalité ne sous-performe pas : dans son état actuel elle ne
+produit rien d'utilisable. Aucune de ses vingt-quatre offres ne mérite
+d'être regardée tant que l'Avianca direct est à 682 €.
+
+**Et le coût est concentré là où la spec intervient.** Décomposition d'une
+offre représentative :
+
+| | |
+|---|---|
+| court-courrier (leg1 + leg4) | 121 € |
+| **long-courrier (leg2 + leg3)** | **1142 €** |
+
+Le long-courrier porte **90 % du prix**, et c'est exactement la partie
+achetée en deux allers simples — 563 € + 579 € pour un BCN↔LIM que
+l'aller-retour devrait ramener bien plus bas. Le choix de §3 (aller-retour
+sur le long-courrier seulement, allers simples panachés sur le
+court-courrier) vise donc 90 % du coût en ne touchant qu'un tronçon sur
+deux. Le court-courrier à 121 € ne vaut pas qu'on lui retire son panachage.
+
+### Ce qui n'est pas expliqué par la méthode de recherche
+
+La remise OTA plafonne à **3,4 %**, loin des 17 % mesurés le 2026-10-10
+(571 € contre 676 € affichés). Deux lectures possibles — les tarifs ont
+changé en une semaine, ou le panneau riche n'a été servi que sur une partie
+des dix-neuf lectures. Le compteur de panneaux appauvris, ajouté dans
+`e85a567`, répondra au prochain run. À surveiller, sans en tirer de
+conclusion pour l'instant.
