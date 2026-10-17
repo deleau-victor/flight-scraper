@@ -202,3 +202,23 @@ class SearchRequest:
     def accepts_duration(self, duration_min: int) -> bool:
         """Sur UN vol pris isolément, pas sur le voyage entier."""
         return duration_min <= self.max_duration_hours * 60
+
+    def unsupported_reason(self) -> str | None:
+        """Pourquoi ce voyage n'est pas cherchable, ou `None` s'il l'est.
+
+        SÉPARÉ de la validation, et c'est le point important : une requête
+        refusée ici est bien FORMÉE. Ce n'est pas une faute de l'utilisateur,
+        c'est une capacité que le moteur n'a pas encore. D'où un code de
+        sortie distinct (3, et non 2) et une étiquette que l'interface peut
+        afficher comme « pas encore » — elle redeviendra servable après une
+        livraison, sans que l'utilisateur ait rien à corriger.
+
+        Appelée AVANT toute dépense réseau.
+        """
+        if len(self.legs) == 1:
+            return "search:unsupported:one-way"
+        if len(self.legs) > 2:
+            return f"search:unsupported:multi-city:{len(self.legs)}"
+        if set(self.legs[-1].destinations) != set(self.legs[0].origins):
+            return "search:unsupported:open-jaw"
+        return None

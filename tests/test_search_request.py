@@ -1,5 +1,6 @@
 """Le modèle de voyage : validation, candidats, contrat. Aucun réseau."""
 
+import re
 from dataclasses import replace
 from datetime import date, timedelta
 
@@ -206,3 +207,41 @@ def test_la_duree_accepte_la_limite_exacte():
 
 def test_le_contrat_porte_son_numero_de_version():
     assert CONTRACT == "search/v1"
+
+
+def test_un_aller_retour_est_servi():
+    assert requete_aller_retour().unsupported_reason() is None
+
+
+def test_un_aller_simple_est_refuse_par_une_etiquette():
+    """Exprimable par le modèle, pas encore cherchable — sous-projet 2."""
+    r = requete_aller_retour(legs=(replace(ALLER, nights=()),))
+    assert r.unsupported_reason() == "search:unsupported:one-way"
+
+
+def test_un_multi_destinations_est_refuse_et_porte_son_arite():
+    yul = LegSpec(origins=("CDG",), destinations=("YUL",),
+                  weekdays=("wed",), nights=(3,))
+    lim = LegSpec(origins=("YUL",), destinations=("LIM",),
+                  weekdays=("sat",), nights=(20,))
+    rentree = LegSpec(origins=("LIM",), destinations=("CDG",),
+                      weekdays=("fri",))
+    r = requete_aller_retour(legs=(yul, lim, rentree))
+    assert r.unsupported_reason() == "search:unsupported:multi-city:3"
+
+
+def test_une_machoire_ouverte_est_refusee():
+    """Arriver à LIM et repartir de LIM vers ORY quand on est parti de CDG :
+    le dernier tronçon ne revient pas à l'origine du premier."""
+    r = requete_aller_retour(
+        legs=(replace(ALLER, origins=("CDG",)),
+              replace(RETOUR, destinations=("ORY",))))
+    assert r.unsupported_reason() == "search:unsupported:open-jaw"
+
+
+def test_l_etiquette_suit_la_convention_des_tags_du_depot():
+    """Même forme que les `panel:*` du panneau de réservation, pour qu'un
+    tag se lise de la même façon d'un bout à l'autre du projet."""
+    r = requete_aller_retour(legs=(replace(ALLER, nights=()),))
+    assert re.match(r"^search:unsupported:[a-z-]+(:\d+)?$",
+                    r.unsupported_reason())
