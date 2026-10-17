@@ -481,3 +481,78 @@ changé en une semaine, ou le panneau riche n'a été servi que sur une partie
 des dix-neuf lectures. Le compteur de panneaux appauvris, ajouté dans
 `e85a567`, répondra au prochain run. À surveiller, sans en tirer de
 conclusion pour l'instant.
+
+---
+
+## 11. Mesure après — run du 2026-10-17, stratégie aller-retour en place
+
+Sortie conservée : `data/exemples/resultat_run_apres_aller_retour.txt`.
+
+| | avant | après |
+|---|---|---|
+| meilleur self-transfer | 1209 € | **662 €** (−45 %) |
+| dont long-courrier | 1142 € (2 allers simples) | **524 €** (1 A/R, −54 %) |
+| dont court-courrier | 121 € | 138 € |
+| meilleur billet unique | 704 € | 704 € |
+| verdict | self-transfer **77 % plus cher** | **self-transfer gagne** |
+| hub dominant | BCN (8/12, low-cost) | **MAD (10/14, classiques)** |
+| offres self-transfer | 24 | 14 |
+
+### La thèse est confirmée au chiffre près
+
+Le long-courrier portait 90 % du coût, et c'est lui qui s'effondre. Le hub
+bascule de Barcelone vers Madrid, et les compagnies classiques — Iberia sur
+le court-courrier, Avianca sur le long — remplacent Vueling et LEVEL.
+L'offre gagnante se décompose en 83 € (ORY→MAD, Iberia) + 524 € (MAD↔LIM
+aller-retour, Avianca) + 55 € (MAD→ORY, Transavia).
+
+### Le critère d'acceptation n'est tenu qu'à moitié
+
+**Prix : tenu.** 662 € via MAD, sous le seuil de 700 €.
+
+**Plus Ultra : non tenu.** Zéro occurrence dans tout le run.
+
+Le critère confondait un SYMPTÔME avec sa CAUSE. « Plus Ultra présent »
+servait de témoin que les compagnies classiques cessent d'être écartées —
+et elles le sont bien, puisqu'Iberia et Avianca dominent désormais. Mais
+Plus Ultra n'est pas garanti d'être la moins chère : elle l'était sur les
+dates que le propriétaire avait testées, pas sur cette fenêtre. Un critère
+qui nomme un ACTEUR plutôt qu'une PROPRIÉTÉ peut échouer alors que
+l'objectif est atteint. « Au moins une compagnie classique en tête du
+long-courrier » aurait été le bon énoncé, et c'est celui qu'il faudra
+retenir pour les sous-projets suivants.
+
+### Le coût, qui est réel et non prévu par la spec
+
+**62 % des requêtes long-courrier ne donnent rien.** Sur 45 requêtes A/R :
+
+| cause | nombre |
+|---|---|
+| `retour:aucun — aucun itinéraire aller` | 17 |
+| `retour:aucun — aucune option complétée sur 2` | 11 |
+| `retour:irresolu — TimeoutError` | 22 |
+
+Les 17 premières sont des recherches A/R revenues vides ; les autres sont
+des résolutions de retour qui expirent sur le même plafond de 12 s que la
+Phase 0. La couverture tombe donc de 24 à 14 offres — la stratégie trouve
+de bien meilleurs prix sur moins de combinaisons.
+
+**L'enrichissement OTA recule : 8/25 panneaux contre 19/25.** Huit gabarits
+appauvris comptés par le compteur ajouté dans `e85a567`, qui fait
+exactement son travail : il dit que la session tient et que c'est la
+lecture qui souffre. La cause n'est pas établie ; la pression réseau
+supplémentaire — 105 recherches contre 84 — en est une hypothèse
+plausible, à confirmer ou écarter au prochain run.
+
+**Le coût réseau est plus élevé que prévu : 105 recherches et non 75.** Le
+modèle de la §3 supposait 15 combos sur 3 hubs ; le run en a produit
+davantage. La direction était juste, l'ordre de grandeur sous-estimé d'un
+tiers.
+
+### Ce que cela ouvre
+
+Les timeouts de résolution sont le même problème de débit que les 91
+timeouts de la Phase 0, et ils appellent le même traitement —
+temporisation, reprise, plafond. C'est consigné en §9 point 2 comme une
+question ouverte du sous-projet suivant ; ce run la rend plus pressante,
+puisqu'elle coûte désormais 62 % de la couverture self-transfer.
