@@ -2116,10 +2116,22 @@ async def fetch_panel_async(
                 await pause(_PAUSE_REPRISE_BASE ** (essai + 1)
                             if _PAUSE_REPRISE_BASE else 0)
             continue
+        # Le gabarit pauvre est une RÉPONSE, pas une panne : on l'accepte
+        # et on l'étiquette. Mesuré sur le run du 2026-10-17 — 120
+        # reprises « appauvri » pour 40 lectures finies pauvres après 3
+        # tentatives, soit exactement 3,0 par lecture et AUCUNE
+        # récupération. S'il s'agissait d'un tirage à ~20 %, une
+        # trentaine auraient récupéré.
+        #
+        # La sonde du 2026-10-10 (4, 13, 13, 13, 13) portait sur UNE url :
+        # elle a mesuré un transitoire, pas une loi. Le gabarit paraît
+        # déterministe par requête, et redemander coûtait 120 chargements
+        # de page pour rien sur ce seul run.
+        #
+        # Les TIMEOUTS, eux, se rejouent toujours : ce sont des pannes de
+        # débit, et celles-là cèdent à une seconde demande.
         appauvri_persistant = _session_inoperante(html)
-        if not appauvri_persistant:
-            break
-        _compter_reprise("appauvri")
+        break
 
     if html is None:
         return PanelResult(
@@ -2133,8 +2145,7 @@ async def fetch_panel_async(
     if appauvri_persistant:
         # UNE fois par lecture, quelle qu'ait été le nombre de tentatives.
         _compter_panneau_appauvri()
-    suffixe = (f" (panneau:appauvri après {essai + 1} tentative(s))"
-               if appauvri_persistant else "")
+    suffixe = " (panneau:appauvri)" if appauvri_persistant else ""
     if cause_arret:
         # Pourquoi la reprise s'est arrêtée là : sans cette cause, un
         # panneau pauvre rendu après une exception serait indiscernable

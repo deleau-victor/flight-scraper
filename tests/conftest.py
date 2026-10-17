@@ -25,3 +25,28 @@ def _reprise_sans_attente(monkeypatch):
     """
     from scrapers import booking_panel
     monkeypatch.setattr(booking_panel, "_PAUSE_REPRISE_BASE", 0)
+
+
+@pytest.fixture(autouse=True)
+def _compteurs_globaux_propres(monkeypatch):
+    """Isole les compteurs de process entre deux tests.
+
+    Ces compteurs vivent pour tout le process, par conception : ils
+    mesurent un TAUX sur un run entier. Mais en test, un fichier collecté
+    tôt laisse son compte derrière lui, et un test d'un autre fichier
+    assertie sur ce que `main` imprime — la suite devient alors verte par
+    ORDRE DE COLLECTE, et le jour où elle casse, le message d'échec ne
+    pointe pas vers la cause.
+
+    Observé pour de vrai : `test_les_timeouts_se_rejouent_toujours` voyait
+    21 reprises au lieu de 2 dans la suite complète, et 2 en isolation.
+
+    Les tests qui mesurent délibérément un cumul posent leur propre
+    valeur de départ ; ce fixture ne leur retire rien.
+    """
+    from scrapers import booking_panel
+    import fast_flights_patch
+
+    monkeypatch.setattr(booking_panel, "_reprises", {})
+    monkeypatch.setattr(booking_panel, "_session_inoperante_count", 0)
+    monkeypatch.setattr(fast_flights_patch, "_chaines_sans_appariement", {})
