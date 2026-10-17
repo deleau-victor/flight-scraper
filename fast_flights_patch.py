@@ -451,6 +451,17 @@ def patch_fast_flights_layovers():
 
 # ============ Patch segments : numéros de vol pour construire le tfs ============
 
+#: Pourquoi des chaînes n'ont pas été appariées, par cause. Public parce
+#: que le plancher doit être RAPPORTÉ : une offre inenrichissable comptée
+#: nulle part se range en silence avec les succès.
+_chaines_sans_appariement: dict[str, int] = {}
+
+
+def chaines_sans_appariement() -> dict[str, int]:
+    """Compte des chaînes non appariées de ce process, par cause."""
+    return dict(_chaines_sans_appariement)
+
+
 def extract_segments_from_html(html: str) -> list[tuple]:
     """Segments par vol, dans l'ordre exact où `parse_response` les produit.
 
@@ -470,12 +481,11 @@ def extract_segments_from_html(html: str) -> list[tuple]:
     """
     from selectolax.lexbor import LexborHTMLParser
 
-    from scrapers.booking_panel import (
-        chain_key, parse_segment_chains, parse_segment_refs,
-    )
+    from scrapers import booking_panel
+    from scrapers.booking_panel import parse_segment_refs
     from utils import extract_layover_codes
 
-    chains = parse_segment_chains(html)
+    index = booking_panel.parse_segment_index(html)
     parser = LexborHTMLParser(html)
     out: list[tuple] = []
     for i, section in enumerate(
@@ -496,11 +506,17 @@ def extract_segments_from_html(html: str) -> list[tuple]:
             # premier segment, exactement comme `extract_layovers_from_html`
             # la lit pour les escales.
             cell = item.css_first(".BbR8Ec")
-            key = chain_key(
-                first_segments[0],
+            chaine, cause = booking_panel.resoudre_chaine(
+                index, first_segments[0],
                 extract_layover_codes(cell.text() if cell else ""),
             )
-            out.append(chains.get(key, first_segments))
+            if chaine is None:
+                _chaines_sans_appariement[cause] = (
+                    _chaines_sans_appariement.get(cause, 0) + 1)
+            # Repli sur le premier segment : comportement d'avant, toujours
+            # correct pour un vol direct, et `is_pinnable` refusera le reste
+            # plutôt que d'épingler un itinéraire différent.
+            out.append(chaine if chaine is not None else first_segments)
     return out
 
 

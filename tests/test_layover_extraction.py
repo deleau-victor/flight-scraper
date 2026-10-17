@@ -776,3 +776,63 @@ def test_a_single_unreadable_layover_on_a_one_stop_row_is_a_partial_cross_check(
     _others_unmoved(patch, monkeypatch, "_dom_layover_partial_warned")
     patch._with_layovers((SegmentFacts(), SegmentFacts()), _row((1, 1, "")))
     assert "partiel ou désaligné" in capsys.readouterr().out
+
+
+# ===== l'appariement survit à une lecture d'escales totalement muette =====
+
+def _capture_reelle():
+    import pathlib
+    return (pathlib.Path(__file__).parent / "fixtures"
+            / "google_flights_chains.html").read_text(encoding="utf-8")
+
+
+def test_les_chaines_sont_retrouvees_meme_sans_aucune_escale_lisible(
+        monkeypatch):
+    """Le correctif des 515, vu depuis l'extraction.
+
+    On neutralise `extract_layover_codes` — elle rend `[]` pour TOUTES les
+    lignes, exactement comme sur les vols perdus. Avant, la clé
+    d'appariement devenait fausse et la chaîne se réduisait à son premier
+    segment ; désormais le premier segment unique suffit.
+
+    Testé sur une CAPTURE RÉELLE : une fixture synthétique mesurerait le
+    code au lieu de l'artefact — l'erreur qui avait coûté C1.
+    """
+    import fast_flights_patch as ffp
+    import utils
+
+    html = _capture_reelle()
+    avant = ffp.extract_segments_from_html(html)
+    completes_avant = sum(1 for c in avant if len(c) > 1)
+    assert completes_avant > 0, "la capture doit porter des chaînes à escale"
+
+    monkeypatch.setattr(utils, "extract_layover_codes", lambda _: [])
+    apres = ffp.extract_segments_from_html(html)
+
+    assert [len(c) for c in apres] == [len(c) for c in avant], (
+        "l'appariement ne doit plus dépendre de la lecture des escales")
+
+
+def test_le_compteur_de_chaines_perdues_est_lisible():
+    """Sans compteur, le plancher reste invisible — et le critère
+    d'acceptation exige qu'il soit rapporté."""
+    from fast_flights_patch import chaines_sans_appariement
+
+    assert callable(chaines_sans_appariement)
+    assert isinstance(chaines_sans_appariement(), dict)
+
+
+def test_une_chaine_absente_du_blob_est_comptee(monkeypatch):
+    """Une ligne dont la chaîne n'est pas dans le blob retombe sur son
+    premier segment — comportement d'avant, toujours correct pour un vol
+    direct — mais elle est désormais COMPTÉE."""
+    import fast_flights_patch as ffp
+    from scrapers.booking_panel import ChainIndex
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(
+        "scrapers.booking_panel.parse_segment_index",
+        lambda html: ChainIndex(refs={}, facts={}))
+
+    ffp.extract_segments_from_html(_capture_reelle())
+    assert ffp.chaines_sans_appariement().get("absente", 0) > 0
