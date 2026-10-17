@@ -870,3 +870,38 @@ async def test_le_classement_est_retrie_apres_enrichissement():
     # comportement attendu, pas un effet de bord.
     assert scores == [571.0, 600.0], scores
     assert enriched[0].vendeur and not enriched[1].vendeur
+
+
+async def test_un_journal_playwright_ne_noie_pas_l_avertissement():
+    """Le câblage de `_cause_courte` sur `pin:exception`.
+
+    Sans lui, les 25 finalistes du run du 2026-10-17 ont craché chacun
+    vingt-cinq lignes de journal de navigateur : 500 lignes de plomberie
+    pour trois lignes de résultat. Le test épingle le câblage, pas
+    seulement l'helper — c'est la différence entre « la fonction existe »
+    et « la fonction est appelée ».
+    """
+    bavard = (
+        "BrowserType.launch_persistent_context: Failed to launch the browser "
+        "process.\nBrowser logs:\n\n<launching> /home/x/firefox -headless\n"
+        "<launched> pid=260153\n[pid=260153][err] *** You are running in "
+        "headless mode.\n[pid=260153] <gracefully close end>"
+    )
+
+    async def fetch(url, ready):
+        if "/search?" in url:
+            raise RuntimeError(bavard)
+        return PANEL_HTML
+
+    _, warnings = await enrich_offer_async(
+        offer(segments=outbound_segments_field(OUT_LEG)),
+        locale="en-US", requirement="checked", fetch=fetch,
+        throttle=_no_throttle,
+    )
+    pin = [w for w in warnings if w.startswith("pin:exception:")]
+    assert len(pin) == 1
+    # La cause est là…
+    assert "Failed to launch the browser process." in pin[0]
+    # …et la plomberie n'y est pas.
+    assert "pid=" not in pin[0]
+    assert "Browser logs" not in pin[0]

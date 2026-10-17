@@ -1588,6 +1588,31 @@ _HORS_SESSION = (
 _VERROUS = ("lock", ".parentlock", "parent.lock")
 
 
+def _cause_courte(message: str) -> str:
+    """La première ligne ACTIONNABLE de `str(exception)`.
+
+    Pourquoi : Playwright met tout son journal interne dans le message de
+    ses exceptions. Une erreur de lancement ou un timeout rend vingt-cinq
+    lignes — « Browser logs », les pid, « Call log », le nettoyage des
+    répertoires temporaires. Multiplié par vingt-cinq offres, le run du
+    2026-10-17 a produit 920 lignes de console dont environ 500 étaient ce
+    détail de pilote, et le résultat se lisait au chalumeau.
+
+    La première ligne porte la cause ; le reste est de la plomberie. On
+    écarte aussi les en-têtes `Call log:` et leurs puces, qui arrivent
+    parfois AVANT toute phrase utile et se liraient alors comme la cause.
+
+    Ne s'applique PAS à `offer:exception:`, seule étiquette qui signifie
+    « bug de code » plutôt que « réseau » : là, le traceback entier vaut
+    la place qu'il prend.
+    """
+    for ligne in message.splitlines():
+        ligne = ligne.strip()
+        if ligne and not ligne.startswith(("Call log:", "- ")):
+            return ligne
+    return "(sans message)"
+
+
 def _copie_de_travail(profil: str, cible: str) -> str:
     """Sème en `cible` une copie privée et inscriptible de `profil`.
 
@@ -1804,7 +1829,9 @@ async def fetch_panel_async(
     try:
         html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
     except Exception as e:
-        return PanelResult(panel=None, stage=f"panel:exception:{type(e).__name__}: {e}")
+        return PanelResult(
+            panel=None,
+            stage=f"panel:exception:{type(e).__name__}: {_cause_courte(str(e))}")
 
     options = parse_booking_options(html)
     if not options:

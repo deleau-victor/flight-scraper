@@ -16,8 +16,8 @@ import config
 from config import PARALLEL_WORKERS
 from models import FlightOffer
 from scrapers.booking_panel import (
-    BookingPanel, SegmentRef, TfsLeg, fetch_html_async, fetch_panel_async,
-    format_booking_options, format_segment_refs, is_pinnable,
+    BookingPanel, SegmentRef, TfsLeg, _cause_courte, fetch_html_async,
+    fetch_panel_async, format_booking_options, format_segment_refs, is_pinnable,
     offer_booking_url, parse_segment_refs_field, resolve_return_segments_async,
     self_transfer_legs,
 )
@@ -322,7 +322,7 @@ async def enrich_offer_async(
                 # échec réseau transitoire sur l'épinglage remontait jusqu'à
                 # `asyncio.gather` et emportait TOUT le lot de finalistes.
                 warnings.append(
-                    f"pin:exception:{type(e).__name__}: {e} "
+                    f"pin:exception:{type(e).__name__}: {_cause_courte(str(e))} "
                     f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
                 )
                 continue

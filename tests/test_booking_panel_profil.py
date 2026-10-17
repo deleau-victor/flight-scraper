@@ -93,3 +93,47 @@ def test_les_caches_ne_sont_pas_recopies(tmp_path):
     # Les fichiers de session, eux, sont tous là.
     for nom in ("cookies.sqlite", "prefs.js", "cert9.db"):
         assert (pathlib.Path(cible) / nom).exists(), nom
+
+
+# ===================== lisibilité des diagnostics =====================
+# Le run du 2026-10-17 a produit 920 lignes de console dont environ 500
+# étaient des journaux de navigateur Playwright : chaque `pin:exception`
+# et `panel:exception` imprime `str(e)`, et pour une erreur de lancement
+# ou un timeout Playwright, `str(e)` fait vingt-cinq lignes (« Browser
+# logs », « Call log », les pid, le nettoyage des répertoires). Vingt-cinq
+# offres, et le diagnostic noie le résultat.
+#
+# La première ligne porte TOUTE l'information actionnable ; le reste est
+# le détail interne du pilote.
+
+from scrapers.booking_panel import _cause_courte
+
+
+def test_une_cause_multiligne_est_reduite_a_sa_premiere_ligne():
+    """Le cas exact du run : une erreur de lancement Playwright."""
+    brut = (
+        "BrowserType.launch_persistent_context: Failed to launch the browser "
+        "process.\nBrowser logs:\n\n<launching> /home/x/firefox -headless\n"
+        "<launched> pid=260153\n[pid=260153][err] *** You are running in "
+        "headless mode.\n[pid=260153] <gracefully close end>"
+    )
+    court = _cause_courte(brut)
+    assert court == (
+        "BrowserType.launch_persistent_context: Failed to launch the browser "
+        "process."
+    )
+    assert "\n" not in court
+    assert "pid=" not in court
+
+
+def test_une_cause_dune_seule_ligne_passe_intacte():
+    """Ne pas abîmer les messages déjà courts, qui sont la majorité."""
+    assert _cause_courte("Timeout 12000ms exceeded.") == "Timeout 12000ms exceeded."
+
+
+def test_une_cause_vide_ne_fait_pas_disparaitre_le_diagnostic():
+    """Une exception sans message ne doit pas produire une étiquette muette :
+    le TYPE reste porté par l'appelant, mais mieux vaut un marqueur visible
+    qu'une chaîne vide qui se lit comme « tout va bien »."""
+    assert _cause_courte("") == "(sans message)"
+    assert _cause_courte("\n\nCall log:\n  - wa") == "(sans message)"
