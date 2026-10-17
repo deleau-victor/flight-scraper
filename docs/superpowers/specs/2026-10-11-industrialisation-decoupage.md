@@ -241,6 +241,36 @@ et le multi-destinations (sous-projet 5).
 contrat. Concevoir un schéma de base qui hérite de trois colonnes mortes et
 d'une forme aller-retour serait payer l'erreur deux fois.
 
+### Sous-projets 1bis et 1ter — insérés le 2026-10-17, après le premier run réseau
+
+Le run d'intégration du sous-projet 1 a révélé deux défauts que le découpage
+d'origine ne pouvait pas prévoir, puisqu'aucun run complet n'avait eu lieu.
+Ils **passent devant l'aller simple** : l'un fausse les prix que l'outil
+rend, l'autre consomme 89 % des timeouts du run. Livrer une généralisation
+du modèle avant de corriger des prix faux serait servir plus vite une
+réponse fausse.
+
+**1bis — Self-transfer en aller-retour par tronçon.** Spec écrite :
+[2026-10-17-self-transfer-aller-retour-design.md](2026-10-17-self-transfer-aller-retour-design.md).
+Chercher en aller simple pénalise sélectivement les compagnies classiques,
+qui appliquent une lourde surtaxe unidirectionnelle. La méthode sélectionne
+donc à rebours de l'arbitrage cherché : l'offre la moins chère sortait à
+1233 € contre 550-600 € atteignables, et Plus Ultra était absent des
+résultats. Le long-courrier passe en aller-retour, le court-courrier garde
+ses allers simples panachés.
+
+**1ter — Source de routes et d'horaires.** Détaillé en §9 de la spec ci-dessus.
+La Phase 0 confond « quelles routes existent » (topologie, qui change aux
+saisons IATA) et « combien coûtent-elles » (prix, qui change à l'heure), et
+répond à la première en payant le prix de la seconde — 176 sondes tarifaires
+pour découvrir une topologie, avec 52 % d'échec. Décision prise : une API
+d'horaires payante dédiée, et non un scraping de FlightRadar24, dont
+l'éditeur vend précisément ces données.
+
+**Pourquoi 1bis avant 1ter :** si la Phase 0 cesse de sonder les prix, le
+constructeur self-transfer devient seul juge du coût. Il faut donc qu'il
+cherche juste avant qu'on lui retire son garde-fou tarifaire.
+
 ### Sous-projet 2 — Aller simple
 
 Le calendrier à une dimension (Google l'offre : c'est une ligne de prix par
