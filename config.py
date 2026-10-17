@@ -1,30 +1,11 @@
-"""Configuration partagée entre tous les scrapers"""
+"""Réglages de DÉPLOIEMENT, partagés par tous les scrapers.
 
-from datetime import date
-
-# ============ DATES & DURÉES ============
-START_DATE = date(2027, 4, 28)
-END_DATE = date(2027, 5, 21)
-TRIP_DURATIONS = [21, 22, 23, 24, 25, 26, 27]
-
-# 0=lundi
-# 1=mardi
-# 2=mercredi
-# 3=jeudi
-# 4=vendredi
-# 5=samedi
-# 6=dimanche
-ALLOWED_DEPARTURE_WEEKDAYS = [2, 3, 4, 5]  # mer, jeu, ven, sam
-ALLOWED_RETURN_WEEKDAYS = [4, 5, 6, 0]  # ven, sam, dim, lun
-
-# ============ AÉROPORTS ============
-DEPARTURE_AIRPORTS = ["CDG", "ORY", "BVA", "CRL", "BRU"]
-ARRIVAL_AIRPORTS = ["LIM", "CUZ", "AQP"]
-
-# ============ FILTRES ============
-MAX_DURATION_HOURS = 30
-MIN_PRICE = 200
-MAX_PRICE = 5000
+Aucun paramètre de recherche ici : ils vivent dans le contrat
+`search/v1` et dans `SearchRequest`, et arrivent par argument. La règle
+qui a servi à trancher : un paramètre de recherche est ce qu'un
+utilisateur choisit, un réglage de déploiement est ce que la réalité
+impose.
+"""
 
 # ============ SCRAPING ============
 THROTTLE_MIN = 1
@@ -74,9 +55,9 @@ USE_HUB_DISCOVERY = True
 HUB_DISCOVERY_TTL_DAYS = 30   # un réseau aérien bouge en semaines, pas en heures
 MAX_DISCOVERED_HUBS = 6       # au-delà, Phase 3 devient trop longue
 HUB_MAX_LEG1_PRICE = 150      # € ; sonde one-way, au-delà la passerelle ne se rentabilise pas
-# Date témoin leg-1 = milieu de la fenêtre START_DATE..END_DATE, jamais à son
-# bord (calculée dans hub_discovery.discover_hubs_async — pas de décalage fixe
-# ici : un décalage constant peut tomber après END_DATE si la fenêtre est
+# Date témoin leg-1 = milieu de la fenêtre de départ de la REQUÊTE, jamais à
+# son bord (calculée dans hub_discovery.discover_hubs_async — pas de décalage
+# fixe ici : un décalage constant peut tomber hors fenêtre si celle-ci est
 # courte).
 WIKIPEDIA_LANG = "en"         # les tables EN sont les mieux tenues
 
@@ -89,7 +70,6 @@ SELF_TRANSFER_PENALTY = 80
 # ─── Bagages : comparer à franchise équivalente ───
 # Ce que l'utilisateur emporte. En "cabin", la soute cesse de compter dans les
 # deux sens : ni crédit quand elle est incluse, ni pénalité quand elle manque.
-BAGGAGE_REQUIREMENT = "checked"      # "cabin" | "checked"
 # Coûts PAR TRAJET SIMPLE : les compagnies facturent par direction, et une
 # offre self-transfer regroupe quatre billets one-way.
 BAGGAGE_CABIN_COST_ONE_WAY = 20

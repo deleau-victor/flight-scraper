@@ -563,7 +563,7 @@ def test_main_self_transfer_only_passes_resolved_hubs_to_self_transfer_builder(
     import main
 
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
-    monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
+    monkeypatch.setattr(main, "filter_offers", lambda flights, _r: flights)
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [])
     monkeypatch.setattr(main, "print_final_report", lambda *a, **k: None)

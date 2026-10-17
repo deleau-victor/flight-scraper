@@ -6,7 +6,6 @@ from datetime import date, timedelta
 from fast_flights import FlightData, Passengers, get_flights
 
 from config import (
-    DEPARTURE_AIRPORTS,
     SELF_TRANSFER_LEG_PRICE_CEILING,
     THROTTLE_MIN, THROTTLE_MAX,
     SELF_TRANSFER_HUBS, MAX_LAYOVER_HOURS,

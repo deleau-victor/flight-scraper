@@ -5,23 +5,25 @@ from datetime import date
 
 from rich.rule import Rule
 
-from config import (
-    START_DATE, END_DATE, TRIP_DURATIONS,
-    ALLOWED_DEPARTURE_WEEKDAYS, ALLOWED_RETURN_WEEKDAYS,
-    MIN_PRICE, MAX_PRICE,
-)
 from models import FlightOffer
+from search_request import TripCandidate
 from display import get_console
 
 
-def filter_flights_by_config(flights: list[FlightOffer]) -> list[FlightOffer]:
-    """Filtre des FlightOffer (typiquement rechargés d'un CSV) selon la config
-    courante : date range, durées autorisées, weekdays autorisés, fenêtre de prix.
+def filter_offers(flights: list[FlightOffer], request) -> list[FlightOffer]:
+    """Filtre des FlightOffer (typiquement rechargés d'un CSV) selon la REQUÊTE.
 
-    Nécessaire après `load_flights_from_csv` car le CSV peut contenir des données
-    historiques générées avec un autre `START_DATE`/`END_DATE`. La pipeline live
-    génère déjà de la donnée filtrée à la source (via `generate_combinations` ou
-    `filter_and_select_top_n`), donc le filtre n'a pas à y être appelé.
+    Renommée depuis `filter_flights_by_config` : elle ne filtre plus « selon
+    config », et garder l'ancien nom aurait fait mentir chaque site d'appel.
+
+    Nécessaire après `load_flights_from_csv`, car le CSV peut porter des
+    données historiques produites avec une autre fenêtre ou d'autres
+    aéroports. Le pipeline live génère déjà de la donnée filtrée à la source
+    (via `request.candidates()` ou `filter_and_select_top_n`), donc le filtre
+    n'a pas à y être appelé.
+
+    Les critères sont ceux de l'objet, et c'était le quatrième et dernier
+    endroit à les recopier.
     """
     out = []
     for f in flights:
@@ -30,15 +32,12 @@ def filter_flights_by_config(flights: list[FlightOffer]) -> list[FlightOffer]:
             dr = date.fromisoformat(f.retour_date)
         except (ValueError, TypeError):
             continue
-        if da < START_DATE or dr > END_DATE:
+        if not request.accepts_price(f.prix_billet):
             continue
-        if (dr - da).days not in TRIP_DURATIONS:
-            continue
-        if da.weekday() not in ALLOWED_DEPARTURE_WEEKDAYS:
-            continue
-        if dr.weekday() not in ALLOWED_RETURN_WEEKDAYS:
-            continue
-        if not (MIN_PRICE < f.prix_billet < MAX_PRICE):
+        if not request.accepts_candidate(TripCandidate(legs=(
+                (da, f.from_airport, f.to_airport),
+                (dr, f.to_airport, f.from_airport),
+        ))):
             continue
         out.append(f)
     return out
@@ -74,6 +73,7 @@ def deduplicate(flights: list[FlightOffer]) -> list[FlightOffer]:
 def aggregate_and_rank(
     google_flights: list[FlightOffer],
     self_transfer_flights: list[FlightOffer],
+    request,
 ) -> list[FlightOffer]:
     console = get_console()
     console.print()

@@ -147,7 +147,7 @@ def test_main_enriches_the_final_ranking_before_reporting(monkeypatch):
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
@@ -167,7 +167,7 @@ def test_main_legacy_enriches_the_final_ranking_before_reporting(monkeypatch):
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
@@ -185,9 +185,9 @@ def test_main_google_only_enriches_the_final_ranking_before_reporting(monkeypatc
     monkeypatch.setattr(main, "run_google_flights_scraper", lambda *a, **k: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: [])
-    monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
+    monkeypatch.setattr(main, "filter_offers", lambda flights, _r: flights)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
@@ -202,12 +202,12 @@ def test_main_self_transfer_only_enriches_the_final_ranking_before_reporting(mon
     import main
 
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
-    monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
+    monkeypatch.setattr(main, "filter_offers", lambda flights, _r: flights)
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final: ["enriched"])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
@@ -234,7 +234,7 @@ def test_main_from_csv_does_not_enrich(monkeypatch, capsys):
     import main
 
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
-    monkeypatch.setattr(main, "filter_flights_by_config", lambda flights: flights)
+    monkeypatch.setattr(main, "filter_offers", lambda flights, _r: flights)
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
 
@@ -340,7 +340,7 @@ def test_enrich_with_booking_panels_short_circuits_when_disabled(monkeypatch):
     import main
 
     monkeypatch.setattr(config, "USE_BOOKING_PANEL", False)
-    assert main.enrich_with_booking_panels(["untouched"]) == ["untouched"]
+    assert main.enrich_with_booking_panels(["untouched"], requete_aller_retour()) == ["untouched"]
 
 
 def test_enrich_with_booking_panels_reads_top_n_and_locale_by_attribute(monkeypatch):
@@ -367,7 +367,7 @@ def test_enrich_with_booking_panels_reads_top_n_and_locale_by_attribute(monkeypa
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )
 
-    main.enrich_with_booking_panels(["offer"])
+    main.enrich_with_booking_panels(["offer"], requete_aller_retour())
 
     assert seen == {"top_n": 7, "locale": "xx-XX"}
 
@@ -395,7 +395,7 @@ def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )
 
-    main.enrich_with_booking_panels(["offer"])
+    main.enrich_with_booking_panels(["offer"], requete_aller_retour())
 
     out = capsys.readouterr().out
     assert "❌ offer:exception:RuntimeError" in out
@@ -433,7 +433,7 @@ def test_enrich_with_booking_panels_survives_a_validation_error(monkeypatch, cap
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )
 
-    result = main.enrich_with_booking_panels(["offer"])
+    result = main.enrich_with_booking_panels(["offer"], requete_aller_retour())
 
     assert result == ["offer"]
     assert "BOOKING_PANEL_LOCALE inconnu" in capsys.readouterr().out

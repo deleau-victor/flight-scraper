@@ -12,7 +12,7 @@ from config import (
 from models import save_flights_to_csv, load_flights_from_csv
 from scrapers.fast_flights_scraper import run_google_flights_scraper
 from scrapers.self_transfer_builder import run_self_transfer_builder
-from aggregator import aggregate_and_rank, filter_flights_by_config
+from aggregator import aggregate_and_rank, filter_offers
 from reporting import print_final_report
 
 
@@ -35,7 +35,7 @@ def resolve_hubs(request) -> list[str]:
     return discover_hubs(request)
 
 
-def enrich_with_booking_panels(final: list) -> list:
+def enrich_with_booking_panels(final: list, request) -> list:
     """Reclasse les finalistes sur le prix réservable.
 
     Rend `final` inchangé si la passe est désactivée, n'a rien enrichi, ou si
@@ -61,7 +61,7 @@ def enrich_with_booking_panels(final: list) -> list:
             final,
             top_n=config.BOOKING_PANEL_TOP_N,
             locale=config.BOOKING_PANEL_LOCALE,
-            requirement=config.BAGGAGE_REQUIREMENT,
+            requirement=request.baggage,
         ))
     except ValueError as e:
         # I2 — `_validate_before_spending_network` échoue AVANT le premier
@@ -142,8 +142,9 @@ def main(request):
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
-    final = aggregate_and_rank(google_results, self_transfer_results)
-    final = enrich_with_booking_panels(final)
+    final = aggregate_and_rank(
+        google_results, self_transfer_results, request)
+    final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
@@ -161,8 +162,9 @@ def main_legacy(request):
         google_results, request, hubs=resolve_hubs(request))
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
-    final = aggregate_and_rank(google_results, self_transfer_results)
-    final = enrich_with_booking_panels(final)
+    final = aggregate_and_rank(
+        google_results, self_transfer_results, request)
+    final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 
@@ -212,7 +214,7 @@ def main_google_only(request):
     self_transfer_results = load_flights_from_csv(SELF_TRANSFER_CSV)
     if self_transfer_results:
         before = len(self_transfer_results)
-        self_transfer_results = filter_flights_by_config(self_transfer_results)
+        self_transfer_results = filter_offers(self_transfer_results, request)
         dropped = before - len(self_transfer_results)
         msg = f"📂 Self-transfer rechargé depuis CSV : {len(self_transfer_results)} offres"
         if dropped:
@@ -221,8 +223,9 @@ def main_google_only(request):
     else:
         print("ℹ️  Pas de self-transfer.csv, ranking basé uniquement sur Google Flights")
 
-    final = aggregate_and_rank(google_results, self_transfer_results)
-    final = enrich_with_booking_panels(final)
+    final = aggregate_and_rank(
+        google_results, self_transfer_results, request)
+    final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
     print_final_report(final)
@@ -234,7 +237,7 @@ def main_self_transfer_only(request):
         print("❌ Pas de CSV Google Flights, lance d'abord le run complet ou --google-only")
         return
     before = len(google_results)
-    google_results = filter_flights_by_config(google_results)
+    google_results = filter_offers(google_results, request)
     dropped = before - len(google_results)
     msg = f"📂 {len(google_results)} résultats Google chargés"
     if dropped:
@@ -245,8 +248,9 @@ def main_self_transfer_only(request):
         google_results, request, hubs=resolve_hubs(request))
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
-    final = aggregate_and_rank(google_results, self_transfer_results)
-    final = enrich_with_booking_panels(final)
+    final = aggregate_and_rank(
+        google_results, self_transfer_results, request)
+    final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
 
@@ -256,8 +260,8 @@ def main_from_csv(request):
     self_transfer_results = load_flights_from_csv(SELF_TRANSFER_CSV)
 
     before_g, before_st = len(google_results), len(self_transfer_results)
-    google_results = filter_flights_by_config(google_results)
-    self_transfer_results = filter_flights_by_config(self_transfer_results)
+    google_results = filter_offers(google_results, request)
+    self_transfer_results = filter_offers(self_transfer_results, request)
     dropped = (before_g - len(google_results)) + (before_st - len(self_transfer_results))
     print(
         f"📂 Rechargement : {len(google_results)} Google + {len(self_transfer_results)} Self-transfer "
@@ -266,7 +270,8 @@ def main_from_csv(request):
     if dropped:
         print(f"🔪 {dropped} offres filtrées hors config (date range / durée / weekday / prix)")
 
-    final = aggregate_and_rank(google_results, self_transfer_results)
+    final = aggregate_and_rank(
+        google_results, self_transfer_results, request)
     # Pas d'enrichissement ici : les deux côtés viennent du CSV, donc tous les
     # `prix_billet` sont périmés. Un `prix_reservable` lu maintenant contre un
     # prix affiché d'il y a plusieurs heures rendrait `max_observed_discount`
