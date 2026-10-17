@@ -175,3 +175,70 @@ async def test_une_entree_de_cache_d_un_ancien_schema_vaut_une_absence(
     assert len(appels) == 1
     assert len(completees) == 1
     assert completees[0].retour.departure == "1:00 PM on Fri, May 21"
+
+
+async def test_le_retour_resolu_porte_ses_segments(monkeypatch):
+    """Sans eux, AUCUNE offre self-transfer n'est épinglable.
+
+    Mesuré sur le run du 2026-10-17 : 0 offre sur 32 portait un champ de
+    billets. `self_transfer_segments_field` rend `""` dès qu'un tronçon
+    n'est pas épinglable, et le tronçon retour ne l'était jamais — ses
+    segments n'avaient simplement pas été transportés.
+
+    Un zéro TOTAL n'est jamais un aléa réseau : il accuse une cause
+    structurelle.
+    """
+    async def fetch(url, ready):
+        return _page_avec_segments()
+
+    completees, _ = await _resoudre_long_courrier(
+        REQUETE, [Aller(_seg())], k=2, fetch=fetch)
+
+    assert len(completees) == 1
+    segs = completees[0].retour.segments
+    assert segs, "le retour doit porter ses numéros de vol"
+    assert segs[0].carrier == "PU"
+    assert segs[0].number == "302"
+
+
+async def test_les_segments_du_retour_survivent_au_cache(tmp_path, monkeypatch):
+    """Le cache ne doit pas perdre ce que le réseau a trouvé.
+
+    Les `SegmentRef` ne sont pas sérialisables en JSON tels quels : les
+    laisser tomber était le contournement facile, et il coûtait
+    l'épinglage de toutes les offres.
+    """
+    import cache
+    from scrapers import self_transfer_builder as stb
+
+    monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "ow"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    monkeypatch.setattr(stb, "USE_CACHE", True)
+
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        return _page_avec_segments()
+
+    aller = Aller(_seg())
+    premier, _ = await _resoudre_long_courrier(REQUETE, [aller], k=2, fetch=fetch)
+    second, _ = await _resoudre_long_courrier(REQUETE, [aller], k=2, fetch=fetch)
+
+    assert len(appels) == 1, "le second passage doit lire le cache"
+    assert second[0].retour.segments == premier[0].retour.segments
+    assert second[0].retour.segments[0].number == "302"
+
+
+def _page_avec_segments():
+    """Une page de retours dont la ligne porte un segment identifiable."""
+    return (
+        '<!doctype html><html><body><ul>'
+        '<li class="pIav2d">'
+        '<span class="eoY5cb">6:10&#8239;PM&#160;on&#160;Fri, May 21</span>'
+        '<span class="eoY5cb">1:05&#8239;PM&#160;on&#160;Sat, May 22</span>'
+        '<span data-travelimpactmodelwebsiteurl='
+        '"https://www.travelimpactmodel.org/lookup/flight'
+        '?itinerary=LIM-MAD-PU-302-20270521"></span>'
+        '<div class="YMlIz FpEdX">&#8364;420</div>'
+        '</li></ul></body></html>')

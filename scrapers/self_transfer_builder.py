@@ -74,6 +74,33 @@ class _Ligne:
     segments: tuple = ()
 
 
+def _ligne_depuis(donnees: dict) -> "_Ligne":
+    """Reconstruit une `_Ligne` depuis sa forme sérialisable.
+
+    Partagé par le chemin réseau et le chemin cache, délibérément : deux
+    reconstructions divergeraient, et c'est exactement ainsi que les
+    segments s'étaient perdus d'un seul côté.
+    """
+    from scrapers.booking_panel import SegmentRef
+
+    # Une entrée qui ne porte pas la clé attendue vient d'un SCHÉMA
+    # antérieur. La tolérer par `.get()` produirait une ligne aux horaires
+    # nuls, que l'appelant rejetterait comme « illisible » — donc une
+    # panne là où il fallait un défaut de cache. On lève, et l'appelant
+    # repart au réseau.
+    if "depart_date_heure" not in donnees:
+        raise TypeError("schéma de cache antérieur")
+
+    brut = donnees.get("segments") or ()
+    return _Ligne(
+        depart_date_heure=donnees.get("depart_date_heure"),
+        arrivee_date_heure=donnees.get("arrivee_date_heure"),
+        name=donnees.get("name", ""),
+        segments=tuple(
+            g if isinstance(g, SegmentRef) else SegmentRef(*g) for g in brut),
+    )
+
+
 async def _resoudre_long_courrier(query, options, *, k, fetch=None):
     """Résolveur réel : épingle l'aller et lit les retours offerts.
 
@@ -111,7 +138,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                 if not vu:
                     return None            # cache négatif : pas de retour
                 try:
-                    return _Ligne(**vu)
+                    return _ligne_depuis(vu)
                 except TypeError:
                     # Une entrée écrite par un SCHÉMA antérieur. Le
                     # renommage des horaires a changé la forme sans changer
@@ -153,12 +180,23 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                     save_return_cache(cle, {})
                 return None
             meilleure = min(tarifees, key=lambda r: r.price)
+        # Les SEGMENTS voyagent aussi, et ce n'est pas optionnel : sans
+        # eux le tronçon retour n'est jamais épinglable, donc
+        # `self_transfer_segments_field` rend "" et AUCUNE offre
+        # self-transfer ne porte de billets. Mesuré : 0 sur 32.
+        #
+        # Un `SegmentRef` n'est pas sérialisable en JSON tel quel : on
+        # l'encode en liste de ses cinq champs, tous des chaînes.
         donnees = {"depart_date_heure": meilleure.depart_date_heure,
                    "arrivee_date_heure": meilleure.arrivee_date_heure,
-                   "name": ""}
+                   "name": "",
+                   "segments": [
+                       [g.from_iata, g.to_iata, g.carrier, g.number, g.date]
+                       for g in (meilleure.segments or ())
+                   ]}
         if USE_CACHE:
             save_return_cache(cle, donnees)
-        return _Ligne(**donnees)
+        return _ligne_depuis(donnees)
 
     return await resolve_long_haul_async(
         query, options, k=k, resoudre=une)
