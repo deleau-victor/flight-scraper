@@ -1,0 +1,208 @@
+"""Le modèle de voyage : validation, candidats, contrat. Aucun réseau."""
+
+from dataclasses import replace
+from datetime import date, timedelta
+
+import pytest
+
+from search_request import (
+    CONTRACT, WEEKDAY_INDEX, LegSpec, SearchRequest, SearchRequestError,
+)
+
+ALLER = LegSpec(
+    origins=("CDG", "ORY"), destinations=("LIM",),
+    weekdays=("wed", "thu"), nights=(21, 22),
+)
+RETOUR = LegSpec(
+    origins=("LIM",), destinations=("CDG", "ORY"), weekdays=("fri", "sat"),
+)
+
+
+def requete_aller_retour(**surcharges) -> SearchRequest:
+    """Un aller-retour valide, que chaque test modifie par `replace`."""
+    base = SearchRequest(
+        departure_from=date(2027, 4, 28), departure_to=date(2027, 5, 21),
+        legs=(ALLER, RETOUR), max_duration_hours=30,
+        min_price=200, max_price=5000, baggage="checked",
+    )
+    return replace(base, **surcharges) if surcharges else base
+
+
+def fautes(**surcharges) -> list[str]:
+    """Les fautes levées par une requête, ou [] si elle est valide."""
+    try:
+        requete_aller_retour(**surcharges)
+    except SearchRequestError as e:
+        return e.faults
+    return []
+
+
+def test_un_aller_retour_valide_ne_leve_pas():
+    assert requete_aller_retour().baggage == "checked"
+
+
+def test_la_table_des_jours_correspond_a_date_weekday():
+    """LE test qui protège du décalage Python/.NET.
+
+    Python compte lundi = 0 (`date.weekday()`), `System.DayOfWeek` en .NET
+    compte dimanche = 0. Si le contrat transportait des entiers, les deux
+    côtés décaleraient tout d'une case en silence, chacun trouvant ses
+    valeurs parfaitement légales. La table est donc vérifiée contre une
+    semaine réelle, pas contre elle-même.
+    """
+    lundi = date(2027, 4, 26)          # un lundi vérifiable
+    assert lundi.weekday() == 0
+    attendu = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    for decalage, nom in enumerate(attendu):
+        jour = lundi + timedelta(days=decalage)
+        assert WEEKDAY_INDEX[nom] == jour.weekday(), nom
+
+
+def test_la_fenetre_a_l_envers_est_nommee():
+    f = fautes(departure_to=date(2027, 3, 1))
+    assert len(f) == 1
+    assert "departure_to" in f[0] and "2027-03-01" in f[0]
+
+
+def test_un_prix_max_sous_le_min_est_nomme():
+    f = fautes(min_price=5000, max_price=150)
+    assert len(f) == 1
+    assert "max_price" in f[0] and "150" in f[0] and "5000" in f[0]
+
+
+def test_un_bagage_inconnu_nomme_les_valeurs_admises():
+    f = fautes(baggage="soute")
+    assert len(f) == 1
+    assert "baggage" in f[0] and "cabin" in f[0] and "checked" in f[0]
+
+
+def test_aucun_troncon_est_une_faute():
+    f = fautes(legs=())
+    assert len(f) == 1
+    assert "legs" in f[0]
+
+
+def test_toutes_les_fautes_sont_nommees_ensemble():
+    """Un service appelant doit apprendre ses erreurs en UN aller-retour.
+
+    Les lever une par une le forcerait à un déploiement par faute.
+    """
+    f = fautes(departure_to=date(2027, 3, 1), max_price=100, baggage="soute")
+    assert len(f) == 3
+    assert any("departure_to" in x for x in f)
+    assert any("max_price" in x for x in f)
+    assert any("baggage" in x for x in f)
+
+
+def test_le_message_porte_les_trois_fautes():
+    with pytest.raises(SearchRequestError) as exc:
+        requete_aller_retour(
+            departure_to=date(2027, 3, 1), max_price=100, baggage="soute")
+    texte = str(exc.value)
+    assert "3 paramètres invalides" in texte
+    assert texte.count("\n  - ") == 3
+
+
+def test_un_jour_inconnu_est_nomme_avec_son_troncon():
+    mauvais = replace(ALLER, weekdays=("mercredi",))
+    f = fautes(legs=(mauvais, RETOUR))
+    assert len(f) == 1
+    assert "legs[0].weekdays" in f[0] and "mercredi" in f[0]
+
+
+def test_un_code_iata_minuscule_est_refuse_sans_etre_normalise():
+    """Refus explicite, jamais de normalisation silencieuse.
+
+    Normaliser « cdg » en « CDG » masquerait aussi « CGD », qui est une
+    faute de frappe et non une casse. Mieux vaut nommer la valeur.
+    """
+    f = fautes(legs=(replace(ALLER, origins=("cdg",)), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].origins" in f[0] and "cdg" in f[0]
+
+
+def test_un_code_iata_entoure_d_espaces_est_refuse():
+    f = fautes(legs=(replace(ALLER, origins=(" CDG",)), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].origins" in f[0]
+
+
+def test_un_doublon_d_aeroport_est_refuse():
+    """Un doublon produit des candidats identiques, donc du réseau payé
+    deux fois pour le même vol."""
+    f = fautes(legs=(replace(ALLER, origins=("CDG", "CDG")), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].origins" in f[0] and "CDG" in f[0]
+
+
+def test_un_doublon_de_sejour_est_refuse():
+    f = fautes(legs=(replace(ALLER, nights=(21, 21)), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].nights" in f[0]
+
+
+def test_un_troncon_dont_l_origine_est_aussi_destination_est_refuse():
+    """`CDG → CDG` est un vol de longueur nulle."""
+    f = fautes(legs=(replace(ALLER, destinations=("CDG",)),
+                     replace(RETOUR, origins=("CDG",))))
+    assert any("legs[0]" in x and "CDG" in x for x in f)
+
+
+def test_la_continuite_rompue_est_nommee():
+    """Les origines du tronçon n doivent être un SOUS-ENSEMBLE des
+    destinations du n−1 : on repart d'où l'on est arrivé."""
+    f = fautes(legs=(ALLER, replace(RETOUR, origins=("YUL",))))
+    assert len(f) == 1
+    assert "legs[1].origins" in f[0] and "YUL" in f[0]
+
+
+def test_des_sejours_sur_le_dernier_troncon_sont_refuses():
+    """Le dernier tronçon n'a pas de séjour : on est rentré."""
+    f = fautes(legs=(ALLER, replace(RETOUR, nights=(3,))))
+    assert len(f) == 1
+    assert "legs[1].nights" in f[0]
+
+
+def test_des_sejours_absents_sur_un_troncon_intermediaire_sont_refuses():
+    f = fautes(legs=(replace(ALLER, nights=()), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].nights" in f[0]
+
+
+def test_un_sejour_de_zero_nuit_est_accepte():
+    """Une escale de même journée est un voyage légitime ; c'est à
+    `max_duration_hours` de dire si le vol tient."""
+    assert requete_aller_retour(
+        legs=(replace(ALLER, nights=(0,)), RETOUR)).legs[0].nights == (0,)
+
+
+def test_un_sejour_negatif_est_refuse():
+    f = fautes(legs=(replace(ALLER, nights=(-1,)), RETOUR))
+    assert len(f) == 1
+    assert "legs[0].nights" in f[0]
+
+
+def test_la_requete_est_immuable():
+    r = requete_aller_retour()
+    with pytest.raises(Exception):
+        r.baggage = "cabin"
+
+
+def test_les_bornes_de_prix_sont_exclues():
+    """Fidélité au comportement actuel : `MIN_PRICE < p < MAX_PRICE` est
+    écrit à l'identique dans aggregator et les deux scrapers."""
+    r = requete_aller_retour(min_price=200, max_price=5000)
+    assert r.accepts_price(201) is True
+    assert r.accepts_price(4999) is True
+    assert r.accepts_price(200) is False
+    assert r.accepts_price(5000) is False
+
+
+def test_la_duree_accepte_la_limite_exacte():
+    r = requete_aller_retour(max_duration_hours=30)
+    assert r.accepts_duration(30 * 60) is True
+    assert r.accepts_duration(30 * 60 + 1) is False
+
+
+def test_le_contrat_porte_son_numero_de_version():
+    assert CONTRACT == "search/v1"

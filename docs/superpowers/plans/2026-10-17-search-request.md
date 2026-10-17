@@ -116,7 +116,7 @@ fichiers de tests.
 """Le modèle de voyage : validation, candidats, contrat. Aucun réseau."""
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -169,7 +169,7 @@ def test_la_table_des_jours_correspond_a_date_weekday():
     assert lundi.weekday() == 0
     attendu = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     for decalage, nom in enumerate(attendu):
-        jour = date(2027, 4, 26 + decalage)
+        jour = lundi + timedelta(days=decalage)
         assert WEEKDAY_INDEX[nom] == jour.weekday(), nom
 
 
