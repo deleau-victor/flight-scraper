@@ -14,6 +14,7 @@ from config import (
     PARALLEL_WORKERS,
 )
 from models import FlightOffer
+from self_transfer_query import LegQuery
 from trip_adapter import to_legacy_combos
 from utils import (
     parse_price, parse_duration_to_minutes, format_duration,
@@ -25,7 +26,7 @@ from cache import get_one_way_cache, save_one_way_cache
 
 def collect_leg_queries(
     combos: list[tuple], hubs: list[str],
-) -> set[tuple[date, str, str]]:
+) -> set[LegQuery]:
     """Ensemble des recherches one-way nécessaires — sans aucun appel réseau.
 
     Première des trois passes. Son intérêt : plusieurs combos partagent
@@ -36,24 +37,26 @@ def collect_leg_queries(
     Les 6 requêtes par (combo, hub) sont celles de l'implémentation d'origine :
     leg1 jour J, leg1 veille, leg2, leg3, leg4 jour R, leg4 lendemain.
     """
-    queries: set[tuple[date, str, str]] = set()
+    queries: set[LegQuery] = set()
     for date_aller, date_retour, _duration, dep, arrival in combos:
         for hub in hubs:
             if hub == dep or hub == arrival:
                 continue
-            queries.add((date_aller, dep, hub))                       # leg1 jour J
-            queries.add((date_aller, hub, arrival))                   # leg2
-            queries.add((date_retour, arrival, hub))                  # leg3
-            queries.add((date_retour, hub, dep))                      # leg4 jour R
+            queries.add(LegQuery(date_aller, None, dep, hub))          # leg1 jour J
+            queries.add(LegQuery(date_aller, None, hub, arrival))      # leg2
+            queries.add(LegQuery(date_retour, None, arrival, hub))     # leg3
+            queries.add(LegQuery(date_retour, None, hub, dep))         # leg4 jour R
             if SELF_TRANSFER_TEST_DAY_BEFORE:
-                queries.add((date_aller - timedelta(days=1), dep, hub))
-                queries.add((date_retour + timedelta(days=1), hub, dep))
+                queries.add(
+                    LegQuery(date_aller - timedelta(days=1), None, dep, hub))
+                queries.add(
+                    LegQuery(date_retour + timedelta(days=1), None, hub, dep))
     return queries
 
 
 async def fetch_legs_async(
-    queries: set[tuple[date, str, str]], *, search=None,
-) -> dict[tuple[date, str, str], list]:
+    queries: set[LegQuery], *, search=None,
+) -> dict[LegQuery, list]:
     """Résout chaque clé exactement une fois, en parallèle.
 
     Deuxième passe. Le throttle et le cache disque restent ceux de
@@ -65,12 +68,12 @@ async def fetch_legs_async(
     """
     search = search or search_one_way
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
-    results: dict[tuple[date, str, str], list] = {}
+    results: dict[LegQuery, list] = {}
     errors: list[str] = []
     lock = asyncio.Lock()
 
-    async def resolve(key: tuple[date, str, str]):
-        date_dep, from_ap, to_ap = key
+    async def resolve(key: LegQuery):
+        date_dep, from_ap, to_ap = key.depart, key.origine, key.destination
         # Le try englobe TOUT le corps, pas seulement l'appel réseau. Une
         # exception dans le throttle (random.uniform sur des bornes mal
         # configurées) ou dans l'écriture sous verrou s'échapperait vers
@@ -110,7 +113,7 @@ async def fetch_legs_async(
 def combine_offers(
     combos: list[tuple],
     hubs: list[str],
-    legs: dict[tuple[date, str, str], list],
+    legs: dict[LegQuery, list],
     request,
 ) -> list[FlightOffer]:
     """Meilleure offre self-transfer par (combo, hub) — zéro appel réseau.
@@ -130,16 +133,16 @@ def combine_offers(
             day_before = date_aller - timedelta(days=1)
             day_after = date_retour + timedelta(days=1)
 
-            legs1_same_day = legs.get((date_aller, dep, hub), [])
+            legs1_same_day = legs.get(LegQuery(date_aller, None, dep, hub), [])
             legs1_day_before = (
-                legs.get((day_before, dep, hub), [])
+                legs.get(LegQuery(day_before, None, dep, hub), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
-            legs2 = legs.get((date_aller, hub, arrival), [])
-            legs3 = legs.get((date_retour, arrival, hub), [])
-            legs4_same_day = legs.get((date_retour, hub, dep), [])
+            legs2 = legs.get(LegQuery(date_aller, None, hub, arrival), [])
+            legs3 = legs.get(LegQuery(date_retour, None, arrival, hub), [])
+            legs4_same_day = legs.get(LegQuery(date_retour, None, hub, dep), [])
             legs4_day_after = (
-                legs.get((day_after, hub, dep), [])
+                legs.get(LegQuery(day_after, None, hub, dep), [])
                 if SELF_TRANSFER_TEST_DAY_BEFORE else []
             )
 

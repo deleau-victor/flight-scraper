@@ -4,6 +4,7 @@ from datetime import date
 
 from scrapers import self_transfer_builder
 from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async, combine_offers
+from self_transfer_query import LegQuery
 from tests.test_search_request import requete_aller_retour
 
 COMBO_A = (date(2026, 11, 20), date(2026, 12, 13), 23, "CDG", "LIM")
@@ -25,15 +26,21 @@ class _Leg:
 
 
 def test_six_queries_per_combo_and_hub():
-    """leg1 jour J + leg1 veille + leg2 + leg3 + leg4 jour R + leg4 lendemain."""
+    """leg1 jour J + leg1 veille + leg2 + leg3 + leg4 jour R + leg4 lendemain.
+
+    Les clés sont désormais des `LegQuery` et non des tuples : la forme
+    change, les six requêtes ne changent pas. La bascule du long-courrier
+    en aller-retour est un changement SÉPARÉ, qui demande que
+    `combine_offers` sache consommer des options appariées.
+    """
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     assert queries == {
-        (date(2026, 11, 20), "CDG", "MAD"),   # leg1 jour J
-        (date(2026, 11, 19), "CDG", "MAD"),   # leg1 veille
-        (date(2026, 11, 20), "MAD", "LIM"),   # leg2
-        (date(2026, 12, 13), "LIM", "MAD"),   # leg3
-        (date(2026, 12, 13), "MAD", "CDG"),   # leg4 jour R
-        (date(2026, 12, 14), "MAD", "CDG"),   # leg4 lendemain
+        LegQuery(date(2026, 11, 20), None, "CDG", "MAD"),   # leg1 jour J
+        LegQuery(date(2026, 11, 19), None, "CDG", "MAD"),   # leg1 veille
+        LegQuery(date(2026, 11, 20), None, "MAD", "LIM"),   # leg2
+        LegQuery(date(2026, 12, 13), None, "LIM", "MAD"),   # leg3
+        LegQuery(date(2026, 12, 13), None, "MAD", "CDG"),   # leg4 jour R
+        LegQuery(date(2026, 12, 14), None, "MAD", "CDG"),   # leg4 lendemain
     }
 
 
@@ -46,8 +53,8 @@ def test_deduplicates_legs_shared_across_combos():
     assert len(single_combo) == 6
     # +2 seulement : leg2 MAD->CUZ et leg3 CUZ->MAD. Les 4 autres sont partagées.
     assert len(two_combos) == 8
-    assert (date(2026, 11, 20), "MAD", "CUZ") in two_combos
-    assert (date(2026, 12, 13), "CUZ", "MAD") in two_combos
+    assert LegQuery(date(2026, 11, 20), None, "MAD", "CUZ") in two_combos
+    assert LegQuery(date(2026, 12, 13), None, "CUZ", "MAD") in two_combos
 
 
 def test_distinct_dates_are_not_deduplicated():
@@ -63,7 +70,8 @@ def test_skips_hub_equal_to_departure_or_arrival():
 def test_several_hubs_multiply_queries():
     queries = collect_leg_queries([COMBO_A], ["MAD", "BCN"])
     assert len(queries) == 12
-    assert {h for _, _, h in queries} | {h for _, h, _ in queries} >= {"MAD", "BCN"}
+    aeroports = {q.origine for q in queries} | {q.destination for q in queries}
+    assert aeroports >= {"MAD", "BCN"}
 
 
 def test_without_day_before_or_after(monkeypatch):
@@ -74,8 +82,8 @@ def test_without_day_before_or_after(monkeypatch):
     )
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     assert len(queries) == 4
-    assert (date(2026, 11, 19), "CDG", "MAD") not in queries
-    assert (date(2026, 12, 14), "MAD", "CDG") not in queries
+    assert LegQuery(date(2026, 11, 19), None, "CDG", "MAD") not in queries
+    assert LegQuery(date(2026, 12, 14), None, "MAD", "CDG") not in queries
 
 
 async def test_fetch_legs_one_request_per_key(monkeypatch):
@@ -111,8 +119,8 @@ async def test_fetch_legs_isolates_failures(monkeypatch):
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     legs = await fetch_legs_async(queries, search=search)
 
-    assert legs[(date(2026, 11, 20), "CDG", "MAD")] == []
-    assert legs[(date(2026, 11, 20), "MAD", "LIM")] != []
+    assert legs[LegQuery(date(2026, 11, 20), None, "CDG", "MAD")] == []
+    assert legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")] != []
 
 
 async def test_fetch_legs_empty_set():
@@ -184,19 +192,19 @@ def _coherent_legs():
     """Un enchaînement CDG→MAD→LIM / LIM→MAD→CDG avec des escales de ~6 h,
     dans la fenêtre min_layover_minutes()..MAX_LAYOVER_HOURS (240 min en mode soute, la configuration en place..28 h)."""
     return {
-        (date(2026, 11, 20), "CDG", "MAD"): [
+        LegQuery(date(2026, 11, 20), None, "CDG", "MAD"): [
             _Leg("Vueling", "€45",
                  "8:00 AM on Friday, Nov 20",
                  "10:00 AM on Friday, Nov 20")],
-        (date(2026, 11, 20), "MAD", "LIM"): [
+        LegQuery(date(2026, 11, 20), None, "MAD", "LIM"): [
             _Leg("Plus Ultra", "€450",
                  "4:00 PM on Friday, Nov 20",
                  "11:00 PM on Friday, Nov 20", "12 hr 0 min")],
-        (date(2026, 12, 13), "LIM", "MAD"): [
+        LegQuery(date(2026, 12, 13), None, "LIM", "MAD"): [
             _Leg("Plus Ultra", "€430",
                  "1:00 AM on Sunday, Dec 13",
                  "8:00 AM on Sunday, Dec 13", "12 hr 0 min")],
-        (date(2026, 12, 13), "MAD", "CDG"): [
+        LegQuery(date(2026, 12, 13), None, "MAD", "CDG"): [
             _Leg("Vueling", "€50",
                  "2:00 PM on Sunday, Dec 13",
                  "4:00 PM on Sunday, Dec 13")],
@@ -223,14 +231,14 @@ def test_combine_offers_without_legs_produces_nothing():
 def test_combine_offers_missing_middle_leg():
     """Si leg2 manque, aucune offre — pas d'exception."""
     legs = _coherent_legs()
-    del legs[(date(2026, 11, 20), "MAD", "LIM")]
+    del legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")]
     assert combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour()) == []
 
 
 def test_combine_offers_rejects_too_short_layovers():
     """min_layover_minutes() = 240 min en mode soute, la configuration en place : une escale de 1 h doit être écartée."""
     legs = _coherent_legs()
-    legs[(date(2026, 11, 20), "MAD", "LIM")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")] = [
         _Leg("Plus Ultra", "€450",
              "11:00 AM on Friday, Nov 20",
              "11:00 PM on Friday, Nov 20", "12 hr 0 min")]
@@ -247,7 +255,7 @@ def test_combine_offers_keeps_best_per_combo_and_hub():
     laissé passer silencieusement un "prend le premier" — corrigé ici.
     """
     legs = _coherent_legs()
-    legs[(date(2026, 11, 20), "MAD", "LIM")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")] = [
         _Leg("Air Europa", "€900",
              "5:00 PM on Friday, Nov 20",
              "11:30 PM on Friday, Nov 20", "12 hr 0 min"),
@@ -274,19 +282,19 @@ def test_combine_offers_skips_hub_equal_to_departure():
     legs = _coherent_legs()
     # Des legs CDG→CDG et CDG→LIM plausibles : sans la garde, la combinatoire
     # aurait de quoi travailler et produirait une offre absurde.
-    legs[(date(2026, 11, 20), "CDG", "CDG")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "CDG", "CDG")] = [
         _Leg("Factice", "€10",
              "8:00 AM on Friday, Nov 20",
              "9:00 AM on Friday, Nov 20")]
-    legs[(date(2026, 11, 20), "CDG", "LIM")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "CDG", "LIM")] = [
         _Leg("Factice", "€500",
              "4:00 PM on Friday, Nov 20",
              "11:00 PM on Friday, Nov 20", "12 hr 0 min")]
-    legs[(date(2026, 12, 13), "LIM", "CDG")] = [
+    legs[LegQuery(date(2026, 12, 13), None, "LIM", "CDG")] = [
         _Leg("Factice", "€480",
              "1:00 AM on Sunday, Dec 13",
              "8:00 AM on Sunday, Dec 13", "12 hr 0 min")]
-    legs[(date(2026, 12, 13), "CDG", "CDG")] = [
+    legs[LegQuery(date(2026, 12, 13), None, "CDG", "CDG")] = [
         _Leg("Factice", "€10",
              "2:00 PM on Sunday, Dec 13",
              "3:00 PM on Sunday, Dec 13")]
@@ -301,19 +309,19 @@ def test_combine_offers_skips_hub_equal_to_arrival():
     la garde ne s'appliquait pas à l'arrivée.
     """
     legs = _coherent_legs()
-    legs[(date(2026, 11, 20), "CDG", "LIM")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "CDG", "LIM")] = [
         _Leg("Factice", "€500",
              "8:00 AM on Friday, Nov 20",
              "10:00 AM on Friday, Nov 20")]
-    legs[(date(2026, 11, 20), "LIM", "LIM")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "LIM", "LIM")] = [
         _Leg("Factice", "€10",
              "4:00 PM on Friday, Nov 20",
              "5:00 PM on Friday, Nov 20")]
-    legs[(date(2026, 12, 13), "LIM", "LIM")] = [
+    legs[LegQuery(date(2026, 12, 13), None, "LIM", "LIM")] = [
         _Leg("Factice", "€10",
              "1:00 AM on Sunday, Dec 13",
              "2:00 AM on Sunday, Dec 13")]
-    legs[(date(2026, 12, 13), "LIM", "CDG")] = [
+    legs[LegQuery(date(2026, 12, 13), None, "LIM", "CDG")] = [
         _Leg("Factice", "€480",
              "2:00 PM on Sunday, Dec 13",
              "4:00 PM on Sunday, Dec 13", "12 hr 0 min")]
@@ -343,11 +351,11 @@ def test_combine_offers_prefers_cheaper_day_before_leg1():
     jour précédent écrirait un mauvais depart_date dans self_transfer.csv.
     """
     legs = _coherent_legs()
-    legs[(date(2026, 11, 20), "CDG", "MAD")] = [
+    legs[LegQuery(date(2026, 11, 20), None, "CDG", "MAD")] = [
         _Leg("Vueling", "€500",
              "8:00 AM on Friday, Nov 20",
              "10:00 AM on Friday, Nov 20")]
-    legs[(date(2026, 11, 19), "CDG", "MAD")] = [
+    legs[LegQuery(date(2026, 11, 19), None, "CDG", "MAD")] = [
         _Leg("Vueling", "€20",
              "5:00 PM on Thursday, Nov 19",
              "11:30 PM on Thursday, Nov 19", "1 hr 0 min")]
@@ -365,7 +373,7 @@ def test_combine_offers_prefers_cheaper_day_after_leg4():
     jour doit être retenu — repérable dans legs_detail (retour_date vient de
     leg3, inchangé par construction, pas de leg4)."""
     legs = _coherent_legs()
-    legs[(date(2026, 12, 14), "MAD", "CDG")] = [
+    legs[LegQuery(date(2026, 12, 14), None, "MAD", "CDG")] = [
         _Leg("Vueling", "€15",
              "10:00 AM on Monday, Dec 14",
              "12:00 PM on Monday, Dec 14")]
@@ -400,8 +408,8 @@ def test_combine_offers_ignores_day_shift_legs_when_flag_disabled(monkeypatch):
         self_transfer_builder, "SELF_TRANSFER_TEST_DAY_BEFORE", False
     )
     legs = _coherent_legs()
-    del legs[(date(2026, 11, 20), "CDG", "MAD")]  # seul le leg1 veille existe
-    legs[(date(2026, 11, 19), "CDG", "MAD")] = [
+    del legs[LegQuery(date(2026, 11, 20), None, "CDG", "MAD")]  # seul le leg1 veille existe
+    legs[LegQuery(date(2026, 11, 19), None, "CDG", "MAD")] = [
         _Leg("Vueling", "€20",
              "5:00 PM on Thursday, Nov 19",
              "11:30 PM on Thursday, Nov 19", "1 hr 0 min")]
@@ -421,7 +429,7 @@ async def test_full_pipeline_without_network(monkeypatch):
     known_legs = _coherent_legs()
 
     def search(date_dep, from_ap, to_ap, max_results):
-        return known_legs.get((date_dep, from_ap, to_ap), [])
+        return known_legs.get(LegQuery(date_dep, None, from_ap, to_ap), [])
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     legs = await fetch_legs_async(queries, search=search)
