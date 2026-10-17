@@ -76,7 +76,7 @@ def test_outbound_segments_field_is_empty_without_any_segment():
 
 
 def test_self_transfer_segments_field_makes_one_ticket_per_leg():
-    assert self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK]) == (
+    assert self_transfer_segments_field([[VY_OUT], [OUT_LEG], [RET_LEG], [VY_BACK]]) == (
         "CDG-MAD-VY-8472-20270428 | MAD-LIM-PU-301-20270428"
         " | LIM-MAD-PU-302-20270521 | MAD-CDG-VY-8473-20270521"
     )
@@ -85,7 +85,7 @@ def test_self_transfer_segments_field_makes_one_ticket_per_leg():
 def test_self_transfer_segments_field_rejects_everything_if_one_leg_fails():
     # Enrichir une partie seulement donnerait un prix qui ne correspond a
     # aucun voyage reel.
-    assert self_transfer_segments_field([VY_OUT, PARTIAL_LEG]) == ""
+    assert self_transfer_segments_field([[VY_OUT], [PARTIAL_LEG]]) == ""
 
 
 # ─── décomposition en billets ───
@@ -107,7 +107,7 @@ def test_a_round_trip_offer_yields_one_ticket_with_the_return_left_bare():
 def test_a_self_transfer_offer_yields_four_fully_pinned_one_way_tickets():
     # Quatre billets d une direction chacun : c est ce qui fait payer la soute
     # quatre fois. Et aucun n a besoin d epinglage, chacun etant complet.
-    field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
+    field = self_transfer_segments_field([[VY_OUT], [OUT_LEG], [RET_LEG], [VY_BACK]])
     tickets = tickets_for_offer(offer(
         segments=field, self_transfer=True, from_airport="CDG", to_airport="LIM",
     ))
@@ -164,7 +164,7 @@ def test_tickets_for_offer_rebuilds_a_connecting_self_transfer_leg():
     back = TfsLeg(date=D2, from_iata="LIM", to_iata="CDG", segments=(
         SegmentRef(from_iata="LIM", to_iata="CDG", carrier="AF",
                    number="429", date=D2),))
-    field = self_transfer_segments_field([chain_leg, back])
+    field = self_transfer_segments_field([[chain_leg], [back]])
     tickets = tickets_for_offer(offer(
         segments=field, self_transfer=True, from_airport="CDG", to_airport="LIM",
     ))
@@ -327,7 +327,7 @@ def test_apply_panels_bills_a_self_transfer_per_one_way_ticket(monkeypatch):
     import config
     monkeypatch.setattr(config, "BAGGAGE_CHECKED_COST_ONE_WAY", 35)
 
-    field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
+    field = self_transfer_segments_field([[VY_OUT], [OUT_LEG], [RET_LEG], [VY_BACK]])
     bagless = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
     enriched = apply_panels(
         offer(segments=field, self_transfer=True,
@@ -374,7 +374,7 @@ def test_apply_panels_records_the_baggage_detail_per_ticket():
 def test_apply_panels_prefixes_each_self_transfer_ticket_with_its_own_route():
     """4 billets, 4 routes distinctes : sans le préfixe, les 4 segments de
     `baggage_detail` seraient indiscernables les uns des autres."""
-    field = self_transfer_segments_field([VY_OUT, OUT_LEG, RET_LEG, VY_BACK])
+    field = self_transfer_segments_field([[VY_OUT], [OUT_LEG], [RET_LEG], [VY_BACK]])
     bagless = BookingPanel(options=PANEL.options, baggage=NO_CHECKED)
     enriched = apply_panels(
         offer(segments=field, self_transfer=True,
@@ -517,9 +517,9 @@ def _chain(*hops, back_from=None):
         return D2 if back_from is not None and i >= back_from else D1
 
     return self_transfer_segments_field([
-        TfsLeg(date=date_of(i), from_iata=a, to_iata=b, segments=(
+        [TfsLeg(date=date_of(i), from_iata=a, to_iata=b, segments=(
             SegmentRef(from_iata=a, to_iata=b, carrier="VY",
-                       number=str(8000 + i), date=date_of(i)),))
+                       number=str(8000 + i), date=date_of(i)),))]
         for i, (a, b) in enumerate(hops)
     ])
 

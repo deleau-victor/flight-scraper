@@ -97,7 +97,7 @@ async def test_a_one_way_ticket_takes_a_single_fetch():
     """Un one-way est déjà complet : pas d'étape d'épinglage."""
     fetch = _router({"/booking?": PANEL_HTML})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([LOOP_LEG]),
+        offer(segments=self_transfer_segments_field([[LOOP_LEG]]),
               self_transfer=True, **CDG_CDG),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
@@ -111,7 +111,7 @@ async def test_a_one_way_ticket_takes_a_single_fetch():
 async def test_a_self_transfer_fetches_one_panel_per_ticket():
     fetch = _router({"/booking?": PANEL_HTML})
     enriched, _ = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([VY_LEG, VY_BACK_LEG]),
+        offer(segments=self_transfer_segments_field([[VY_LEG], [VY_BACK_LEG]]),
               self_transfer=True, **CDG_MAD),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
@@ -129,7 +129,7 @@ async def test_a_dropped_vendor_row_warns_but_still_enriches():
     html = PANEL_HTML.replace('class="AovMJd"', 'class="PasUnLibelle"', 1)
     fetch = _router({"/booking?": html})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([LOOP_LEG]),
+        offer(segments=self_transfer_segments_field([[LOOP_LEG]]),
               self_transfer=True, **CDG_CDG),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
@@ -150,7 +150,7 @@ async def test_a_partially_read_self_transfer_keeps_the_displayed_price():
         return PANEL_HTML
 
     original = offer(
-        segments=self_transfer_segments_field([VY_LEG, VY_BACK_LEG]),
+        segments=self_transfer_segments_field([[VY_LEG], [VY_BACK_LEG]]),
         self_transfer=True, prix_billet=900.0, **CDG_MAD,
     )
     enriched, warnings = await enrich_offer_async(
@@ -517,7 +517,7 @@ async def test_throttle_is_awaited_once_per_self_transfer_ticket():
 
     fetch = _router({"/booking?": PANEL_HTML})
     await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([VY_LEG, VY_BACK_LEG]),
+        offer(segments=self_transfer_segments_field([[VY_LEG], [VY_BACK_LEG]]),
               self_transfer=True, **CDG_MAD),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=counting_throttle,
@@ -747,13 +747,13 @@ async def test_a_partial_outbound_is_announced_and_never_fetched():
 # ─── la raison, portée par l'offre ───
 
 REAL_CHAIN = self_transfer_segments_field([
-    VY_LEG, OUT_LEG,
-    TfsLeg(date=D2, from_iata="LIM", to_iata="MAD", segments=(
+    [VY_LEG], [OUT_LEG],
+    [TfsLeg(date=D2, from_iata="LIM", to_iata="MAD", segments=(
         SegmentRef(from_iata="LIM", to_iata="MAD", carrier="PU",
-                   number="302", date=D2),)),
-    TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
+                   number="302", date=D2),))],
+    [TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
         SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
-                   number="8473", date=D2),)),
+                   number="8473", date=D2),))],
 ])
 
 
@@ -772,10 +772,10 @@ async def test_a_chain_that_never_reaches_the_destination_is_not_priced():
     """Une chaîne CDG→MAD→CDG sur une offre classée CDG→LIM décrit un autre
     voyage : aucun fetch, et la raison est annoncée."""
     other_trip = self_transfer_segments_field([
-        VY_LEG,
-        TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
+        [VY_LEG],
+        [TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
             SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
-                       number="8473", date=D2),)),
+                       number="8473", date=D2),))],
     ])
     fetch = _router({})
     enriched, _ = await enrich_offer_async(
@@ -829,7 +829,7 @@ async def test_a_panel_read_with_a_dropped_vendor_row_is_degraded_not_ok():
     html = PANEL_HTML.replace('class="AovMJd"', 'class="PasUnLibelle"', 1)
     fetch = _router({"/booking?": html})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=self_transfer_segments_field([LOOP_LEG]),
+        offer(segments=self_transfer_segments_field([[LOOP_LEG]]),
               self_transfer=True, **CDG_CDG),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
@@ -905,3 +905,59 @@ async def test_un_journal_playwright_ne_noie_pas_l_avertissement():
     # …et la plomberie n'y est pas.
     assert "pid=" not in pin[0]
     assert "Browser logs" not in pin[0]
+
+
+# ============ self_transfer_segments_field prend des BILLETS ============
+
+def _leg_nomme(frm, to, jour, vol):
+    from scrapers.booking_panel import SegmentRef, TfsLeg
+    return TfsLeg(date=jour, from_iata=frm, to_iata=to,
+                  segments=(SegmentRef(frm, to, vol[:2], vol[2:], jour),))
+
+
+def test_un_groupe_de_deux_troncons_forme_un_seul_billet():
+    """Depuis que le long-courrier s'achète en aller-retour, leg2 et leg3
+    sont un seul contrat. Un voyage via hub compte donc trois billets et
+    non quatre — moitié moins de frais de réservation et d'exposition à
+    l'annulation."""
+    from scrapers.booking_enrichment import self_transfer_segments_field
+    from scrapers.booking_panel import parse_segment_refs_field
+
+    champ = self_transfer_segments_field([
+        [_leg_nomme("CDG", "MAD", "2027-04-28", "IB572")],           # billet 1
+        [_leg_nomme("MAD", "LIM", "2027-04-28", "PU301"),
+         _leg_nomme("LIM", "MAD", "2027-05-21", "PU302")],           # billet 2
+        [_leg_nomme("MAD", "CDG", "2027-05-21", "IB573")],           # billet 3
+    ])
+
+    billets = parse_segment_refs_field(champ)
+    assert len(billets) == 3
+    assert len(billets[1]) == 2          # le long-courrier porte deux tronçons
+
+
+def test_quatre_billets_separes_restent_quatre():
+    """La forme groupée doit reproduire l'ancien comportement quand chaque
+    groupe ne porte qu'un tronçon : c'est ce qui permet de changer la
+    signature sans changer le résultat."""
+    from scrapers.booking_enrichment import self_transfer_segments_field
+    from scrapers.booking_panel import parse_segment_refs_field
+
+    champ = self_transfer_segments_field([
+        [_leg_nomme("CDG", "MAD", "2027-04-28", "IB572")],
+        [_leg_nomme("MAD", "LIM", "2027-04-28", "PU301")],
+        [_leg_nomme("LIM", "MAD", "2027-05-21", "PU302")],
+        [_leg_nomme("MAD", "CDG", "2027-05-21", "IB573")],
+    ])
+    assert len(parse_segment_refs_field(champ)) == 4
+
+
+def test_un_troncon_non_epinglable_annule_tout_le_champ():
+    """Garantie préexistante : enrichir une partie seulement donnerait un
+    prix qui ne correspond à aucun voyage réel."""
+    from scrapers.booking_enrichment import self_transfer_segments_field
+    from scrapers.booking_panel import TfsLeg
+
+    muet = TfsLeg(date="2027-04-28", from_iata="CDG", to_iata="MAD",
+                  segments=())
+    bon = _leg_nomme("MAD", "LIM", "2027-04-28", "PU301")
+    assert self_transfer_segments_field([[muet], [bon]]) == ""

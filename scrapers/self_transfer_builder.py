@@ -372,9 +372,12 @@ def build_offer_from_legs(
         from scrapers.booking_enrichment import self_transfer_segments_field
         from scrapers.booking_panel import TfsLeg
 
+        # Un groupe par tronçon : la FORME change, le découpage en billets
+        # non. Le regroupement de leg2 et leg3 en un seul contrat suit,
+        # quand la construction d'offre saura les recevoir appariés.
         segments_field = self_transfer_segments_field([
-            TfsLeg(date=leg_date.isoformat(), from_iata=frm, to_iata=to,
-                   segments=tuple(getattr(leg, "segments", ()) or ()))
+            [TfsLeg(date=leg_date.isoformat(), from_iata=frm, to_iata=to,
+                    segments=tuple(getattr(leg, "segments", ()) or ()))]
             for leg, leg_date, frm, to in (
                 (leg1, date_aller_leg1, dep, hub),
                 (leg2, date_aller_leg2, hub, arrival),

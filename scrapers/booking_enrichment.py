@@ -57,16 +57,22 @@ def outbound_segments_field(leg: TfsLeg) -> str:
     return format_segment_refs([[leg]])
 
 
-def self_transfer_segments_field(legs: Sequence[TfsLeg]) -> str:
-    """Sérialise les tronçons d'une offre self-transfer : un billet chacun.
+def self_transfer_segments_field(billets: Sequence[Sequence[TfsLeg]]) -> str:
+    """Sérialise les BILLETS d'une offre self-transfer.
+
+    Prend des groupes de tronçons et non des tronçons plats : depuis que le
+    long-courrier s'achète en aller-retour, leg2 et leg3 sont un seul
+    contrat. Un voyage via hub compte donc trois billets — court-courrier
+    aller, long-courrier A/R, court-courrier retour — et non quatre.
 
     Tout ou rien : enrichir une partie seulement donnerait un prix qui ne
     correspond à aucun voyage réel. Chaque tronçon garde TOUS ses segments,
     pour la même raison qu'`outbound_segments_field`.
     """
-    if not all(is_pinnable(leg) for leg in legs):
+    plats = [leg for billet in billets for leg in billet]
+    if not all(is_pinnable(leg) for leg in plats):
         return ""
-    return format_segment_refs([[leg] for leg in legs])
+    return format_segment_refs([list(billet) for billet in billets])
 
 
 def tickets_for_offer(offer: FlightOffer) -> tuple[Ticket, ...]:
