@@ -169,8 +169,9 @@ def test_cache_roundtrips_layover_codes(tmp_path, monkeypatch):
 
     from datetime import date
 
-    cache.save_one_way_cache(date(2026, 11, 20), "CDG", "LIM", [_Flight()])
-    reloaded = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
+    cache.save_leg_cache(
+        LegQuery(date(2026, 11, 20), None, "CDG", "LIM"), [_Flight()])
+    reloaded = cache.get_leg_cache(LegQuery(date(2026, 11, 20), None, "CDG", "LIM"))
     assert reloaded[0].layover_codes == ["MAD"]
 
 
@@ -187,13 +188,20 @@ def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
 
     from datetime import date, datetime
 
-    path = tmp_path / "one_way" / "CDG_LIM_2026-11-20.json"
+    # Nom dérivé de la clé du TYPE : le changement d'index invalide les
+    # anciens fichiers, ce qui coûte un run plus lent et non des données.
+    # La garantie défendue ici reste « un vol sans layover_codes se relit
+    # en [] », pas le nom du fichier.
+    import cache as _c
+    path = tmp_path / "one_way" / (
+        _c._chemin_leg(LegQuery(date(2026, 11, 20), None, "CDG", "LIM"))
+        .rsplit("/", 1)[1])
     path.write_text(json.dumps({
         "cached_at": datetime.now().isoformat(),
         "flights": [{"name": "KLM", "price": "704", "stops": 1}],
     }), encoding="utf-8")
 
-    reloaded = cache.get_one_way_cache(date(2026, 11, 20), "CDG", "LIM")
+    reloaded = cache.get_leg_cache(LegQuery(date(2026, 11, 20), None, "CDG", "LIM"))
     assert reloaded[0].layover_codes == []
 
 
@@ -389,6 +397,7 @@ def test_layover_disagreement_warns_once_per_process(monkeypatch, capsys):
 # ============ câblage du recoupement + faits sur les vols (tâche 5) ============
 
 from tests.test_booking_parsers import _chain_blob_html, _chain_segment
+from self_transfer_query import LegQuery
 
 
 def test_the_layovers_are_wired_onto_the_facts():

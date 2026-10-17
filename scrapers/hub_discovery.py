@@ -272,7 +272,7 @@ def rank_candidates(
 
 # SELF_TRANSFER_LEGS_PER_SEARCH : ce même nombre de résultats est demandé par
 # Phase 3 pour une passerelle retenue comme hub, sur la même clé de cache
-# disque (`search_one_way`, qui ne stocke que `valid[:max_results*2]`). Sonder
+# disque (`search_leg`, qui ne stocke que `valid[:max_results*2]`). Sonder
 # avec moins ici plafonnerait silencieusement ce que Phase 3 peut lire du
 # cache pendant 24 h.
 _LEG1_PROBE_RESULTS = SELF_TRANSFER_LEGS_PER_SEARCH
@@ -280,9 +280,11 @@ _LEG1_PROBE_RESULTS = SELF_TRANSFER_LEGS_PER_SEARCH
 
 def _default_leg1_search(date_dep, from_ap: str, to_ap: str, max_results: int):
     """Sonde par défaut : réutilise le chemin one-way existant, donc son cache."""
-    from scrapers.self_transfer_builder import search_one_way
+    from scrapers.self_transfer_builder import search_leg
+    from self_transfer_query import LegQuery
 
-    return search_one_way(date_dep, from_ap, to_ap, max_results)
+    return search_leg(
+        LegQuery(date_dep, None, from_ap, to_ap), max_results)
 
 
 async def probe_leg1_prices_async(

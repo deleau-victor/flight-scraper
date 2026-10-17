@@ -94,8 +94,8 @@ async def test_fetch_legs_one_request_per_key(monkeypatch):
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
     calls = []
 
-    def search(date_dep, from_ap, to_ap, max_results):
-        calls.append((date_dep, from_ap, to_ap))
+    def search(query, max_results):
+        calls.append((query.depart, query.origine, query.destination))
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
@@ -111,8 +111,8 @@ async def test_fetch_legs_isolates_failures(monkeypatch):
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
 
-    def search(date_dep, from_ap, to_ap, max_results):
-        if to_ap == "MAD" and from_ap == "CDG":
+    def search(query, max_results):
+        if query.destination == "MAD" and query.origine == "CDG":
             raise RuntimeError("timeout simulé")
         return [_Leg("Test", "€100", "", "")]
 
@@ -134,7 +134,7 @@ async def test_fetch_legs_normalises_none_to_empty_list(monkeypatch):
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
 
-    def search(date_dep, from_ap, to_ap, max_results):
+    def search(query, max_results):
         return None
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
@@ -151,7 +151,7 @@ async def test_fetch_legs_aggregates_errors_in_one_warning(monkeypatch, capsys):
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
 
-    def search(date_dep, from_ap, to_ap, max_results):
+    def search(query, max_results):
         raise RuntimeError("timeout simulé")
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
@@ -178,7 +178,7 @@ async def test_fetch_legs_survives_post_call_exception(monkeypatch):
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", None)
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", None)
 
-    def search(date_dep, from_ap, to_ap, max_results):
+    def search(query, max_results):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
@@ -428,8 +428,8 @@ async def test_full_pipeline_without_network(monkeypatch):
     monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
     known_legs = _coherent_legs()
 
-    def search(date_dep, from_ap, to_ap, max_results):
-        return known_legs.get(LegQuery(date_dep, None, from_ap, to_ap), [])
+    def search(query, max_results):
+        return known_legs.get(query, [])
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
     legs = await fetch_legs_async(queries, search=search)
@@ -648,3 +648,87 @@ def test_le_constructeur_self_transfer_juge_la_duree_sur_la_requete():
     la requête dit 1 heure."""
     requete = requete_aller_retour(max_duration_hours=1)
     assert combine_offers([COMBO_A], ["MAD"], _coherent_legs(), requete) == []
+
+
+# ================= search_leg : aller simple et aller-retour =================
+
+def _capture_get_flights(monkeypatch):
+    """Rend le dict que `get_flights` a reçu, sans réseau."""
+    vus = {}
+
+    def faux(**kwargs):
+        vus.update(kwargs)
+        class R:
+            flights = []
+        return R()
+
+    monkeypatch.setattr(self_transfer_builder, "get_flights", faux)
+    monkeypatch.setattr(self_transfer_builder, "USE_CACHE", False)
+    return vus
+
+
+def test_un_aller_simple_appelle_get_flights_avec_un_seul_troncon(monkeypatch):
+    vus = _capture_get_flights(monkeypatch)
+    self_transfer_builder.search_leg(
+        LegQuery(date(2027, 4, 28), None, "CDG", "MAD"), 8)
+
+    assert vus["trip"] == "one-way"
+    assert len(vus["flight_data"]) == 1
+    assert vus["flight_data"][0].date == "2027-04-28"
+
+
+def test_un_aller_retour_appelle_get_flights_avec_deux_troncons(monkeypatch):
+    """Les deux `FlightData` et `trip="round-trip"` : c'est ce qui fait
+    apparaître le tarif A/R que l'aller simple cachait."""
+    vus = _capture_get_flights(monkeypatch)
+    self_transfer_builder.search_leg(
+        LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM"), 8)
+
+    assert vus["trip"] == "round-trip"
+    assert len(vus["flight_data"]) == 2
+    aller, retour = vus["flight_data"]
+    assert (aller.date, aller.from_airport, aller.to_airport) == (
+        "2027-04-28", "MAD", "LIM")
+    assert (retour.date, retour.from_airport, retour.to_airport) == (
+        "2027-05-21", "LIM", "MAD")
+
+
+def test_le_plafond_de_prix_ecarte_les_aberrations_dans_les_deux_regimes(
+        monkeypatch):
+    """`SELF_TRANSFER_LEG_PRICE_CEILING` reste un filtre de BRUIT et non un
+    critère utilisateur. Il plafonnait un segment et plafonne désormais
+    aussi un aller-retour : à 5000 € il n'écarte que des aberrations dans
+    les deux cas, et le descendre écarterait des A/R légitimes."""
+    class Vol:
+        def __init__(self, p):
+            self.price = p
+
+    def faux(**kwargs):
+        class R:
+            flights = [Vol("€20"), Vol("€600"), Vol("€9000")]
+        return R()
+
+    monkeypatch.setattr(self_transfer_builder, "get_flights", faux)
+    monkeypatch.setattr(self_transfer_builder, "USE_CACHE", False)
+
+    out = self_transfer_builder.search_leg(
+        LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM"), 8)
+    assert [v.price for v in out] == ["€600"]
+
+
+def test_le_cache_est_consulte_avant_le_reseau(tmp_path, monkeypatch):
+    import cache
+
+    monkeypatch.setattr(cache, "ONE_WAY_CACHE", str(tmp_path / "ow"))
+    monkeypatch.setattr(cache, "_dirs_ensured", False)
+    monkeypatch.setattr(self_transfer_builder, "USE_CACHE", True)
+
+    def interdit(**kwargs):
+        raise AssertionError("le réseau ne devait pas être appelé")
+
+    monkeypatch.setattr(self_transfer_builder, "get_flights", interdit)
+
+    q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
+    cache.save_leg_cache(q, [_Leg("Iberia", "€84", "", "")])
+    relus = self_transfer_builder.search_leg(q, 8)
+    assert [v.price for v in relus] == ["€84"]

@@ -30,10 +30,6 @@ def _round_trip_key(date_aller: date, date_retour: date, dep: str, arrival: str)
     return f"{dep}_{arrival}_{date_aller.isoformat()}_{date_retour.isoformat()}"
 
 
-def _one_way_key(date_dep: date, from_ap: str, to_ap: str) -> str:
-    return f"{from_ap}_{to_ap}_{date_dep.isoformat()}"
-
-
 def _is_cache_valid(cached_at_str: str) -> bool:
     try:
         cached_at = datetime.fromisoformat(cached_at_str)
@@ -163,26 +159,6 @@ def save_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival
 
 # ============== ONE WAY CACHE ==============
 
-def get_one_way_cache(date_dep: date, from_ap: str, to_ap: str):
-    _ensure_cache_dirs()
-    key = _one_way_key(date_dep, from_ap, to_ap)
-    filepath = f"{ONE_WAY_CACHE}/{key}.json"
-    
-    if not os.path.exists(filepath):
-        return None
-    
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        
-        if not _is_cache_valid(data.get("cached_at", "")):
-            return None
-        
-        return [CachedFlightObj(fd) for fd in data.get("flights", [])]
-    except (json.JSONDecodeError, IOError):
-        return None
-
-
 def _chemin_leg(query) -> str:
     """Fichier d'une requête de tronçon.
 
@@ -204,38 +180,40 @@ def get_leg_cache(query):
     filepath = _chemin_leg(query)
     if not os.path.exists(filepath):
         return None
-    with open(filepath, encoding="utf-8") as f:
-        data = json.load(f)
-    if not _is_cache_valid(data.get("cached_at", "")):
+    try:
+        with open(filepath, encoding="utf-8") as f:
+            data = json.load(f)
+        if not _is_cache_valid(data.get("cached_at", "")):
+            return None
+        # RÉHYDRATÉS, pas rendus bruts : les consommateurs lisent `.price`,
+        # `.departure`, `.segments`. Rendre le JSON ferait planter le run au
+        # premier cache hit — et aucun test ne le verrait, puisque les
+        # doublures de test fournissent déjà des objets.
+        return [CachedFlightObj(fd) for fd in data.get("flights", [])]
+    except (json.JSONDecodeError, IOError):
+        # Un fichier tronqué vaut une absence de cache, jamais un run perdu.
         return None
-    return data.get("flights", [])
 
 
 def save_leg_cache(query, flights: list) -> None:
-    _ensure_cache_dirs()
-    with open(_chemin_leg(query), "w", encoding="utf-8") as f:
-        json.dump({"cached_at": datetime.now().isoformat(),
-                   "flights": flights}, f, default=str)
+    """Écrit les vols d'une requête. Symétrique de `get_leg_cache`.
 
-
-def save_one_way_cache(date_dep: date, from_ap: str, to_ap: str, flights: list):
+    Sérialise par `_flight_obj_to_dict` et NON par `default=str` : un vol
+    est un objet, et `default=str` en écrirait la repr — illisible à la
+    relecture, et silencieusement. Une erreur d'écriture est signalée puis
+    ignorée : perdre une entrée de cache ne vaut pas de perdre le run.
+    """
     _ensure_cache_dirs()
-    key = _one_way_key(date_dep, from_ap, to_ap)
-    filepath = f"{ONE_WAY_CACHE}/{key}.json"
-    
     data = {
         "cached_at": datetime.now().isoformat(),
         "flights": [_flight_obj_to_dict(f) for f in flights] if flights else [],
     }
-    
     try:
-        with open(filepath, "w", encoding="utf-8") as f:
+        with open(_chemin_leg(query), "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except IOError as e:
-        print(f"      ⚠️  Erreur cache write {key}: {e}")
+        print(f"      ⚠️  Erreur cache write {query.cle_cache}: {e}")
 
-
-# ============== UTILS ==============
 
 def cache_stats():
     _ensure_cache_dirs()

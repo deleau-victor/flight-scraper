@@ -21,7 +21,7 @@ from utils import (
     calculate_layover_minutes,
     calculate_score, min_layover_minutes,
 )
-from cache import get_one_way_cache, save_one_way_cache
+from cache import get_leg_cache, save_leg_cache
 
 
 def collect_leg_queries(
@@ -60,20 +60,19 @@ async def fetch_legs_async(
     """Résout chaque clé exactement une fois, en parallèle.
 
     Deuxième passe. Le throttle et le cache disque restent ceux de
-    `search_one_way` ; ce qui change, c'est qu'une clé n'est demandée qu'une
+    `search_leg` ; ce qui change, c'est qu'une clé n'est demandée qu'une
     fois et que les requêtes se recouvrent au lieu de s'enchaîner.
 
     Un échec isolé donne une liste vide pour cette clé, jamais une exception
     propagée : une combinaison manquante vaut mieux qu'un run perdu.
     """
-    search = search or search_one_way
+    search = search or search_leg
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
     results: dict[LegQuery, list] = {}
     errors: list[str] = []
     lock = asyncio.Lock()
 
     async def resolve(key: LegQuery):
-        date_dep, from_ap, to_ap = key.depart, key.origine, key.destination
         # Le try englobe TOUT le corps, pas seulement l'appel réseau. Une
         # exception dans le throttle (random.uniform sur des bornes mal
         # configurées) ou dans l'écriture sous verrou s'échapperait vers
@@ -84,7 +83,7 @@ async def fetch_legs_async(
         try:
             async with semaphore:
                 flights = await asyncio.to_thread(
-                    search, date_dep, from_ap, to_ap, SELF_TRANSFER_LEGS_PER_SEARCH,
+                    search, key, SELF_TRANSFER_LEGS_PER_SEARCH,
                 )
                 # Throttle dans le sémaphore : le worker reste occupé pendant
                 # la pause, comme fast_flights_scraper.process_combo.
@@ -94,7 +93,10 @@ async def fetch_legs_async(
         except Exception as exc:
             async with lock:
                 results[key] = []
-                errors.append(f"{from_ap}→{to_ap} {date_dep} ({exc!r})")
+                sens = "⇄" if key.est_aller_retour else "→"
+                errors.append(
+                    f"{key.origine}{sens}{key.destination} "
+                    f"{key.depart} ({exc!r})")
 
     await asyncio.gather(*(resolve(key) for key in queries))
 
@@ -177,44 +179,61 @@ def combine_offers(
     return results
 
 
-def search_one_way(date_dep: date, from_ap: str, to_ap: str, max_results: int) -> list:
-    """Cherche des vols one-way avec cache"""
-    
+def search_leg(query: LegQuery, max_results: int) -> list:
+    """Cherche les vols d'un tronçon, aller simple ou aller-retour.
+
+    L'aller simple devient un CAS PARTICULIER plutôt qu'une fonction à
+    part : une seule `FlightData` et `trip="one-way"` au lieu de deux et
+    `"round-trip"`. Tout le reste — cache, plafond, tri, troncature — est
+    commun, donc il n'y a pas deux chemins à garder en phase.
+
+    Pour un aller-retour, `result.flights` rend les itinéraires ALLER,
+    chacun étiqueté du prix TOTAL du voyage. Le retour n'est pas encore
+    choisi : c'est la résolution du retour qui le découvre.
+    """
     if USE_CACHE:
-        cached = get_one_way_cache(date_dep, from_ap, to_ap)
+        cached = get_leg_cache(query)
         if cached is not None:
             return cached[:max_results]
-    
+
+    trajets = [FlightData(date=query.depart.isoformat(),
+                          from_airport=query.origine,
+                          to_airport=query.destination)]
+    if query.est_aller_retour:
+        trajets.append(FlightData(date=query.retour.isoformat(),
+                                  from_airport=query.destination,
+                                  to_airport=query.origine))
+
     try:
         result = get_flights(
-            flight_data=[FlightData(
-                date=date_dep.isoformat(),
-                from_airport=from_ap,
-                to_airport=to_ap,
-            )],
-            trip="one-way",
+            flight_data=trajets,
+            trip="round-trip" if query.est_aller_retour else "one-way",
             seat="economy",
             passengers=Passengers(adults=1),
             fetch_mode="local",
         )
         if not result.flights:
             if USE_CACHE:
-                save_one_way_cache(date_dep, from_ap, to_ap, [])
+                save_leg_cache(query, [])
             return []
-        
+
+        # Plafond de BRUIT et non critère utilisateur : il écarte les
+        # aberrations de parsing, pas les offres chères. À 5000 € il joue le
+        # même rôle sur un segment et sur un aller-retour complet.
         valid = [
             f for f in result.flights
             if 30 < parse_price(f.price) < SELF_TRANSFER_LEG_PRICE_CEILING
         ]
         valid.sort(key=lambda f: parse_price(f.price))
-        result_list = valid[:max_results * 2]  # cache un peu plus
-        
+        result_list = valid[:max_results * 2]   # cache un peu plus
+
         if USE_CACHE:
-            save_one_way_cache(date_dep, from_ap, to_ap, result_list)
-        
+            save_leg_cache(query, result_list)
         return result_list[:max_results]
     except Exception as e:
-        print(f"      ⚠️  {from_ap}→{to_ap} {date_dep}: {type(e).__name__}: {str(e)[:60]}")
+        sens = "⇄" if query.est_aller_retour else "→"
+        print(f"      ⚠️  {query.origine}{sens}{query.destination} "
+              f"{query.depart}: {type(e).__name__}: {str(e)[:60]}")
         return []
 
 
