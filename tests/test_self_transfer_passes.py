@@ -972,3 +972,42 @@ def test_cinq_requetes_par_couple_dont_une_aller_retour():
     assert not [q for q in queries
                 if not q.est_aller_retour
                 and {q.origine, q.destination} == {"MAD", "LIM"}]
+
+
+async def test_l_orchestrateur_annonce_le_bon_compte_de_requetes(monkeypatch):
+    """Le message disait « recherches one-way uniques » et multipliait par
+    six. Il y en a cinq par (combo, hub) désormais, et toutes ne sont pas
+    des allers simples : un message faux ferait croire à une régression de
+    coût qui n'existe pas, ou en cacherait une qui existe."""
+    import contextlib
+    import io
+
+    from scrapers import self_transfer_builder as stb
+
+    # DEUX combos partageant leurs dates : avec un seul, le compte unique
+    # et le compte brut coïncident, et le message ne prouve plus rien sur
+    # la déduplication.
+    monkeypatch.setattr(
+        stb, "_target_combos",
+        lambda r, q: [(date(2027, 4, 28), date(2027, 5, 21), 23, "CDG", "LIM"),
+                      (date(2027, 4, 28), date(2027, 5, 21), 23, "CDG", "CUZ")])
+
+    async def faux_fetch(queries, **kwargs):
+        return {q: [] for q in queries}, []
+    monkeypatch.setattr(stb, "fetch_legs_async", faux_fetch)
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        await stb.run_self_transfer_builder_async(
+            None, requete_aller_retour(), ["MAD"])
+    texte = buf.getvalue()
+
+    # Six clés uniques : quatre court-courrier partagées + deux A/R.
+    assert "6 recherches" in texte, texte
+    assert "one-way" not in texte, texte
+    # La répartition doit être lisible : deux A/R, quatre allers simples.
+    assert "2 aller-retour" in texte, texte
+    assert "4 allers" in texte, texte
+    # Et le compte BRUT doit refléter cinq requêtes par (combo, hub) :
+    # 2 combos x 1 hub x 5 = 10. Un multiplicateur resté à six dirait 12.
+    assert "contre 10 sans" in texte, texte

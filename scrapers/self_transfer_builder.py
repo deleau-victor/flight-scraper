@@ -533,9 +533,11 @@ async def run_self_transfer_builder_async(
     issued_before_dedup = len(combos) * len(hubs) * (
         5 if SELF_TRANSFER_TEST_DAY_BEFORE else 3
     )
-    print(f"🔍 {len(queries)} recherches one-way uniques "
-          f"(contre {issued_before_dedup} sans déduplication) "
-          f"| {PARALLEL_WORKERS} workers\n")
+    ar = sum(1 for q in queries if q.est_aller_retour)
+    print(f"🔍 {len(queries)} recherches uniques "
+          f"({ar} aller-retour long-courrier, {len(queries) - ar} allers "
+          f"simples court-courrier) contre {issued_before_dedup} sans "
+          f"déduplication | {PARALLEL_WORKERS} workers\n")
 
     legs, avertissements_retour = await fetch_legs_async(queries)
     for avertissement in avertissements_retour:
