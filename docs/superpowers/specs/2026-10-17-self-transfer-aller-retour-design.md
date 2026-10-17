@@ -486,6 +486,26 @@ conclusion pour l'instant.
 
 ## 11. Mesure après — run du 2026-10-17, stratégie aller-retour en place
 
+> **⚠️ Cette mesure est ANTÉRIEURE à la passe de correction de la revue de
+> branche (`9217d5f`) et doit être refaite.** Le run a tourné avec les
+> quatre défauts critiques en place. Deux d'entre eux l'invalident
+> partiellement :
+>
+> - **C1 et C2** faussaient le contrôle de correspondance au retour —
+>   l'« heure d'arrivée » valait l'heure de départ, et le décalage de jour
+>   était perdu. Les quatorze offres produites ont donc été validées par un
+>   contrôle d'escale faux : certaines peuvent être physiquement
+>   impossibles, et d'autres ont pu être rejetées à tort.
+> - **C3** supprimait tout enrichissement OTA sur les offres
+>   self-transfer, ce qui explique qu'aucune ne porte de prix réservable.
+>
+> Ce qui RESTE crédible : les prix affichés viennent de la recherche A/R
+> elle-même, qui était correcte. La chute du long-courrier de 1142 € à
+> 524 € ne dépend d'aucun des quatre défauts, et c'est la mesure centrale.
+> Ce qui est à refaire : la faisabilité des offres, et la mesure de la
+> remise OTA.
+
+
 Sortie conservée : `data/exemples/resultat_run_apres_aller_retour.txt`.
 
 | | avant | après |
