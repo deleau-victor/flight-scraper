@@ -23,17 +23,34 @@ OUT_LEG = TfsLeg(date=D1, from_iata="MAD", to_iata="LIM", segments=(OUT_SEG,))
 RET_LEG_BARE = TfsLeg(date=D2, from_iata="LIM", to_iata="MAD")
 
 
-def _fixture(name):
-    return (FIXTURES / name).read_text(encoding="utf-8")
+def _fixture(name, *, appauvri=False):
+    """Une capture du dépôt, gabarit RICHE par défaut.
+
+    Les captures de panneau du dépôt portent `div.UUyzUc`, le marqueur du
+    gabarit appauvri. Depuis que `fetch_panel_async` rejoue sur ce
+    marqueur, les servir telles quelles ferait trois tentatives par
+    lecture et fausserait tout comptage de fetchs. Ces tests mesurent le
+    parsing et le point d'appel, pas la reprise — qui a ses propres tests
+    dans `test_panneau_reprise.py`. `appauvri=True` rend la capture
+    intacte pour qui veut justement ce cas.
+    """
+    brut = (FIXTURES / name).read_text(encoding="utf-8")
+    return brut if appauvri else brut.replace("UUyzUc", "AnvSgb")
 
 
 def _fetcher(*pages):
-    """Rend chaque page à tour de rôle, et enregistre les URL demandées."""
+    """Rend chaque page à tour de rôle, et enregistre les URL demandées.
+
+    Une fois les pages épuisées, rend la DERNIÈRE indéfiniment. C'est ce
+    que fait le réseau : redemander la même URL rend la même page. Lever
+    un `IndexError` ferait passer une reprise légitime pour une panne —
+    et le message n'aurait aucun rapport avec la cause.
+    """
     calls = []
 
     async def fetch(url, ready):
         calls.append((url, ready))
-        return pages[len(calls) - 1]
+        return pages[min(len(calls) - 1, len(pages) - 1)]
 
     fetch.calls = calls
     return fetch
@@ -379,8 +396,17 @@ async def test_fetch_panel_queries_the_booking_endpoint():
 
 # ─── C2 : une ligne vendeur perdue en silence doit être nommée ───
 
-def _panel_rows(*rows: str) -> str:
-    return f'<div class="UUyzUc">{"".join(rows)}</div>'
+def _panel_rows(*rows: str, appauvri: bool = False) -> str:
+    """Un panneau bâti à partir de lignes, gabarit RICHE par défaut.
+
+    `div.UUyzUc` est le marqueur du gabarit appauvri, sur lequel
+    `fetch_panel_async` rejoue désormais. Ces tests mesurent le PARSING
+    des lignes, pas la reprise : les bâtir en appauvri ferait trois
+    tentatives et collerait une étiquette de reprise à des assertions qui
+    portent sur autre chose.
+    """
+    enveloppe = "UUyzUc" if appauvri else "AnvSgb"
+    return f'<div class="{enveloppe}">{"".join(rows)}</div>'
 
 
 _GOOD_ROW = '<div class="gN1nAc"><div class="AovMJd">Book with {vendor}</div><div>€{price}</div></div>'
@@ -817,7 +843,8 @@ def test_session_inoperante_reconnait_le_gabarit_pauvre():
     import scrapers.booking_panel as bp
 
     assert bp._session_inoperante(
-        _panel_rows(_GOOD_ROW.format(vendor="lastminute.com", price="571")))
+        _panel_rows(_GOOD_ROW.format(vendor="lastminute.com", price="571"),
+                    appauvri=True))
 
 
 def test_session_inoperante_accepte_le_gabarit_riche():

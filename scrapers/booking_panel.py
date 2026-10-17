@@ -1968,22 +1968,61 @@ async def resolve_return_segments_async(
     return min(priced, key=lambda row: row.price).segments
 
 
+_reprises: dict[str, int] = {}
+
+
+def _compter_reprise(cause: str) -> None:
+    _reprises[cause] = _reprises.get(cause, 0) + 1
+
+
+def reprises_de_panneau() -> dict[str, int]:
+    """Reprises de ce process, par cause. Public : le plancher se rapporte.
+
+    Une reprise comptée nulle part se range en silence avec les succès, et
+    le critère d'acceptation l'interdit.
+    """
+    return dict(_reprises)
+
+
 async def fetch_panel_async(
     legs: Sequence[TfsLeg], *, trip: str, locale: str,
-    fetch: Fetcher = fetch_html_async,
+    fetch: Fetcher = fetch_html_async, tentatives: int = 3,
 ) -> PanelResult:
-    """Lit le panneau de réservation d'un itinéraire entièrement épinglé."""
+    """Lit le panneau de réservation d'un itinéraire entièrement épinglé.
+
+    Rejoue tant que Google sert le gabarit APPAUVRI. Mesuré sur cinq sondes
+    consécutives, même profil, même URL : 4, 13, 13, 13, 13 vendeurs. Un
+    gabarit appauvri n'est donc pas un état mais un TIRAGE, et une seule
+    tentative jette 20 à 30 % des lectures.
+
+    Au bout de `tentatives`, on rend ce qu'on a : un panneau pauvre vaut
+    mieux que pas de panneau, et l'étiquette dit pourquoi.
+    """
     tfs = build_tfs(legs, trip=trip)
-    try:
-        html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
-    except Exception as e:
-        return PanelResult(
-            panel=None,
-            stage=f"panel:exception:{type(e).__name__}: {_cause_courte(str(e))}")
+    html = None
+    appauvri_persistant = False
+    for essai in range(tentatives):
+        try:
+            html = await fetch(booking_url(tfs, locale=locale), PANEL_READY)
+        except Exception as e:
+            return PanelResult(
+                panel=None,
+                stage=f"panel:exception:{type(e).__name__}: "
+                      f"{_cause_courte(str(e))}")
+        appauvri_persistant = _session_inoperante(html)
+        if not appauvri_persistant:
+            break
+        _compter_reprise("appauvri")
+
+    # L'étiquette suit le panneau jusqu'au bout, succès compris : un
+    # panneau pauvre lu trois fois reste pauvre, et le lecteur doit le
+    # savoir pour ne pas prendre ses quatre vendeurs pour les treize.
+    suffixe = (f" (panneau:appauvri après {tentatives} tentatives)"
+               if appauvri_persistant else "")
 
     options = parse_booking_options(html)
     if not options:
-        return PanelResult(panel=None, stage="panel:no-vendors")
+        return PanelResult(panel=None, stage="panel:no-vendors" + suffixe)
 
     # `parse_booking_options` saute une ligne EN SILENCE (libellé absent, regex
     # non concordante, prix introuvable) : `panel:no-vendors` ne se déclenche
@@ -2007,5 +2046,5 @@ async def fetch_panel_async(
     )
     return PanelResult(
         panel=BookingPanel(options=options, baggage=parse_baggage(html)),
-        stage=stage,
+        stage=stage + suffixe,
     )

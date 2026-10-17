@@ -40,7 +40,14 @@ LOOP_LEG = TfsLeg(
 )
 CDG_MAD = dict(from_airport="CDG", to_airport="MAD")
 CDG_CDG = dict(from_airport="CDG", to_airport="CDG")
-PANEL_HTML = (FIXTURES / "booking_panel_vendors.html").read_text(encoding="utf-8")
+#: La capture du dépôt est le gabarit APPAUVRI (elle porte `div.UUyzUc`).
+#: Depuis que `fetch_panel_async` rejoue sur ce marqueur, l'utiliser telle
+#: quelle ferait trois tentatives par lecture et fausserait tout comptage
+#: de fetchs. Ces tests mesurent des comptes de BILLETS, pas la variance
+#: de template : on neutralise donc le marqueur. La reprise a ses propres
+#: tests dans `test_panneau_reprise.py`.
+PANEL_HTML = (FIXTURES / "booking_panel_vendors.html").read_text(
+    encoding="utf-8").replace("UUyzUc", "AnvSgb")
 RETURN_HTML = (FIXTURES / "booking_return_options.html").read_text(encoding="utf-8")
 
 
