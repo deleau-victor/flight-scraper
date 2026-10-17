@@ -54,3 +54,50 @@ def test_la_requete_est_immuable():
     q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
     with pytest.raises(Exception):
         q.origine = "ORY"
+
+
+# ============== la clé de cache des retours résolus ==============
+
+class _Seg:
+    def __init__(self, carrier, number):
+        self.carrier = carrier
+        self.number = number
+
+
+class _Aller:
+    def __init__(self, *segs):
+        self.segments = segs
+
+
+def test_deux_allers_differents_ne_partagent_pas_leur_cache_de_retour():
+    """Les retours offerts DÉPENDENT de l'aller épinglé : une clé qui
+    omettrait le vol aller rendrait les retours d'un autre itinéraire,
+    avec des horaires faux et donc une correspondance calculée sur rien."""
+    from self_transfer_query import cle_retour
+
+    q = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")
+    a = _Aller(_Seg("PU", "301"))
+    b = _Aller(_Seg("IB", "6651"))
+
+    assert cle_retour(q, a) != cle_retour(q, b)
+    assert cle_retour(q, a).startswith("rtr:")
+    assert "PU301" in cle_retour(q, a)
+
+
+def test_un_aller_a_escale_porte_ses_deux_numeros_dans_l_ordre():
+    from self_transfer_query import cle_retour
+
+    q = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")
+    assert cle_retour(q, _Aller(_Seg("AV", "11"), _Seg("AV", "52"))).endswith(
+        "AV11-AV52")
+
+
+def test_un_aller_sans_segment_reste_cachable():
+    """Un vol dont les segments n'ont pas été capturés ne doit pas faire
+    lever la construction de clé : il partage alors le sort des autres
+    sans segment, dégradation acceptable — jamais une exception en plein
+    run."""
+    from self_transfer_query import cle_retour
+
+    q = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")
+    assert cle_retour(q, _Aller()).endswith(":")

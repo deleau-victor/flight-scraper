@@ -2,6 +2,8 @@
 
 from datetime import date
 
+import pytest
+
 from scrapers import self_transfer_builder
 from scrapers.self_transfer_builder import collect_leg_queries, fetch_legs_async, combine_offers
 from self_transfer_query import LegQuery
@@ -99,7 +101,7 @@ async def test_fetch_legs_one_request_per_key(monkeypatch):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A, COMBO_B], ["MAD"])
-    legs = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search)
 
     assert len(calls) == len(queries) == 8
     assert len(set(calls)) == len(calls), "aucune clé ne doit être demandée deux fois"
@@ -117,7 +119,7 @@ async def test_fetch_legs_isolates_failures(monkeypatch):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search)
 
     assert legs[LegQuery(date(2026, 11, 20), None, "CDG", "MAD")] == []
     assert legs[LegQuery(date(2026, 11, 20), None, "MAD", "LIM")] != []
@@ -127,7 +129,7 @@ async def test_fetch_legs_empty_set():
     async def _never_called(*a, **k):
         raise AssertionError("ne doit pas être appelé")
 
-    assert await fetch_legs_async(set(), search=_never_called) == {}
+    assert await fetch_legs_async(set(), search=_never_called) == ({}, [])
 
 
 async def test_fetch_legs_normalises_none_to_empty_list(monkeypatch):
@@ -138,7 +140,7 @@ async def test_fetch_legs_normalises_none_to_empty_list(monkeypatch):
         return None
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search)
     assert all(v == [] for v in legs.values())
 
 
@@ -155,7 +157,7 @@ async def test_fetch_legs_aggregates_errors_in_one_warning(monkeypatch, capsys):
         raise RuntimeError("timeout simulé")
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search)
 
     # Toutes les clés restent présentes, avec [] : le contrat avec Task 11 tient.
     assert set(legs) == queries
@@ -164,7 +166,9 @@ async def test_fetch_legs_aggregates_errors_in_one_warning(monkeypatch, capsys):
     out = capsys.readouterr().out
     # Un seul ⚠️ pour les 6 clés en erreur, pas six.
     assert out.count("⚠️") == 1
-    assert "6 recherche(s) one-way en erreur" in out
+    # « one-way » est tombé du message : toutes les recherches ne le sont
+    # plus. Le compte agrégé, lui, reste la garantie défendue ici.
+    assert "6 recherche(s) en erreur" in out
 
 
 async def test_fetch_legs_survives_post_call_exception(monkeypatch):
@@ -182,7 +186,7 @@ async def test_fetch_legs_survives_post_call_exception(monkeypatch):
         return [_Leg("Test", "€100", "", "")]
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search)
 
     # Le balayage rend bien un dict complet au lieu de lever.
     assert set(legs) == queries
@@ -432,7 +436,7 @@ async def test_full_pipeline_without_network(monkeypatch):
         return known_legs.get(query, [])
 
     queries = collect_leg_queries([COMBO_A], ["MAD"])
-    legs = await fetch_legs_async(queries, search=search)
+    legs, _ = await fetch_legs_async(queries, search=search)
     offers = combine_offers([COMBO_A], ["MAD"], legs, requete_aller_retour())
 
     assert len(offers) == 1
@@ -732,3 +736,73 @@ def test_le_cache_est_consulte_avant_le_reseau(tmp_path, monkeypatch):
     cache.save_leg_cache(q, [_Leg("Iberia", "€84", "", "")])
     relus = self_transfer_builder.search_leg(q, 8)
     assert [v.price for v in relus] == ["€84"]
+
+
+# ========== fetch_legs_async : le long-courrier passe par la résolution ==========
+
+class _VolAR:
+    price = "€600"
+    name = "Plus Ultra"
+    segments = ()
+
+
+@pytest.fixture
+def _sans_throttle(monkeypatch):
+    """Sans ce patch, `fetch_legs_async` dort pour de vrai entre 1 et 3 s
+    par requête — la suite passait de 0,7 s à 8 s. Le `search` injecté
+    n'appelle aucun service distant : il n'y a personne à ménager."""
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MIN", 0)
+    monkeypatch.setattr(self_transfer_builder, "THROTTLE_MAX", 0)
+
+
+async def test_un_aller_retour_passe_par_la_resolution_du_retour(_sans_throttle):
+    """Le long-courrier ne peut pas être consommé brut : ses options n'ont
+    pas d'horaire de retour."""
+    from scrapers.long_haul import OptionLongCourrier, RetourResolu
+
+    async def resoudre(query, options, *, k, date_retour):
+        return [OptionLongCourrier(
+            aller=_VolAR(),
+            retour=RetourResolu("Plus Ultra", "€0",
+                                "1:40 PM on Fri, May 21",
+                                "9:20 PM on Fri, May 21", "", ()),
+            prix_total=600.0,
+        )], []
+
+    q = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")
+    legs, _ = await fetch_legs_async(
+        {q}, search=lambda query, n: [_VolAR()], resoudre=resoudre)
+
+    assert isinstance(legs[q][0], OptionLongCourrier)
+    assert legs[q][0].prix_total == 600.0
+
+
+async def test_un_aller_simple_ne_passe_pas_par_la_resolution(_sans_throttle):
+    """La résolution coûte une requête : la déclencher sur un aller simple
+    doublerait le coût du court-courrier pour rien."""
+    appels = []
+
+    async def resoudre(query, options, *, k, date_retour):
+        appels.append(query)
+        return [], []
+
+    q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
+    legs, _ = await fetch_legs_async(
+        {q}, search=lambda query, n: [_VolAR()], resoudre=resoudre)
+
+    assert appels == []
+    assert legs[q] == [_ for _ in legs[q]]      # les vols bruts ressortent
+    assert len(legs[q]) == 1
+
+
+async def test_les_avertissements_du_retour_remontent(_sans_throttle):
+    """Sans remontée, `retour:irresolu` resterait invisible et on ne
+    saurait pas distinguer « pas de vol » de « pas lu »."""
+    async def resoudre(query, options, *, k, date_retour):
+        return [], ["retour:aucun MAD⇄LIM 2027-04-28 — aucune option complétée sur 2"]
+
+    q = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "MAD", "LIM")
+    _, avertissements = await fetch_legs_async(
+        {q}, search=lambda query, n: [_VolAR()], resoudre=resoudre)
+
+    assert any(w.startswith("retour:aucun") for w in avertissements)

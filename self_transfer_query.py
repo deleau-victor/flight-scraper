@@ -44,3 +44,25 @@ class LegQuery:
             return f"ow:{self.depart.isoformat()}:{self.origine}:{self.destination}"
         return (f"rt:{self.depart.isoformat()}:{self.retour.isoformat()}:"
                 f"{self.origine}:{self.destination}")
+
+
+def cle_retour(query: LegQuery, aller) -> str:
+    """Clé de cache des retours offerts pour un aller donné.
+
+    Le vol ALLER fait partie de la clé, et ce n'est pas optionnel : les
+    retours que Google propose dépendent de l'aller épinglé. Une clé qui
+    l'omettrait servirait les retours d'un autre itinéraire — avec des
+    horaires faux, donc une correspondance au hub calculée sur rien, et
+    aucun moyen de s'en apercevoir.
+
+    Même piège de collision que `cle_cache` entre aller simple et
+    aller-retour, et même parade : la clé est dérivée ici, pas composée
+    par l'appelant.
+    """
+    numeros = "-".join(
+        f"{s.carrier}{s.number}"
+        for s in (getattr(aller, "segments", ()) or ())
+    )
+    retour = query.retour.isoformat() if query.retour else ""
+    return (f"rtr:{query.depart.isoformat()}:{retour}:"
+            f"{query.origine}:{query.destination}:{numeros}")

@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+from dataclasses import dataclass
 from datetime import date, timedelta
 from fast_flights import FlightData, Passengers, get_flights
 
@@ -54,9 +55,73 @@ def collect_leg_queries(
     return queries
 
 
+@dataclass(frozen=True)
+class _Ligne:
+    """La forme minimale qu'attend `resolve_long_haul_async`, relisible
+    depuis le cache. Un `ItineraryRow` complet n'est pas sérialisable tel
+    quel — ses `SegmentRef` sont des objets — et seuls les horaires sont
+    nécessaires au calcul de correspondance."""
+    heure_depart: str | None
+    heure_arrivee: str | None
+    name: str = ""
+    segments: tuple = ()
+
+
+async def _resoudre_long_courrier(query, options, *, k, date_retour):
+    """Résolveur réel : épingle l'aller et lit les retours offerts.
+
+    Isolé dans sa propre fonction pour que `fetch_legs_async` reste
+    testable sans réseau — même couture que le paramètre `search`.
+    """
+    from cache import get_return_cache, save_return_cache
+    from scrapers.booking_panel import (
+        ROWS_READY, TfsLeg, build_tfs, fetch_html_async,
+        parse_itinerary_rows, search_url,
+    )
+    from scrapers.long_haul import resolve_long_haul_async
+    from self_transfer_query import cle_retour
+
+    async def une(query_, aller):
+        cle = cle_retour(query_, aller)
+        if USE_CACHE:
+            vu = get_return_cache(cle)
+            if vu is not None:
+                return _Ligne(**vu) if vu else None
+
+        legs = [
+            TfsLeg(date=query_.depart.isoformat(),
+                   from_iata=query_.origine, to_iata=query_.destination,
+                   segments=tuple(getattr(aller, "segments", ()) or ())),
+            TfsLeg(date=query_.retour.isoformat(),
+                   from_iata=query_.destination, to_iata=query_.origine,
+                   segments=()),
+        ]
+        html = await fetch_html_async(
+            search_url(build_tfs(legs, trip="round-trip"), locale="en-US"),
+            ROWS_READY)
+        lignes = [r for r in parse_itinerary_rows(html) if r.heure_depart]
+        if not lignes:
+            if USE_CACHE:
+                save_return_cache(cle, {})
+            return None
+        # Le moins cher, comme `resolve_return_segments_async` : c'est déjà
+        # l'hypothèse du prix que Google affiche sur la ligne aller.
+        meilleure = min(
+            lignes, key=lambda r: r.price if r.price is not None else 0)
+        donnees = {"heure_depart": meilleure.heure_depart,
+                   "heure_arrivee": meilleure.heure_arrivee,
+                   "name": ""}
+        if USE_CACHE:
+            save_return_cache(cle, donnees)
+        return _Ligne(**donnees)
+
+    return await resolve_long_haul_async(
+        query, options, k=k, resoudre=une, date_retour=date_retour)
+
+
 async def fetch_legs_async(
-    queries: set[LegQuery], *, search=None,
-) -> dict[LegQuery, list]:
+    queries: set[LegQuery], *, search=None, resoudre=None,
+) -> tuple[dict[LegQuery, list], list[str]]:
     """Résout chaque clé exactement une fois, en parallèle.
 
     Deuxième passe. Le throttle et le cache disque restent ceux de
@@ -67,8 +132,10 @@ async def fetch_legs_async(
     propagée : une combinaison manquante vaut mieux qu'un run perdu.
     """
     search = search or search_leg
+    resoudre = resoudre or _resoudre_long_courrier
     semaphore = asyncio.Semaphore(PARALLEL_WORKERS)
     results: dict[LegQuery, list] = {}
+    avertissements: list[str] = []
     errors: list[str] = []
     lock = asyncio.Lock()
 
@@ -88,8 +155,17 @@ async def fetch_legs_async(
                 # Throttle dans le sémaphore : le worker reste occupé pendant
                 # la pause, comme fast_flights_scraper.process_combo.
                 await asyncio.sleep(random.uniform(THROTTLE_MIN, THROTTLE_MAX))
-            async with lock:
-                results[key] = flights or []
+            if key.est_aller_retour:
+                # Les options A/R ne sont pas consommables telles quelles :
+                # il leur manque l'horaire du retour.
+                options, warns = await resoudre(
+                    key, flights or [], k=2, date_retour=key.retour)
+                async with lock:
+                    results[key] = options
+                    avertissements.extend(warns)
+            else:
+                async with lock:
+                    results[key] = flights or []
         except Exception as exc:
             async with lock:
                 results[key] = []
@@ -106,10 +182,10 @@ async def fetch_legs_async(
     if errors:
         apercu = ", ".join(sorted(errors)[:10])
         reste = f" … (+{len(errors) - 10})" if len(errors) > 10 else ""
-        print(f"⚠️  {len(errors)} recherche(s) one-way en erreur, "
+        print(f"⚠️  {len(errors)} recherche(s) en erreur, "
               f"ignorée(s) : {apercu}{reste}")
 
-    return results
+    return results, avertissements
 
 
 def combine_offers(
@@ -433,7 +509,9 @@ async def run_self_transfer_builder_async(
           f"(contre {issued_before_dedup} sans déduplication) "
           f"| {PARALLEL_WORKERS} workers\n")
 
-    legs = await fetch_legs_async(queries)
+    legs, avertissements_retour = await fetch_legs_async(queries)
+    for avertissement in avertissements_retour:
+        print(f"⚠️  {avertissement}")
     found = sum(1 for v in legs.values() if v)
     # Dénominateur = len(queries), pas len(legs) : fetch_legs_async garantit
     # déjà que legs couvre exactement queries (cf. test_fetch_legs_*), mais

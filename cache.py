@@ -195,6 +195,41 @@ def get_leg_cache(query):
         return None
 
 
+def _chemin_retour(cle: str) -> str:
+    return f"{ONE_WAY_CACHE}/{cle.replace(':', '_')}.json"
+
+
+def get_return_cache(cle: str):
+    """Retour résolu en cache, ou `None`. Mêmes règles que `get_leg_cache`.
+
+    Le contenu est un simple dict d'horaires et non un vol : un
+    `ItineraryRow` porte des `SegmentRef`, qui ne se sérialisent pas tels
+    quels, et seuls les horaires servent au calcul de correspondance.
+    """
+    _ensure_cache_dirs()
+    filepath = _chemin_retour(cle)
+    if not os.path.exists(filepath):
+        return None
+    try:
+        with open(filepath, encoding="utf-8") as f:
+            data = json.load(f)
+        if not _is_cache_valid(data.get("cached_at", "")):
+            return None
+        return data.get("retour")
+    except (json.JSONDecodeError, IOError):
+        return None
+
+
+def save_return_cache(cle: str, donnees) -> None:
+    _ensure_cache_dirs()
+    try:
+        with open(_chemin_retour(cle), "w", encoding="utf-8") as f:
+            json.dump({"cached_at": datetime.now().isoformat(),
+                       "retour": donnees}, f, ensure_ascii=False, indent=2)
+    except IOError as e:
+        print(f"      ⚠️  Erreur cache write {cle}: {e}")
+
+
 def save_leg_cache(query, flights: list) -> None:
     """Écrit les vols d'une requête. Symétrique de `get_leg_cache`.
 
