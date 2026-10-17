@@ -1600,6 +1600,12 @@ _HORS_SESSION = (
     "places.sqlite*", "favicons.sqlite*",
     # Mots de passe enregistrés — voir la note de sûreté ci-dessus.
     "logins.db", "logins.json", "logins-backup.json",
+    # L'empreinte de version. Un profil préparé depuis un Firefox système
+    # plus récent que celui qu'embarque Playwright fait échouer le
+    # lancement sur « This profile was last used with a newer version of
+    # this application » — un message qui ne nomme ni cookie ni session,
+    # donc qui se diagnostique mal. Firefox régénère ce fichier.
+    "compatibility.ini",
 )
 
 #: Les verrous de Firefox. Recopiés tels quels, ils reproduiraient dans

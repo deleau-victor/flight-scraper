@@ -327,3 +327,36 @@ recherches **one-way** là où deux **aller-retour** (CDG↔MAD, MAD↔LIM) sera
 moins chères sur les compagnies classiques et jamais plus chères sur les
 low-cost, tout en divisant par deux le coût réseau de la phase et le nombre de
 billets à réserver. Changement de stratégie, pas correction : à brainstormer.
+
+### Deux mines trouvées en repréparant la session (2026-10-17)
+
+**`compatibility.ini` tatoue le profil avec la version de Firefox.** Un profil
+préparé depuis le Firefox système — plus récent que le firefox-1511 embarqué
+par Playwright — fait échouer le lancement sur « This profile was last used
+with a newer version of this application. Please create a new profile. » Le
+message ne nomme ni cookie ni session, donc il se diagnostique mal : on croit
+à une session expirée. C'est une mine dormante et non un accident, puisque
+tout `apt upgrade` du Firefox système la réarme. La copie de travail écarte
+désormais ce fichier, que Firefox régénère.
+
+**`google_session.py` rend un verdict sur un mécanisme mort.** Il teste
+**Chromium + `storage_state`** (ligne 71 et 79) et conclut « la session
+n'apporte RIEN de plus que l'anonymat — ne branche pas le pipeline dessus ».
+C'est juste pour ce qu'il teste, et faux pour le pipeline, qui utilise
+**Firefox + profil persistant + stealth**, seule combinaison mesurée à
+13 vendeurs. Un outil de diagnostic qui contredit frontalement le transport
+en production est pire qu'un outil absent : il fait abandonner une piste qui
+marche. **Décision à prendre** : le migrer vers Firefox+profil, ou le
+supprimer. Hors périmètre du sous-projet en cours.
+
+**Ce qui reprépare réellement le profil** (seul l'utilisateur peut le faire) :
+fermer Firefox, puis copier `cookies.sqlite`, `cookies.sqlite-wal`,
+`prefs.js`, `cert9.db`, `key4.db`, `permissions.sqlite`, `webappsstore.sqlite`
+depuis `~/.mozilla/firefox/<profil>` vers `~/.config/flight-scraper/ff-profil`.
+Vérification en 30 s par une sonde passant par `fetch_html_async` — et jamais
+par `google_session.py`, qui testerait autre chose.
+
+**La variance du panneau est réelle mais minoritaire.** Cinq mesures
+consécutives sur copies froides : 4, 13, 13, 13, 13. La copie par fetch
+n'introduit donc pas de pénalité de « premier lancement », hypothèse qui
+méritait d'être écartée puisque chaque requête part d'un répertoire neuf.

@@ -175,3 +175,28 @@ def test_une_cause_vide_ne_fait_pas_disparaitre_le_diagnostic():
     qu'une chaîne vide qui se lit comme « tout va bien »."""
     assert _cause_courte("") == "(sans message)"
     assert _cause_courte("\n\nCall log:\n  - wa") == "(sans message)"
+
+
+def test_l_empreinte_de_version_ne_traverse_pas_la_copie(tmp_path):
+    """`compatibility.ini` tatoue le profil avec la version de Firefox.
+
+    Mesuré le 2026-10-17 : un profil préparé depuis le Firefox système
+    (plus récent que le firefox-1511 embarqué par Playwright) fait échouer
+    le lancement sur « This profile was last used with a newer version of
+    this application. Please create a new profile. » — un message qui ne
+    mentionne ni cookie ni session, donc qui se diagnostique mal.
+
+    C'est une mine dormante et non un accident : tout profil préparé depuis
+    un Firefox à jour la déclenche, maintenant ou au prochain upgrade
+    système. La copie de travail ne doit donc jamais emporter d'empreinte
+    de version — Firefox régénère ce fichier au lancement.
+    """
+    source = _profil_minimal(tmp_path)
+    (source / "compatibility.ini").write_text(
+        "[Compatibility]\nLastVersion=999.0_20991231000000/20991231000000\n")
+
+    cible = pathlib.Path(_copie_de_travail(str(source), str(tmp_path / "c")))
+
+    assert not (cible / "compatibility.ini").exists()
+    # La session traverse quand même : on écarte l'empreinte, pas le login.
+    assert (cible / "cookies.sqlite").read_bytes() == b"session"
