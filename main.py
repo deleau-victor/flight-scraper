@@ -218,7 +218,7 @@ def main_google_only(request):
         dropped = before - len(self_transfer_results)
         msg = f"📂 Self-transfer rechargé depuis CSV : {len(self_transfer_results)} offres"
         if dropped:
-            msg += f" ({dropped} filtrées hors config)"
+            msg += f" ({dropped} filtrées hors requête)"
         print(msg)
     else:
         print("ℹ️  Pas de self-transfer.csv, ranking basé uniquement sur Google Flights")
@@ -241,7 +241,7 @@ def main_self_transfer_only(request):
     dropped = before - len(google_results)
     msg = f"📂 {len(google_results)} résultats Google chargés"
     if dropped:
-        msg += f" ({dropped} filtrés hors config)"
+        msg += f" ({dropped} filtrés hors requête)"
     print(msg)
 
     self_transfer_results = run_self_transfer_builder(
@@ -268,7 +268,7 @@ def main_from_csv(request):
         f"(à partir de {before_g} + {before_st} dans les CSVs)"
     )
     if dropped:
-        print(f"🔪 {dropped} offres filtrées hors config (date range / durée / weekday / prix)")
+        print(f"🔪 {dropped} offres filtrées hors requête (fenêtre / jours / séjours / aéroports / prix)")
 
     final = aggregate_and_rank(
         google_results, self_transfer_results, request)
