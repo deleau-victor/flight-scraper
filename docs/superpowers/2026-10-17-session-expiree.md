@@ -48,6 +48,29 @@ Et cela recoupe la mesure du propriétaire du même jour avec
 que l'anonymat ». Lue à l'époque comme « la session est inutile », elle
 disait en fait « la session est morte ».
 
+## Confirmation du 2026-10-18
+
+Profil repréparé, `check_profil.py` rend « session VIVANTE et navigateur
+non détecté ». Même sonde, six lectures :
+
+| itinéraire | essai 1 | essai 2 |
+|---|---|---|
+| ORY→LIM via MAD | `UUyzUc`, **3 vendeurs** | `.AnvSgb`+`.VUq8W`, **10 vendeurs** |
+| CDG→LIM via YUL | **11 vendeurs** | **12 vendeurs** |
+| CDG→LIM via BOG | 1 vendeur | 2 vendeurs |
+
+Trois choses sont établies :
+
+1. **Le gabarit riche existe**, avec 10 à 12 lignes — cohérent avec les
+   « ~13 » du 2026-10-10. La réfutation d'hier était entièrement un
+   artefact de la session morte.
+2. **Le tirage est réel et il se rattrape** : ORY→MAD passe de 3 à 10
+   vendeurs à la seconde lecture. La reprise, retirée la veille, a donc
+   été **rétablie** — une seule lecture aurait coûté sept vendeurs sur
+   cet itinéraire.
+3. Le taux de tirage pauvre est plus élevé que les ~20 % annoncés (3 sur
+   6 ici), mais l'échantillon est trop petit pour en tirer un chiffre.
+
 ## Ce qu'il reste à faire
 
 1. **Repréparer le profil** (connexion Google interactive). C'est la
@@ -56,12 +79,8 @@ disait en fait « la session est morte ».
    compagnie sur Plus Ultra.
 2. **Rejouer un run** et comparer : `panneaux_appauvris()` doit chuter,
    et le nombre de vendeurs par panneau monter.
-3. **Rouvrir la décision sur la reprise du gabarit.** Elle a été retirée
-   le 2026-10-17 sur la foi de « zéro récupération sur 40 lectures » —
-   une mesure prise dans ce même régime cassé. Avec une session valide,
-   l'hypothèse du tirage à ~20 % redevient non testée. La sonde du
-   2026-10-10 avait relevé 4, 13, 13, 13, 13 **avec** session : ce
-   premier 4 est le seul indice en faveur du tirage, et il est mince.
+3. ~~Rouvrir la décision sur la reprise du gabarit.~~ **Fait le
+   2026-10-18 : rétablie**, sur la mesure ci-dessus.
 4. **Ne pas retirer** `_session_inoperante` ni le message `profil:absent`
    sur la foi de la mesure d'aujourd'hui : ils décrivaient correctement
    ce qui se passait.

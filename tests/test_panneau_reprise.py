@@ -261,40 +261,8 @@ async def test_la_vraie_classe_de_playwright_est_reconnue():
 # chargements de page sur ce seul run.
 
 
-async def test_un_gabarit_appauvri_est_accepte_sans_reprise():
-    """Un panneau pauvre est une RÉPONSE, pas une panne à rejouer.
-
-    Il sort avec ses quatre vendeurs et son étiquette : le lecteur doit
-    savoir qu'il n'en a pas treize, mais redemander ne les lui donnera
-    pas.
-    """
-    appels = []
-
-    async def fetch(url, ready):
-        appels.append(url)
-        return PAUVRE
-
-    resultat = await fetch_panel_async(
-        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
-        pause=_sans_attente)
-
-    assert len(appels) == 1, (
-        f"le gabarit pauvre ne se redemande pas : {len(appels)} appels")
-    assert resultat.panel is not None
-    assert "appauvri" in resultat.stage
 
 
-async def test_aucune_reprise_appauvri_n_est_comptee():
-    """Le plancher ne doit plus rapporter une cause qui n'existe plus."""
-    from scrapers import booking_panel as bp
-
-    async def fetch(url, ready):
-        return PAUVRE
-
-    await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
-                            fetch=fetch, pause=_sans_attente)
-
-    assert "appauvri" not in bp.reprises_de_panneau()
 
 
 async def test_les_timeouts_se_rejouent_toujours():
@@ -317,3 +285,94 @@ async def test_les_timeouts_se_rejouent_toujours():
     assert len(appels) == 3
     assert resultat.panel is not None
     assert bp.reprises_de_panneau().get("timeout", 0) == 2
+
+
+# ════════ le gabarit pauvre se rejoue — mesuré en session VIVANTE ════════
+#
+# Le 2026-10-17 cette reprise a été RETIRÉE sur la foi de « 120 reprises
+# pour 40 lectures, zéro récupération ». Cette mesure était prise sur une
+# session Google EXPIRÉE : sans session, Google sert le gabarit pauvre à
+# tous les coups, et rejouer ne reconnecte personne.
+#
+# Remesuré le 2026-10-18 avec une session vivante, six lectures sur trois
+# itinéraires :
+#
+#   ORY→LIM via MAD : essai 1 → 3 vendeurs (UUyzUc)
+#                     essai 2 → 10 vendeurs (.AnvSgb + .VUq8W)   ← RÉCUPÈRE
+#   CDG→LIM via YUL : 11 puis 12 vendeurs (riche deux fois)
+#   CDG→LIM via BOG : 1 puis 2 vendeurs (pauvre deux fois)
+#
+# Le tirage est donc réel, et il se rattrape. Une seule lecture aurait
+# coûté sept vendeurs sur l'itinéraire MAD — dont, d'après la mesure du
+# 2026-10-10, les moins chers.
+
+
+async def test_un_gabarit_appauvri_est_rejoue():
+    """Mesuré : ORY→MAD rend 3 vendeurs puis 10 à la lecture suivante."""
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        return PAUVRE if len(appels) == 1 else RICHE
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert len(appels) == 2, "le gabarit pauvre se redemande une fois"
+    assert resultat.panel is not None
+    assert "appauvri" not in resultat.stage, (
+        "la seconde lecture est riche : l'étiquette ne doit pas rester")
+
+
+async def test_la_reprise_s_arrete_apres_trois_tentatives():
+    """CDG→BOG est resté pauvre deux fois de suite : la reprise ne peut
+    pas être infinie. Après trois tentatives, l'offre sort avec ce qu'on
+    a et son étiquette — un panneau pauvre vaut mieux que pas de panneau.
+    """
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        return PAUVRE
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert len(appels) == 3
+    assert resultat.panel is not None
+    assert "appauvri" in resultat.stage
+
+
+async def test_les_reprises_sont_comptees_par_cause():
+    """Le plancher distingue ses causes : « 8 appauvri, 4 timeout » dit
+    quoi corriger, « 12 reprises » ne dit rien."""
+    from scrapers import booking_panel as bp
+
+    async def fetch(url, ready):
+        return PAUVRE
+
+    await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                            fetch=fetch, pause=_sans_attente)
+
+    assert bp.reprises_de_panneau().get("appauvri", 0) == 3
+
+
+async def test_un_panneau_pauvre_deja_lu_survit_a_une_exception_suivante():
+    """La reprise ne doit jamais rendre l'issue pire que son absence."""
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        if len(appels) == 1:
+            return PAUVRE
+        raise ValueError("le DOM a changé sous nous")
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert resultat.panel is not None, "le panneau pauvre déjà lu survit"
+    assert "appauvri" in resultat.stage
+    assert "ValueError" in resultat.stage
