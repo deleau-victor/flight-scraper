@@ -212,11 +212,24 @@ async def search_with_retry_async(
             last_error = e
             error_name = type(e).__name__
 
-            # Pas de retry sur TimeoutError : indique probablement
-            # "no result round-trip" pour cette combinaison, pas un blip transient.
-            # Retry coûterait 35-45s pour rien.
-            if "Timeout" in error_name:
-                raise
+            # Les timeouts SE REJOUENT. Ce code refusait de le faire, sur
+            # l'hypothèse qu'un timeout signifiait « aucun résultat
+            # round-trip pour cette combinaison, pas un blip transient ».
+            #
+            # MESURÉE FAUSSE le 2026-10-18. Le run avait perdu
+            # ORY→LIM 2027-05-01 → 2027-05-23 sur un timeout ; rejouée à
+            # la main, cette combinaison rend 103 vols, TROIS FOIS SUR
+            # TROIS, minimum 1030 €. Le timeout était transitoire, et il
+            # n'est apparu qu'à cache froid — c'est-à-dire sous charge
+            # réseau réelle.
+            #
+            # L'hypothèse avait tenu parce qu'on ne pouvait pas la tester :
+            # la ligne d'erreur ne portait pas la date retour, donc la
+            # combinaison était irrejouable. C'est `libelle_combinaison`
+            # qui a rendu la mesure possible.
+            #
+            # La reprise reste bornée par MAX_RETRIES : une combinaison
+            # vraiment morte coûte au plus trois tentatives.
 
             if "TargetClosed" in error_name or "BrowserClosed" in error_name:
                 wait = (attempt + 1) * 15

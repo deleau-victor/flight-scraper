@@ -77,14 +77,36 @@ Deux raisons d'en douter :
    date aller. On ne pouvait donc ni rejouer la combinaison, ni vérifier
    l'hypothèse.
 
-Le point 2 est corrigé : `libelle_combinaison` porte les deux dates, sur
-la ligne d'échec comme sur celle d'« aucun vol valide ». **Le point 1
-reste à mesurer** : au prochain run à cache froid, relever les
-combinaisons qui expirent et les rejouer à la main. Si elles rendent des
-résultats, l'hypothèse est fausse et la reprise doit être autorisée.
+### TRANCHÉE le 2026-10-18 : l'hypothèse est fausse
 
-Coût de l'autre côté : 35 à 45 s par tentative, soit environ 90 s sur un
-run comme celui du 2026-10-18.
+Le libellé complet a rendu la mesure possible dès le run suivant :
+
+```
+[ 19/30] ❌ ORY→LIM 2027-05-01 → 2027-05-23: TimeoutError: Locator.wait_for
+```
+
+Cette combinaison exacte, rejouée à la main cache contourné :
+
+```
+  essai 1 : 103 vol(s), min €1030
+  essai 2 : 103 vol(s), min €1030
+  essai 3 : 103 vol(s), min €1030
+```
+
+**Trois fois sur trois.** Un timeout n'est donc pas « aucun résultat
+round-trip pour cette combinaison » : c'est une panne transitoire, et
+elle n'apparaît qu'à cache froid, c'est-à-dire sous charge réseau réelle.
+
+La reprise est rétablie, bornée par `MAX_RETRIES = 2`. Une combinaison
+vraiment morte coûte au plus trois tentatives, et la dernière ne paie
+plus de pause inutile.
+
+**Ce que cet épisode enseigne.** L'hypothèse a tenu des mois parce
+qu'elle était *intestable* : la ligne d'erreur ne portait pas la date
+retour, donc personne ne pouvait rejouer la combinaison. Un commentaire
+qui affirme une cause sans laisser de moyen de la vérifier se transforme
+en vérité par défaut. Rendre le diagnostic reproductible a coûté quatre
+lignes et a suffi à le réfuter le jour même.
 
 ## Ce qu'il reste
 
