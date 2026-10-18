@@ -52,6 +52,40 @@ rapport porte désormais la part :
               3308 chaîne(s) ambigue sur 11420 (28 %), 31 reprise(s) appauvri
 ```
 
+## La reprise de la phase 2 exclut les timeouts — hypothèse non tranchée
+
+`fast_flights_scraper.py:198` :
+
+```python
+# Pas de retry sur TimeoutError : indique probablement
+# "no result round-trip" pour cette combinaison, pas un blip transient.
+# Retry coûterait 35-45s pour rien.
+if "Timeout" in error_name:
+    raise
+```
+
+C'est délibéré, et c'est l'inverse de ce qui vaut pour le panneau de
+réservation, où les timeouts sont des pannes de débit qui cèdent à une
+seconde demande.
+
+Deux raisons d'en douter :
+
+1. **Les deux échecs ne sont apparus qu'à cache froid.** Les deux runs
+   précédents avaient zéro erreur parce qu'ils faisaient zéro appel. Un
+   timeout qui n'arrive que sous charge ressemble à une panne de débit.
+2. **Le message d'erreur ne portait pas la date retour** — seulement la
+   date aller. On ne pouvait donc ni rejouer la combinaison, ni vérifier
+   l'hypothèse.
+
+Le point 2 est corrigé : `libelle_combinaison` porte les deux dates, sur
+la ligne d'échec comme sur celle d'« aucun vol valide ». **Le point 1
+reste à mesurer** : au prochain run à cache froid, relever les
+combinaisons qui expirent et les rejouer à la main. Si elles rendent des
+résultats, l'hypothèse est fausse et la reprise doit être autorisée.
+
+Coût de l'autre côté : 35 à 45 s par tentative, soit environ 90 s sur un
+run comme celui du 2026-10-18.
+
 ## Ce qu'il reste
 
 - **Les 28 % de chaînes ambiguës** restent le vrai gisement, même si

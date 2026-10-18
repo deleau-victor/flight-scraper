@@ -170,6 +170,23 @@ def search_flights_sync(
     )
 
 
+def libelle_combinaison(dep, arrival, date_aller, date_retour=None) -> str:
+    """La combinaison, telle qu'on peut la REJOUER.
+
+    Le run du 2026-10-18 a perdu deux offres sur des expirations dont la
+    ligne d'erreur ne portait que la date aller. On ne pouvait donc pas
+    rejouer la combinaison — et c'est ce qu'il aurait fallu faire, parce
+    que cette phase refuse de rejouer les timeouts en supposant qu'ils
+    signifient « aucun résultat pour cette combinaison ». Un diagnostic
+    irreproductible ne peut pas trancher son hypothèse.
+
+    Accepte `date` comme chaîne : ce libellé sert surtout dans un
+    rapport d'erreur, et lever là serait le pire moment.
+    """
+    texte = f"{dep}→{arrival} {date_aller}"
+    return f"{texte} → {date_retour}" if date_retour else texte
+
+
 async def search_with_retry_async(
     date_aller, date_retour, dep_airport, arrival_airport, 
     max_retries=MAX_RETRIES,
@@ -313,7 +330,9 @@ async def process_combo(
         first_line = (str(error).splitlines() or [""])[0]
         err_msg = f"{type(error).__name__}: {first_line[:80]}"
         line = Text(
-            f"{progress_str} ❌ {dep}→{arrival} {date_aller}: {err_msg}",
+            f"{progress_str} ❌ "
+            f"{libelle_combinaison(dep, arrival, date_aller, date_retour)}"
+            f": {err_msg}",
             style="red", no_wrap=True, overflow="ellipsis",
         )
     elif res and res.flights:
@@ -330,7 +349,9 @@ async def process_combo(
             kind = "empty"
             success = False
             line = Text(
-                f"{progress_str} {cache_marker} ⚠️  {dep}→{arrival} {date_aller}: aucun vol valide",
+                f"{progress_str} {cache_marker} ⚠️  "
+                f"{libelle_combinaison(dep, arrival, date_aller, date_retour)}"
+                f": aucun vol valide",
                 style="yellow", no_wrap=True, overflow="ellipsis",
             )
         else:
