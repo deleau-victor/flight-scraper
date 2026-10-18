@@ -109,6 +109,32 @@ Protocole convenu avec le propriétaire : **laisser reposer quelques
 heures, puis ce contrôle seul** avant tout nouveau run complet. Si les
 13 vendeurs reviennent, c'était temporaire.
 
+## Toutes les copies de profil du jour étaient douteuses
+
+Vérifié au contrôle de 14:00 : **Firefox tournait pendant la copie**, et
+son `cookies.sqlite-wal` portait 557 Ko d'écritures non reportées que la
+copie n'a pas prises.
+
+La procédure du registre du 2026-10-10 dit « FERME-le entièrement », et
+elle a été violée trois fois dans la journée — à chaque fois juste après
+avoir vérifié les OTA dans le navigateur, donc au pire moment. Chacun
+des diagnostics qui ont suivi s'appuyait sur une copie dont la
+cohérence n'était pas garantie.
+
+C'est aussi l'explication la plus simple des « sessions qui expirent en
+quelques heures » observées toute la journée.
+
+**Une procédure qu'on peut violer en silence finit par l'être.** Le
+garde-fou appartient à l'outil, pas à la mémoire du propriétaire :
+`copier_profil.py` refuse de copier tant que Firefox tourne ou que le
+journal n'est pas vide, et nomme le remède dans les deux cas.
+
+Reste à vérifier, une fois la copie faite proprement : si le panneau
+redevient riche, c'était la copie. S'il reste pauvre alors que le
+navigateur du propriétaire est riche, alors le bridage vise le CLIENT
+automatisé et pas seulement le compte — ce qui serait une découverte
+distincte.
+
 ## Ce que cet épisode enseigne
 
 Un mécanisme de reprise conçu pour un régime devient nuisible dans un
