@@ -1,3 +1,18 @@
+# Deux phénomènes distincts, confondus toute la journée
+
+**À lire d'abord.** Ce document couvre deux causes indépendantes qui
+produisaient le même symptôme — un panneau à 2-4 vendeurs :
+
+1. **Un bridage réel par le volume**, observé dans le navigateur
+   PERSONNEL du propriétaire pendant ~3 heures après ≈ 2 500
+   chargements. Transitoire, levé seul. C'est la section ci-dessous.
+2. **Des copies de profil incohérentes**, prises sous un Firefox vivant
+   trois fois dans la journée. C'est ce qui a faussé tous les
+   diagnostics côté scraper, y compris les « sessions expirées ».
+
+Les confondre a coûté la journée. Le premier se reconnaît à ce qu'il
+touche AUSSI le navigateur personnel ; le second non.
+
 # Le volume bride le compte — un TROISIÈME facteur
 
 Soir du 2026-10-18, après quatre runs complets dans la journée.
@@ -129,11 +144,23 @@ garde-fou appartient à l'outil, pas à la mémoire du propriétaire :
 `copier_profil.py` refuse de copier tant que Firefox tourne ou que le
 journal n'est pas vide, et nomme le remède dans les deux cas.
 
-Reste à vérifier, une fois la copie faite proprement : si le panneau
-redevient riche, c'était la copie. S'il reste pauvre alors que le
-navigateur du propriétaire est riche, alors le bridage vise le CLIENT
-automatisé et pas seulement le compte — ce qui serait une découverte
-distincte.
+**TRANCHÉ : c'était la copie.** Firefox tué, copie refaite sous le
+garde-fou (« journal vide — copie cohérente »), contrôle immédiat :
+
+```
+session vivante, navigateur non détecté, 12 vendeurs — le gabarit riche est servi
+```
+
+Le bridage ne vise donc PAS le client automatisé : une copie cohérente
+retrouve les 12 vendeurs sur le même itinéraire, dans le même contexte
+headless, à la même minute où la copie précédente en rendait 2.
+
+**Et un détail qui compte : le propriétaire avait fermé Firefox à la
+main, et un `pkill` a quand même été nécessaire.** Fermer la fenêtre ne
+tue pas le processus, qui garde `cookies.sqlite` ouvert. « Ferme
+Firefox » n'était donc pas une instruction suffisante, même suivie de
+bonne foi — c'est précisément ce que `pgrep` vérifie et ce qu'aucune
+discipline humaine ne pouvait garantir.
 
 ## Ce que cet épisode enseigne
 
