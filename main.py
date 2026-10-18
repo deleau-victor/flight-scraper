@@ -123,8 +123,16 @@ def enrich_with_booking_panels(final: list, request) -> list:
     # d'acceptation, même si le taux global est bon.
     import fast_flights_patch
 
+    # Les chaînes portent leur PART. Le compteur dénombre des lignes de
+    # vol analysées sur toutes les pages du run — plusieurs milliers —
+    # et la plupart ne concourent jamais au classement. Au run du
+    # 2026-10-18 il annonçait « 3308 ambiguës » pendant que 97 % des
+    # offres étaient enrichies : les deux étaient vrais, mais un
+    # numérateur seul se lit comme une catastrophe.
+    examinees = fast_flights_patch.chaines_examinees()
     postes = [
         f"{n} chaîne(s) {cause}"
+        + (f" sur {examinees} ({100 * n // examinees} %)" if examinees else "")
         for cause, n in sorted(fast_flights_patch.chaines_sans_appariement().items())
     ] + [
         f"{n} reprise(s) {cause}"

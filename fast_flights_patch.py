@@ -471,6 +471,23 @@ def patch_fast_flights_layovers():
 _chaines_sans_appariement: dict[str, int] = {}
 
 
+_chaines_examinees = 0
+
+
+def chaines_examinees() -> int:
+    """Combien de chaînes ont été TENTÉES dans ce process.
+
+    Le dénominateur du plancher. Sans lui, « 3 308 ambiguës » se lit
+    comme une catastrophe alors que le même run enrichit 97 % des
+    offres : le compteur dénombre des lignes de vol analysées sur toutes
+    les pages, et la plupart ne concourent jamais au classement.
+
+    Un numérateur seul est le même piège que le voyant binaire que ce
+    projet a déjà payé deux fois.
+    """
+    return _chaines_examinees
+
+
 def chaines_sans_appariement() -> dict[str, int]:
     """Compte des chaînes non appariées de ce process, par cause."""
     return dict(_chaines_sans_appariement)
@@ -526,6 +543,9 @@ def extract_segments_from_html(
                 index, first_segments[0],
                 extract_layover_codes(cell.text() if cell else ""),
             )
+            if compter:
+                global _chaines_examinees
+                _chaines_examinees += 1
             if chaine is None and compter:
                 # Le comptage a UN propriétaire. Les deux patches de
                 # `parse_response` sont CHAÎNÉS : sur une seule réponse

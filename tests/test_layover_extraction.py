@@ -907,3 +907,47 @@ def test_un_vol_direct_n_a_aucune_escale():
     # chaîne non appariée ; dans les deux cas on retombe sur le libellé,
     # jamais sur une invention.
     assert all(isinstance(lay, list) for lay in directs)
+
+
+def test_le_plancher_porte_son_denominateur(monkeypatch):
+    """« 3 308 ambiguës » ne veut rien dire sans « sur combien ».
+
+    Le run du 2026-10-18 a rapporté 780 absentes et 3308 ambiguës à côté
+    de 97 % d'offres enrichies. Les deux chiffres ne se contredisent pas
+    — le compteur dénombre des LIGNES DE VOL analysées sur toutes les
+    pages du run, et la plupart ne concourent jamais au classement. Mais
+    un numérateur seul se lit comme une catastrophe, et c'est le même
+    piège que le voyant binaire que ce projet a déjà payé deux fois.
+    """
+    import fast_flights_patch as ffp
+    from scrapers.booking_panel import ChainIndex
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(ffp, "_chaines_examinees", 0)
+    monkeypatch.setattr(
+        "scrapers.booking_panel.parse_segment_index",
+        lambda html: ChainIndex(refs={}, facts={}))
+
+    ffp.extract_segments_from_html(_capture_reelle())
+
+    examinees = ffp.chaines_examinees()
+    echecs = sum(ffp.chaines_sans_appariement().values())
+    assert examinees > 0, "le dénominateur doit être compté"
+    assert examinees >= echecs, (
+        f"{echecs} échecs pour {examinees} chaînes examinées : "
+        f"le dénominateur ne peut pas être plus petit")
+
+
+def test_le_denominateur_compte_aussi_les_reussites(monkeypatch):
+    """Sinon il vaudrait le numérateur et n'apprendrait rien."""
+    import fast_flights_patch as ffp
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(ffp, "_chaines_examinees", 0)
+
+    # Sans neutraliser le blob : les chaînes se résolvent pour de vrai.
+    ffp.extract_segments_from_html(_capture_reelle())
+
+    assert ffp.chaines_examinees() > sum(
+        ffp.chaines_sans_appariement().values()), (
+        "des chaînes réussies doivent figurer au dénominateur")

@@ -974,3 +974,51 @@ def test_le_denominateur_est_le_classement_entier(monkeypatch, capsys):
                                                 for i in range(4)]
     _passe_enrichissement(monkeypatch, rendues)
     assert "💳 1/5" in capsys.readouterr().out
+
+
+def test_le_plancher_affiche_la_part_et_non_le_seul_compte(monkeypatch, capsys):
+    """« 3 308 ambiguës » alarme ; « 3 308 sur 11 420 (29 %) » informe.
+
+    Mesuré au run du 2026-10-18 : le plancher annonçait 780 absentes et
+    3 308 ambiguës pendant que 97 % des offres étaient enrichies. Les
+    deux sont vrais — le compteur dénombre des lignes de vol analysées,
+    pas des offres — mais le lecteur ne pouvait pas le savoir.
+    """
+    import fast_flights_patch as ffp
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement",
+                        {"absente": 780, "ambigue": 3308})
+    monkeypatch.setattr(ffp, "_chaines_examinees", 11420)
+    monkeypatch.setattr(bp, "_reprises", {})
+
+    _passe_enrichissement(monkeypatch, [_offre_min(500.0, "eDreams")])
+    texte = capsys.readouterr().out
+
+    assert "11420" in texte or "11 420" in texte, (
+        f"le dénominateur doit figurer : {texte}")
+    assert "%" in texte, "une part se lit mieux qu'un rapport brut"
+
+
+def test_un_numerateur_sans_denominateur_ne_fait_pas_tomber_le_rapport(
+        monkeypatch, capsys):
+    """Le rapport ne doit JAMAIS faire tomber un run déjà terminé.
+
+    Aujourd'hui le dénominateur s'incrémente dans la même branche que
+    les échecs, donc un numérateur non nul implique un dénominateur non
+    nul. Mais le rapport s'exécute APRÈS tout le travail coûteux du run :
+    une ZeroDivisionError y jetterait des heures de réseau pour une
+    ligne d'affichage. Le garde-fou protège contre un découplage futur
+    de ces deux compteurs, pas contre l'état actuel.
+    """
+    import fast_flights_patch as ffp
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {"absente": 7})
+    monkeypatch.setattr(ffp, "_chaines_examinees", 0)
+    monkeypatch.setattr(bp, "_reprises", {})
+
+    _passe_enrichissement(monkeypatch, [_offre_min(500.0, "eDreams")])
+    texte = capsys.readouterr().out
+    assert "7 chaîne(s) absente" in texte
+    assert "%" not in texte, "sans dénominateur, pas de part inventée"
