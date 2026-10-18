@@ -50,15 +50,48 @@ Corrigé : `SEUIL_FUSIBLE_APPAUVRI = 5`. Cinq lectures consécutives
 sorties pauvres malgré leurs reprises, et l'on cesse de rejouer pour le
 reste du process. À 20 % de tirage, cela ne peut pas arriver par hasard.
 
-## Ce qui reste à établir
+## TRANCHÉ : le bridage est TEMPORAIRE, ~3 heures
 
-Une seule observation, un seul compte, une seule journée. Deux lectures
-restent ouvertes :
+Après environ trois heures sans aucune requête, le propriétaire a
+retrouvé **l'intégralité des OTA** dans son navigateur.
 
-1. **Bridage lié au volume** — le plus cohérent avec les faits, et le
-   seul qui explique le navigateur personnel.
-2. **Changement de déploiement chez Google** — possible, mais la
-   coïncidence avec 2 500 chargements serait remarquable.
+Cela écarte l'hypothèse d'un changement de déploiement chez Google et
+confirme le bridage lié au volume. Ce n'est pas une restriction de
+compte : c'est une limitation transitoire, qui se lève d'elle-même.
+
+Ordre de grandeur à retenir : **≈ 2 500 chargements de panneau en une
+journée déclenchent le bridage ; ≈ 3 heures de repos le lèvent.** Une
+seule observation, donc un ordre de grandeur et non un seuil.
+
+Note : la copie de session du scraper, elle, était toujours expirée au
+rétablissement. Les deux problèmes sont indépendants — le navigateur du
+propriétaire et `ff-profil` ne partagent rien après la copie.
+
+## La charge est gonflée de 41 % par des doublons
+
+Mesuré sur le classement du 3e run :
+
+| | |
+|---|---|
+| offres au classement | 81 |
+| lectures de panneau demandées | **159** |
+| URL **distinctes** | **93** |
+| doublons | **66, soit 41 % de la charge** |
+
+Certaines URL sont demandées quatre fois. C'est structurel : les offres
+self-transfer se combinent depuis un même pool de tronçons, donc le même
+`tfs` revient parmi plusieurs offres.
+
+La §11 de la spec du panneau le prévoyait — « une passe d'analyse ne
+doit pas refetcher ce qu'elle vient de lire » — et le registre du
+2026-10-08 le liste comme non implémenté, avec exactement ce motif. Son
+coût est maintenant chiffré, et son risque s'est matérialisé.
+
+Un mémo par `tfs` dans la passe d'enrichissement ramènerait 159 lectures
+à 93. Combiné au fusible, le pire cas passe de 636 chargements à une
+centaine — un facteur six.
+
+## Le contrôle
 
 Le contrôle est outillé pour trancher sans risque :
 
