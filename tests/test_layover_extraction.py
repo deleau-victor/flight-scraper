@@ -196,7 +196,13 @@ def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
     path = tmp_path / "one_way" / (
         _c._chemin_leg(LegQuery(date(2026, 11, 20), None, "CDG", "LIM"))
         .rsplit("/", 1)[1])
+    # L'entrée porte l'empreinte COURANTE : la garantie défendue ici est
+    # « un vol sans `layover_codes` se relit en [] », pas « une entrée
+    # sans empreinte est acceptée ». Depuis le 2026-10-18 elle ne l'est
+    # plus, et c'est délibéré — un cache écrit avant un correctif
+    # d'extraction a coûté 48 points de couverture.
     path.write_text(json.dumps({
+        _c.CLE_VERSION: _c.CACHE_VERSION,
         "cached_at": datetime.now().isoformat(),
         "flights": [{"name": "KLM", "price": "704", "stops": 1}],
     }), encoding="utf-8")

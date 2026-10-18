@@ -30,6 +30,55 @@ def _round_trip_key(date_aller: date, date_retour: date, dep: str, arrival: str)
     return f"{dep}_{arrival}_{date_aller.isoformat()}_{date_retour.isoformat()}"
 
 
+#: Empreinte de version des entrées de cache. **À INCRÉMENTER** dès que
+#: change la forme ou la SIGNIFICATION de ce qu'on écrit : un champ
+#: ajouté, un champ dont le sens bouge, un correctif d'extraction qui
+#: rend les anciennes entrées incomplètes.
+#:
+#: Pourquoi ce mécanisme existe. Le 2026-10-18, un cache écrit avant le
+#: correctif d'appariement des chaînes a coûté 48 points de couverture
+#: d'enrichissement — 49 % au lieu de 97 %. Ses entrées étaient fraîches
+#: au sens du TTL et pourtant inexploitables : tout itinéraire à deux
+#: escales y était tronqué à son premier segment, et RIEN ne le
+#: signalait. Il a fallu trois runs et une mesure du cache pour le voir.
+#:
+#: Le TTL répond à « ces prix sont-ils encore d'actualité ? ».
+#: L'empreinte répond à « ce code sait-il encore lire ce qu'il a
+#: écrit ? ». Deux questions distinctes ; une entrée doit passer les
+#: deux.
+#:
+#: Historique :
+#:   1 — pose de l'empreinte (2026-10-18). Invalide tout ce qui précède,
+#:       dont les entrées sans chaînes de segments complètes.
+CACHE_VERSION = 1
+
+#: La clé sous laquelle l'empreinte est écrite. Préfixée d'un souligné
+#: pour ne jamais entrer en collision avec un champ de données.
+CLE_VERSION = "_v"
+
+
+def entree_utilisable(data: dict) -> bool:
+    """Cette entrée est-elle à la fois RÉCENTE et LISIBLE par ce code ?
+
+    Public parce que c'est un contrat, pas un détail : les quatre
+    lecteurs du module passent par ici, et c'est le seul endroit où se
+    décide qu'une entrée vaut mieux qu'un appel réseau.
+
+    Une entrée sans empreinte est inutilisable : ce sont toutes celles
+    écrites avant ce mécanisme, et on ne sait pas ce qu'elles contiennent.
+    Au premier run, le cache se vide donc de lui-même — pas besoin de se
+    souvenir d'un `rm`.
+
+    Une entrée d'une version POSTÉRIEURE l'est aussi : après un retour en
+    arrière sur le code, on ne sait pas davantage les lire.
+    """
+    if not isinstance(data, dict):
+        return False
+    if data.get(CLE_VERSION) != CACHE_VERSION:
+        return False
+    return _is_cache_valid(data.get("cached_at", ""))
+
+
 def _is_cache_valid(cached_at_str: str) -> bool:
     try:
         cached_at = datetime.fromisoformat(cached_at_str)
@@ -131,7 +180,7 @@ def get_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         
-        if not _is_cache_valid(data.get("cached_at", "")):
+        if not entree_utilisable(data):
             return None
         
         return CachedResultObj(data)
@@ -145,6 +194,7 @@ def save_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival
     filepath = f"{ROUND_TRIP_CACHE}/{key}.json"
     
     data = {
+        CLE_VERSION: CACHE_VERSION,
         "cached_at": datetime.now().isoformat(),
         "current_price": getattr(result, "current_price", "") or "",
         "flights": [_flight_obj_to_dict(f) for f in result.flights] if result and result.flights else [],
@@ -183,7 +233,7 @@ def get_leg_cache(query):
     try:
         with open(filepath, encoding="utf-8") as f:
             data = json.load(f)
-        if not _is_cache_valid(data.get("cached_at", "")):
+        if not entree_utilisable(data):
             return None
         # RÉHYDRATÉS, pas rendus bruts : les consommateurs lisent `.price`,
         # `.departure`, `.segments`. Rendre le JSON ferait planter le run au
@@ -213,7 +263,7 @@ def get_return_cache(cle: str):
     try:
         with open(filepath, encoding="utf-8") as f:
             data = json.load(f)
-        if not _is_cache_valid(data.get("cached_at", "")):
+        if not entree_utilisable(data):
             return None
         return data.get("retour")
     except (json.JSONDecodeError, IOError):
@@ -224,7 +274,8 @@ def save_return_cache(cle: str, donnees) -> None:
     _ensure_cache_dirs()
     try:
         with open(_chemin_retour(cle), "w", encoding="utf-8") as f:
-            json.dump({"cached_at": datetime.now().isoformat(),
+            json.dump({CLE_VERSION: CACHE_VERSION,
+                       "cached_at": datetime.now().isoformat(),
                        "retour": donnees}, f, ensure_ascii=False, indent=2)
     except IOError as e:
         print(f"      ⚠️  Erreur cache write {cle}: {e}")
@@ -240,6 +291,7 @@ def save_leg_cache(query, flights: list) -> None:
     """
     _ensure_cache_dirs()
     data = {
+        CLE_VERSION: CACHE_VERSION,
         "cached_at": datetime.now().isoformat(),
         "flights": [_flight_obj_to_dict(f) for f in flights] if flights else [],
     }
@@ -264,9 +316,32 @@ def cache_stats():
         os.path.getsize(os.path.join(CALENDAR_CACHE, f)) for f in cal_files
     )
 
+    # On compte ce qui est LISIBLE, pas ce qui traîne sur le disque. Le
+    # propriétaire lit cette ligne pour décider s'il doit purger : lui
+    # annoncer des fichiers que le code refuse lui ferait croire à un
+    # cache chaud et lui cacherait la cause de son prochain run lent.
+    # C'est le défaut qui a coûté 48 points de couverture le 2026-10-18.
+    def _lisibles(repertoire, fichiers):
+        n = 0
+        for nom in fichiers:
+            try:
+                with open(os.path.join(repertoire, nom), encoding="utf-8") as fh:
+                    if entree_utilisable(json.load(fh)):
+                        n += 1
+            except (json.JSONDecodeError, IOError):
+                pass
+        return n
+
+    rt, ow, cal = (_lisibles(ROUND_TRIP_CACHE, rt_files),
+                   _lisibles(ONE_WAY_CACHE, ow_files),
+                   _lisibles(CALENDAR_CACHE, cal_files))
+    perimees = len(rt_files) + len(ow_files) + len(cal_files) - rt - ow - cal
+
+    suffixe = (f", {perimees} ignorée(s) — empreinte v{CACHE_VERSION} "
+               f"absente ou dépassée" if perimees else "")
     print(
-        f"📦 Cache : {len(rt_files)} round-trip + {len(ow_files)} one-way + "
-        f"{len(cal_files)} calendar ({total_size / 1024:.1f} KB)"
+        f"📦 Cache : {rt} round-trip + {ow} one-way + "
+        f"{cal} calendar ({total_size / 1024:.1f} KB{suffixe})"
     )
 
 
@@ -297,7 +372,7 @@ def get_calendar_cache(dep: str, arrival: str, anchor: date):
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if not _is_cache_valid(data.get("cached_at", "")):
+        if not entree_utilisable(data):
             return None
         from scrapers.calendar_picker_scraper import CalendarCell
         return [
@@ -319,6 +394,7 @@ def save_calendar_cache(dep: str, arrival: str, anchor: date, cells: list):
     _ensure_cache_dirs()
     filepath = f"{CALENDAR_CACHE}/{_calendar_key(dep, arrival, anchor)}.json"
     data = {
+        CLE_VERSION: CACHE_VERSION,
         "cached_at": datetime.now().isoformat(),
         "cells": [
             {
