@@ -376,3 +376,102 @@ async def test_un_panneau_pauvre_deja_lu_survit_a_une_exception_suivante():
     assert resultat.panel is not None, "le panneau pauvre déjà lu survit"
     assert "appauvri" in resultat.stage
     assert "ValueError" in resultat.stage
+
+
+# ════════ le fusible : la reprise s'arrête quand elle ne sert plus ════════
+#
+# Le run du 2026-10-18 (3e) a fait 636 chargements de panneau pour 159
+# nécessaires : 477 reprises, ZÉRO récupération, parce que le gabarit
+# pauvre était universel ce jour-là et non un tirage.
+#
+# La reprise suppose un TIRAGE. Quand elle se trompe, elle triple la
+# charge sur un compte qui est peut-être déjà freiné — une boucle de
+# rétroaction. Le fusible détecte le régime au lieu de le supposer.
+
+
+async def test_le_fusible_grille_apres_des_echecs_consecutifs(monkeypatch):
+    """Si les N premières lectures sortent toutes pauvres malgré leurs
+    reprises, ce n'est plus un tirage : c'est le régime. On cesse de
+    rejouer pour le reste du run."""
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs", 0)
+    monkeypatch.setattr(bp, "_fusible_annonce", False)
+
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        return PAUVRE
+
+    for _ in range(bp.SEUIL_FUSIBLE_APPAUVRI):
+        await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                                fetch=fetch, pause=_sans_attente)
+    avant = len(appels)
+
+    # La lecture suivante ne doit plus rejouer du tout.
+    await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                            fetch=fetch, pause=_sans_attente)
+    assert len(appels) - avant == 1, (
+        f"fusible grillé : une seule tentative attendue, "
+        f"{len(appels) - avant} faites")
+
+
+async def test_une_lecture_riche_rearme_le_fusible(monkeypatch):
+    """Un run normal ne doit pas perdre sa reprise à cause de quelques
+    tirages pauvres groupés."""
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs",
+                        bp.SEUIL_FUSIBLE_APPAUVRI - 1)
+    monkeypatch.setattr(bp, "_fusible_annonce", False)
+
+    async def riche(url, ready):
+        return RICHE
+
+    await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                            fetch=riche, pause=_sans_attente)
+
+    assert bp._echecs_appauvri_consecutifs == 0, (
+        "une lecture riche prouve que le tirage existe encore")
+
+
+async def test_sous_le_seuil_la_reprise_fonctionne_toujours(monkeypatch):
+    """Le fusible ne doit pas désarmer le mécanisme qu'il protège."""
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs", 0)
+    monkeypatch.setattr(bp, "_fusible_annonce", False)
+
+    appels = []
+
+    async def fetch(url, ready):
+        appels.append(url)
+        return PAUVRE if len(appels) == 1 else RICHE
+
+    resultat = await fetch_panel_async(
+        _legs(), trip="round-trip", locale="en-US", fetch=fetch,
+        pause=_sans_attente)
+
+    assert len(appels) == 2, "la reprise reste active sous le seuil"
+    assert "appauvri" not in resultat.stage
+
+
+async def test_le_fusible_s_annonce_une_fois(monkeypatch, capsys):
+    """Le propriétaire doit savoir que le run a changé de régime — sinon
+    il lira « 159 appauvris » sans comprendre pourquoi rien n'a été
+    rejoué."""
+    from scrapers import booking_panel as bp
+
+    monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs", 0)
+    monkeypatch.setattr(bp, "_fusible_annonce", False)
+
+    async def fetch(url, ready):
+        return PAUVRE
+
+    for _ in range(bp.SEUIL_FUSIBLE_APPAUVRI + 2):
+        await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                                fetch=fetch, pause=_sans_attente)
+
+    texte = capsys.readouterr().out
+    assert texte.count("fusible") == 1, texte

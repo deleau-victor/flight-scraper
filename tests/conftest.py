@@ -48,5 +48,9 @@ def _compteurs_globaux_propres(monkeypatch):
     import fast_flights_patch
 
     monkeypatch.setattr(booking_panel, "_reprises", {})
+    # Le fusible de reprise est un état de PROCESS : un test qui le fait
+    # griller désarmerait la reprise de tous les suivants.
+    monkeypatch.setattr(booking_panel, "_echecs_appauvri_consecutifs", 0)
+    monkeypatch.setattr(booking_panel, "_fusible_annonce", False)
     monkeypatch.setattr(booking_panel, "_session_inoperante_count", 0)
     monkeypatch.setattr(fast_flights_patch, "_chaines_sans_appariement", {})

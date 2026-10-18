@@ -2037,6 +2037,28 @@ def _est_timeout(exc: BaseException) -> bool:
     return type(exc).__name__ == "TimeoutError"
 
 
+#: Au bout de combien de lectures CONSÉCUTIVES sorties pauvres malgré
+#: leurs reprises on cesse de rejouer, pour le reste du process.
+#:
+#: La reprise suppose un TIRAGE : le gabarit pauvre tombe ~20 % du temps
+#: et se rattrape à la lecture suivante (mesuré le 2026-10-18 : 3
+#: vendeurs puis 10). Mais quand le gabarit pauvre devient le RÉGIME —
+#: session morte, compte freiné, changement chez Google — rejouer ne
+#: récupère rien et triple la charge sur un compte déjà en difficulté.
+#:
+#: Le 3e run du 2026-10-18 l'a montré : 636 chargements de panneau pour
+#: 159 nécessaires, 477 reprises, zéro récupération. Sur quatre runs,
+#: environ 2 500 chargements depuis un seul compte en une journée.
+#:
+#: Cinq, parce qu'à 20 % de tirage pauvre la probabilité que cinq
+#: lectures de suite échouent MALGRÉ trois tentatives chacune est de
+#: l'ordre de 0,8 %^5 — autant dire jamais par hasard. Le fusible ne
+#: peut donc griller que sur un vrai changement de régime.
+SEUIL_FUSIBLE_APPAUVRI = 5
+
+_echecs_appauvri_consecutifs = 0
+_fusible_annonce = False
+
 _PAUSE_REPRISE_BASE = 2
 
 _reprises: dict[str, int] = {}
@@ -2074,6 +2096,7 @@ async def fetch_panel_async(
 
     pause = pause or asyncio.sleep
     global _lectures_de_panneau
+    global _echecs_appauvri_consecutifs, _fusible_annonce
     _lectures_de_panneau += 1
     tfs = build_tfs(legs, trip=trip)
     html = None
@@ -2136,6 +2159,11 @@ async def fetch_panel_async(
         appauvri_persistant = _session_inoperante(html)
         if not appauvri_persistant:
             break
+        if _echecs_appauvri_consecutifs >= SEUIL_FUSIBLE_APPAUVRI:
+            # Fusible grillé : le gabarit pauvre n'est plus un tirage,
+            # c'est le régime. Rejouer ne récupérerait rien et
+            # aggraverait la charge.
+            break
         _compter_reprise("appauvri")
 
     if html is None:
@@ -2150,6 +2178,18 @@ async def fetch_panel_async(
     if appauvri_persistant:
         # UNE fois par lecture, quelle qu'ait été le nombre de tentatives.
         _compter_panneau_appauvri()
+        _echecs_appauvri_consecutifs += 1
+        if (_echecs_appauvri_consecutifs >= SEUIL_FUSIBLE_APPAUVRI
+                and not _fusible_annonce):
+            _fusible_annonce = True
+            print(f"⚠️  fusible : {SEUIL_FUSIBLE_APPAUVRI} lectures de "
+                  f"suite sorties appauvries malgré leurs reprises. Le "
+                  f"gabarit pauvre n'est pas un tirage ici, c'est le "
+                  f"régime — on cesse de rejouer pour ce run. Vérifier "
+                  f"la session : uv run python check_profil.py")
+    else:
+        # Une lecture riche prouve que le tirage existe encore.
+        _echecs_appauvri_consecutifs = 0
     suffixe = (f" (panneau:appauvri après {essai + 1} tentative(s))"
                if appauvri_persistant else "")
     if cause_arret:
