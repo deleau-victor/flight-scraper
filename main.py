@@ -51,7 +51,7 @@ def enrich_with_booking_panels(final: list, request) -> list:
     import asyncio
 
     import config
-    from scrapers import booking_panel
+    from scrapers import booking_enrichment, booking_panel
     from scrapers.booking_enrichment import enrich_offers_async
 
     if not config.USE_BOOKING_PANEL:
@@ -116,6 +116,13 @@ def enrich_with_booking_panels(final: list, request) -> list:
         print(f"📉 {appauvris} panneau(x) appauvri(s) sur {lectures} "
               f"lecture(s){part} — ne soupçonner la session que si cette "
               f"part approche la totalité.")
+    # L'économie du mémo, rapportée : sans ce compte elle est invisible,
+    # et personne ne saura si le mécanisme sert encore. Le 2026-10-18,
+    # 41 % de la charge était du doublon — et 2 500 chargements en une
+    # journée ont fait brider le compte pendant trois heures.
+    evitees = booking_enrichment.lectures_evitees()
+    if evitees:
+        print(f"♻️  {evitees} lecture(s) de panneau évitée(s) par le mémo")
 
     # Le PLANCHER, par cause. « 12 sur 73 » ne dit pas quoi corriger ;
     # « 6 chaînes absentes, 8 reprises appauvri, 4 reprises timeout » le

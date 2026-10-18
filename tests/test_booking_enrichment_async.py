@@ -982,8 +982,18 @@ async def test_toutes_les_offres_sont_enrichies_aucune_n_est_coupee():
         throttle=_no_throttle,
     )
     assert len(enriched) == 5
-    # TOUTES ont vu le réseau : 5 offres x 2 fetchs.
-    assert len(fetch.calls) == 10
+    # TOUTES portent un prix réservable : c'est la garantie, et elle ne
+    # se mesure pas en nombre de requêtes.
+    assert all(o.vendeur for o in enriched)
+
+    # Le nombre de fetchs n'est PLUS la mesure. Ces cinq offres partagent
+    # le même itinéraire — seuls leur score et leur prix diffèrent — donc
+    # le mémo de panneaux ne lit leur panneau qu'une fois. Épingler « 10
+    # appels » reviendrait à interdire l'économie qui a été ajoutée après
+    # qu'un run de 2 500 chargements a fait brider le compte.
+    panneaux = [u for u in fetch.calls if "/booking?" in u]
+    assert len(panneaux) == len(set(panneaux)), (
+        "un itinéraire partagé ne doit être lu qu'une fois")
 
 
 async def test_la_signature_ne_porte_plus_de_coupe():

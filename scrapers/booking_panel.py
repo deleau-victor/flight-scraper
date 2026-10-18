@@ -1281,6 +1281,65 @@ def offer_booking_urls(offer, *, locale: str) -> tuple[str, ...]:
     ),)
 
 
+class MemoPanneaux:
+    """Ne pas relire, dans une même passe, un panneau déjà lu.
+
+    La §11 de la spec le réclamait — « une passe d'analyse ne doit pas
+    refetcher ce qu'elle vient de lire ». Mesuré le 2026-10-18 : **159
+    lectures pour 93 URL distinctes**, soit 41 % de la charge en
+    doublons, certaines URL demandées quatre fois. C'est structurel :
+    les offres self-transfer se combinent depuis un même pool de
+    tronçons, donc le même `tfs` revient parmi plusieurs offres.
+
+    Le mémo retient la lecture **EN COURS**, pas seulement son résultat.
+    Un mémo naïf — « si absent du dict, charger » — laisserait deux
+    workers entrer ensemble avant que l'un ait écrit, et la charge
+    resterait doublée précisément sur les URL les plus demandées, celles
+    que plusieurs offres partagent.
+
+    Un panneau illisible est mémorisé lui aussi : `fetch_panel_async`
+    porte déjà sa propre reprise, donc redemander dans la même passe ne
+    ferait que payer la charge une seconde fois. Une EXCEPTION, en
+    revanche, n'est pas un résultat : la mémoriser ferait échouer toutes
+    les offres partageant ce tronçon alors que la cause peut être
+    transitoire.
+
+    Le mémo ne survit pas à la passe : les prix bougent, et un cache
+    inter-runs est une autre décision, avec sa propre péremption.
+    """
+
+    def __init__(self):
+        self._en_cours: dict[str, "asyncio.Future"] = {}
+        #: Combien de chargements le mémo a épargnés. Sans ce compte,
+        #: l'économie reste invisible et personne ne saura si le
+        #: mécanisme sert encore.
+        self.lectures_evitees = 0
+
+    async def obtenir(self, cle: str, charger):
+        import asyncio
+
+        attente = self._en_cours.get(cle)
+        if attente is not None:
+            self.lectures_evitees += 1
+            return await asyncio.shield(attente)
+
+        promesse = asyncio.get_running_loop().create_future()
+        self._en_cours[cle] = promesse
+        try:
+            resultat = await charger()
+        except BaseException as exc:
+            # Pas un résultat : on libère la clé pour que l'appelant
+            # suivant puisse réessayer.
+            del self._en_cours[cle]
+            promesse.set_exception(exc)
+            # Personne n'attend forcément cette promesse ; sans cela
+            # asyncio signalerait une exception jamais récupérée.
+            promesse.exception()
+            raise
+        promesse.set_result(resultat)
+        return resultat
+
+
 def is_pinnable(leg: TfsLeg) -> bool:
     """Vrai si les segments couvrent le tronçon de bout en bout, sans trou.
 

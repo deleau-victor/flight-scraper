@@ -54,3 +54,5 @@ def _compteurs_globaux_propres(monkeypatch):
     monkeypatch.setattr(booking_panel, "_fusible_annonce", False)
     monkeypatch.setattr(booking_panel, "_session_inoperante_count", 0)
     monkeypatch.setattr(fast_flights_patch, "_chaines_sans_appariement", {})
+    from scrapers import booking_enrichment
+    monkeypatch.setattr(booking_enrichment, "_lectures_evitees", 0)

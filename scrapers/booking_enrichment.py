@@ -16,7 +16,8 @@ import config
 from config import PARALLEL_WORKERS
 from models import FlightOffer
 from scrapers.booking_panel import (
-    BookingPanel, SegmentRef, TfsLeg, _cause_courte, fetch_html_async,
+    BookingPanel, MemoPanneaux, SegmentRef, TfsLeg, _cause_courte, build_tfs,
+    fetch_html_async,
     fetch_panel_async, format_booking_options, format_segment_refs, is_pinnable,
     offer_booking_url, parse_segment_refs_field, resolve_return_segments_async,
     self_transfer_legs,
@@ -246,7 +247,7 @@ Throttle = Callable[[], Awaitable[None]]
 async def enrich_offer_async(
     offer: FlightOffer, *, locale: str, requirement: str,
     fetch=fetch_html_async, throttle: Throttle = _real_throttle,
-    capturer=None,
+    capturer=None, memo=None,
 ) -> tuple[FlightOffer, tuple[str, ...]]:
     """Lit tous les billets d'une offre, ou aucun.
 
@@ -333,10 +334,21 @@ async def enrich_offer_async(
             legs = legs[:-1] + (replace(legs[-1], segments=segments),)
             resolved_return = format_segment_refs([[legs[-1]]])
 
-        await throttle()
-        result = await fetch_panel_async(
-            legs, trip=ticket.trip, locale=locale, fetch=fetch
-        )
+        async def _lire():
+            # La temporisation est DANS le chargement : une lecture
+            # servie par le mémo n'émet aucune requête, donc elle ne
+            # doit pas payer de pause. C'est la moitié de l'économie —
+            # l'autre étant la requête elle-même.
+            await throttle()
+            return await fetch_panel_async(
+                legs, trip=ticket.trip, locale=locale, fetch=fetch
+            )
+
+        if memo is None:
+            result = await _lire()
+        else:
+            result = await memo.obtenir(
+                build_tfs(legs, trip=ticket.trip), _lire)
         if result.panel is None:
             warnings.append(
                 f"{result.stage} {offer.from_airport}→{offer.to_airport} "
@@ -526,6 +538,18 @@ def _validate_before_spending_network(requirement: str, locale: str) -> None:
         )
 
 
+_lectures_evitees = 0
+
+
+def lectures_evitees() -> int:
+    """Combien de chargements de panneau le mémo a épargnés.
+
+    Public parce que `main` le rapporte : sans ce compte, l'économie
+    reste invisible et personne ne saura si le mécanisme sert encore.
+    """
+    return _lectures_evitees
+
+
 async def enrich_offers_async(
     offers: Sequence[FlightOffer], *, locale: str,
     requirement: str, fetch=fetch_html_async, throttle: Throttle = _real_throttle,
@@ -536,6 +560,12 @@ async def enrich_offers_async(
     réservables dans un même tableau rendrait le classement malhonnête.
     """
     _validate_before_spending_network(requirement, locale)
+    # UN mémo pour toute la passe, partagé entre les workers : c'est
+    # entre offres que les doublons apparaissent, pas à l'intérieur
+    # d'une offre. Mesuré le 2026-10-18 : 159 lectures pour 93 URL
+    # distinctes, soit 41 % de la charge.
+    memo = MemoPanneaux()
+    global _lectures_evitees
     # AUCUNE coupe. La remise va de 3,4 % à 30 % selon l'offre, donc un
     # tri sur le prix AFFICHÉ ne dit rien de l'ordre après remise :
     # écarter sur ce critère revient à parier que l'offre écartée n'avait
@@ -553,7 +583,7 @@ async def enrich_offers_async(
             # offre les laissait partir coup sur coup.
             return await enrich_offer_async(
                 offer, locale=locale, requirement=requirement, fetch=fetch,
-                throttle=throttle,
+                throttle=throttle, memo=memo,
             )
 
     # `asyncio.gather` préserve l'ordre des coroutines passées en entrée :
@@ -562,6 +592,7 @@ async def enrich_offers_async(
     results = await asyncio.gather(
         *(one(offer) for offer in finalists), return_exceptions=True
     )
+    _lectures_evitees += memo.lectures_evitees
     enriched = []
     for offer, result in zip(finalists, results):
         if isinstance(result, BaseException):
