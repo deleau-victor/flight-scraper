@@ -74,3 +74,40 @@ def test_filter_offers_ecarte_une_offre_dont_l_aeroport_n_est_plus_demande():
         prix_str="€676", compagnies="Plus Ultra", escale="Nonstop",
         duree_min=900, duree_fmt="15 hr", nb_escales=0)
     assert filter_offers([bva], requete) == []
+
+
+# ---------- la déduplication ne confond pas deux sortes d'achat ----------
+
+def _sosie(**kw):
+    from models import FlightOffer
+
+    base = dict(
+        source="google_flights", depart_date="2027-04-28", depart_jour="Wed",
+        retour_date="2027-05-21", retour_jour="Fri", nuits=23,
+        from_airport="CDG", to_airport="LIM", prix_billet=800.0,
+        prix_str="800 €", compagnies="Iberia", escale="1 stop",
+        duree_min=900, duree_fmt="15h00", nb_escales=1, score=800.0,
+    )
+    base.update(kw)
+    return FlightOffer(**base)
+
+
+def test_un_billet_separe_n_est_pas_jete_au_profit_de_son_sosie_d_un_bloc():
+    """Deux éléments en collision sur tout le reste (dates, aéroports, première
+    compagnie, tranche de prix) : seul `self_transfer` les distingue."""
+    from aggregator import deduplicate
+
+    d_un_bloc = _sosie(source="google_flights", score=800.0)
+    separe = _sosie(source="self_transfer", self_transfer=True, score=790.0)
+    restants = deduplicate([d_un_bloc, separe])
+    assert len(restants) == 2
+    assert {bool(o.self_transfer) for o in restants} == {False, True}
+
+
+def test_deux_offres_de_meme_sorte_en_collision_se_dedupliquent_toujours():
+    """Témoin : la clé n'est pas devenue trop fine."""
+    from aggregator import deduplicate
+
+    a = _sosie(score=800.0)
+    b = _sosie(score=795.0)
+    assert deduplicate([a, b]) == [b]

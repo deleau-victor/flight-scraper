@@ -53,6 +53,12 @@ def deduplicate(flights: list[FlightOffer]) -> list[FlightOffer]:
             f.depart_date, f.retour_date,
             f.from_airport, f.to_airport,
             first_airline, price_bucket,
+            # Un billet vendu d'un bloc et son sosie « billets séparés » ne
+            # sont PAS le même achat : sans cette composante, l'un était
+            # jeté au profit de l'autre et l'utilisateur croyait acheter un
+            # seul billet (sans protection de correspondance, ni bagage
+            # enregistré de bout en bout).
+            bool(f.self_transfer),
         )
         grouped[key].append(f)
 
