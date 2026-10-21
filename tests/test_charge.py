@@ -18,6 +18,10 @@ from scrapers.charge import (
 )
 from scrapers.transport_connecte import PROFIL_ENV, contexte_connecte
 
+# Capturée à la collecte : le conftest remplace `P._sonder_session` par une
+# doublure pour chaque test, et c'est le VRAI chemin qu'on veut ici.
+_SONDE_REELLE = P._sonder_session
+
 
 def test_le_budget_depasse_est_annonce(capsys):
     for _ in range(BUDGET_PAR_RUN + 1):
@@ -57,17 +61,24 @@ def test_l_avertissement_nomme_un_ordre_de_grandeur_et_un_remede(capsys):
 # --- les deux transports -----------------------------------------------------
 
 
+class _Timeout(Exception):
+    """Le `TimeoutError` de la doublure de Playwright."""
+
+
 class _Locator:
     first = None
 
-    def __init__(self):
+    def __init__(self, page=None):
         self.first = self
+        self.page = page
 
     async def count(self):
         return 0
 
     async def wait_for(self, **kw):
-        pass
+        if self.page is not None and self.page.attentes_qui_echouent > 0:
+            self.page.attentes_qui_echouent -= 1
+            raise _Timeout("panneau absent")
 
 
 class _Page:
@@ -76,15 +87,19 @@ class _Page:
     def __init__(self):
         self.gotos = 0
         self.reloads = 0
+        self.attentes_qui_echouent = 0
 
     async def goto(self, url, **kw):
         self.gotos += 1
+
+    async def wait_for_timeout(self, ms):
+        pass
 
     async def reload(self, **kw):
         self.reloads += 1
 
     def locator(self, sel):
-        return _Locator()
+        return _Locator(self)
 
     async def content(self):
         return "<html></html>"
@@ -124,6 +139,7 @@ def faux_firefox(monkeypatch):
 
     faux = types.ModuleType("playwright.async_api")
     faux.async_playwright = lambda: _FauxPlaywright()
+    faux.TimeoutError = _Timeout
     monkeypatch.setitem(sys.modules, "playwright.async_api", faux)
     monkeypatch.setattr(transport_connecte, "_lancer", lancer)
     monkeypatch.setattr(transport_connecte, "_appliquer_furtif", furtif)
@@ -175,6 +191,25 @@ def test_le_rechargement_du_panneau_compte_un_chargement_de_plus():
     page = _Page()
     asyncio.run(booking_panel._recharger(page))
     assert page.reloads == 1
+    assert chargements() == 1
+
+
+# --- le MONTAGE : les tests ci-dessus vérifient les pièces, ceux-ci le fil ----
+
+
+def test_le_panneau_qui_se_recharge_compte_ses_deux_chargements(faux_firefox):
+    """Passe par `fetch_html_async`, pas par `_recharger` : si le rechargement
+    y est recâblé sur `page.reload` en direct, le compteur le rate — et c'est
+    la source du run à 636 chargements."""
+    faux_firefox.page.attentes_qui_echouent = 1
+    asyncio.run(booking_panel.fetch_html_async("https://x/booking", ".prete"))
+    assert faux_firefox.page.reloads == 1
+    assert chargements() == 2
+
+
+def test_la_sonde_de_session_compte_un_chargement(faux_firefox, tmp_path):
+    """Le vrai chemin de `_sonder_session` : les tests du régime la doublent."""
+    asyncio.run(_SONDE_REELLE(str(tmp_path)))
     assert chargements() == 1
 
 
