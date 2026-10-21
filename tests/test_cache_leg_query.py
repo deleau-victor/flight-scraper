@@ -37,7 +37,7 @@ def _isole(tmp_path, monkeypatch):
 def test_un_aller_simple_se_relit_tel_qu_ecrit(tmp_path, monkeypatch):
     _isole(tmp_path, monkeypatch)
     q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
-    save_leg_cache(q, [_Vol("€84")])
+    save_leg_cache(q, [_Vol("€84")], origine="ota")
     # RÉHYDRATÉS en objets, pas rendus bruts : `combine_offers` lit
     # `.price` et `.departure`. Asserter l'égalité au dict épinglerait le
     # code au lieu du contrat.
@@ -52,8 +52,8 @@ def test_un_aller_retour_n_ecrase_pas_l_aller_simple(tmp_path, monkeypatch):
     simple = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
     retour = LegQuery(date(2027, 4, 28), date(2027, 5, 21), "CDG", "MAD")
 
-    save_leg_cache(simple, [_Vol("€84")])
-    save_leg_cache(retour, [_Vol("€210")])
+    save_leg_cache(simple, [_Vol("€84")], origine="ota")
+    save_leg_cache(retour, [_Vol("€210")], origine="ota")
 
     assert [v.price for v in get_leg_cache(simple)] == ["€84"]
     assert [v.price for v in get_leg_cache(retour)] == ["€210"]
@@ -71,7 +71,7 @@ def test_une_liste_vide_est_un_resultat_et_non_une_absence(tmp_path, monkeypatch
     rester distincts."""
     _isole(tmp_path, monkeypatch)
     q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
-    save_leg_cache(q, [])
+    save_leg_cache(q, [], origine="ota")
     assert get_leg_cache(q) == []
 
 
@@ -83,7 +83,7 @@ def test_un_fichier_tronque_vaut_une_absence_et_non_un_run_perdu(
     import cache
     _isole(tmp_path, monkeypatch)
     q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
-    save_leg_cache(q, [_Vol("€84")])
+    save_leg_cache(q, [_Vol("€84")], origine="ota")
     chemin = cache._chemin_leg(q)
     with open(chemin, "w", encoding="utf-8") as f:
         f.write('{"cached_at": "oui", "flights": [')   # tronqué

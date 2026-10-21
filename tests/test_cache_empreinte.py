@@ -38,7 +38,10 @@ def _cache_isole(tmp_path, monkeypatch):
 
 def _entree(version=None, age_heures=0):
     """Une entrée telle que le cache l'écrit, avec ou sans empreinte."""
-    d = {"cached_at": datetime.now().isoformat(), "flights": []}
+    # Avec une origine : ces tests isolent l'EMPREINTE, pas l'origine
+    # (cf. test_origine_prix.py).
+    d = {"cached_at": datetime.now().isoformat(), "flights": [],
+         "_o": "ota"}
     if version is not None:
         d[cache.CLE_VERSION] = version
     return d
@@ -96,7 +99,7 @@ def test_un_aller_retour_ecrit_puis_relu_porte_son_empreinte(_cache_isole):
         flights = []
 
     cache.save_round_trip_cache(date(2027, 4, 28), date(2027, 5, 21),
-                                "CDG", "LIM", _Resultat())
+                                "CDG", "LIM", _Resultat(), origine="ota")
     assert cache.get_round_trip_cache(
         date(2027, 4, 28), date(2027, 5, 21), "CDG", "LIM") is not None
 
@@ -111,7 +114,7 @@ def test_un_aller_retour_d_une_autre_version_ne_se_relit_pas(
         flights = []
 
     cache.save_round_trip_cache(date(2027, 4, 28), date(2027, 5, 21),
-                                "CDG", "LIM", _Resultat())
+                                "CDG", "LIM", _Resultat(), origine="ota")
     monkeypatch.setattr(cache, "CACHE_VERSION", cache.CACHE_VERSION + 1)
     assert cache.get_round_trip_cache(
         date(2027, 4, 28), date(2027, 5, 21), "CDG", "LIM") is None
@@ -134,7 +137,7 @@ def test_les_stats_ne_comptent_que_ce_qui_est_lisible(_cache_isole, capsys):
         flights = []
 
     cache.save_round_trip_cache(date(2027, 4, 28), date(2027, 5, 21),
-                                "CDG", "LIM", _Resultat())
+                                "CDG", "LIM", _Resultat(), origine="ota")
     # Et une entrée d'une génération précédente, telle qu'il en reste.
     import os
     perimee = pathlib.Path(cache.ROUND_TRIP_CACHE) / "perimee.json"

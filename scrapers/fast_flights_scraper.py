@@ -23,6 +23,7 @@ from utils import (
     infer_layover,
     calculate_score,
 )
+from scrapers.prix import origine_courante
 from cache import get_round_trip_cache, save_round_trip_cache, cache_stats
 from prefilter import prefilter_routes_async, is_date_in_hot_zones
 
@@ -206,7 +207,8 @@ async def search_with_retry_async(
                 search_flights_sync, date_aller, date_retour, dep_airport, arrival_airport
             )
             if USE_CACHE and result:
-                save_round_trip_cache(date_aller, date_retour, dep_airport, arrival_airport, result)
+                save_round_trip_cache(date_aller, date_retour, dep_airport, arrival_airport, result,
+                                      origine=origine_courante())
             return result, False
         except Exception as e:
             last_error = e
@@ -293,6 +295,9 @@ def flight_to_offer(
         segments=segments_field,
         segments_facts=facts_field,
         score=calculate_score(prix, duree_min, nb_escales, self_transfer=False),
+        # Un vol relu du cache porte l'origine de son ENTRÉE ; un vol frais,
+        # celle du run en cours.
+        origine_prix=getattr(f, "origine_prix", "") or origine_courante(),
     )
 
 

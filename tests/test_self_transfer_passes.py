@@ -779,7 +779,8 @@ def test_le_cache_est_consulte_avant_le_reseau(tmp_path, monkeypatch):
     monkeypatch.setattr(self_transfer_builder, "get_flights", interdit)
 
     q = LegQuery(date(2027, 4, 28), None, "CDG", "MAD")
-    cache.save_leg_cache(q, [_Leg("Iberia", "€84", "", "")])
+    cache.save_leg_cache(q, [_Leg("Iberia", "€84", "", "")],
+                          origine="ota")
     relus = self_transfer_builder.search_leg(q, 8)
     assert [v.price for v in relus] == ["€84"]
 

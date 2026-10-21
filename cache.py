@@ -4,6 +4,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 from config import CACHE_TTL_HOURS
+from scrapers.prix import CLE_ORIGINE, ORIGINES, verifier_origine
 
 
 CACHE_DIR = "data/cache"
@@ -50,14 +51,19 @@ def _round_trip_key(date_aller: date, date_retour: date, dep: str, arrival: str)
 #: Historique :
 #:   1 — pose de l'empreinte (2026-10-18). Invalide tout ce qui précède,
 #:       dont les entrées sans chaînes de segments complètes.
-CACHE_VERSION = 1
+#:   2 — chaque entrée de prix porte l'ORIGINE de son prix (`_o` : « ota »
+#:       ou « compagnie », 2026-10-21). Le sens de `prix_billet` change : le
+#:       cache contenait déjà deux sortes de prix, d'agence et de compagnie,
+#:       sans rien pour les distinguer. Le propriétaire a accepté de perdre
+#:       le cache plutôt que d'en garder des entrées dont on ignore le sens.
+CACHE_VERSION = 2
 
 #: La clé sous laquelle l'empreinte est écrite. Préfixée d'un souligné
 #: pour ne jamais entrer en collision avec un champ de données.
 CLE_VERSION = "_v"
 
 
-def entree_utilisable(data: dict) -> bool:
+def entree_utilisable(data: dict, exiger_origine: bool = True) -> bool:
     """Cette entrée est-elle à la fois RÉCENTE et LISIBLE par ce code ?
 
     Public parce que c'est un contrat, pas un détail : les quatre
@@ -71,10 +77,18 @@ def entree_utilisable(data: dict) -> bool:
 
     Une entrée d'une version POSTÉRIEURE l'est aussi : après un retour en
     arrière sur le code, on ne sait pas davantage les lire.
+
+    Une entrée de PRIX sans origine l'est aussi, au même titre : un prix
+    dont on ignore s'il est d'agence ou de compagnie est un prix dont on
+    ignore le sens, et mieux vaut un run plus lent. `exiger_origine=False`
+    n'est pour qui ne stocke aucun prix de vol — le cache de calendrier,
+    cf. `save_calendar_cache`.
     """
     if not isinstance(data, dict):
         return False
     if data.get(CLE_VERSION) != CACHE_VERSION:
+        return False
+    if exiger_origine and data.get(CLE_ORIGINE) not in ORIGINES:
         return False
     return _is_cache_valid(data.get("cached_at", ""))
 
@@ -121,7 +135,9 @@ def _flight_obj_to_dict(f) -> dict:
 
 class CachedFlightObj:
     """Recrée un objet Flight-like depuis un dict cache"""
-    def __init__(self, data: dict):
+    def __init__(self, data: dict, origine: str = ""):
+        # La sorte du prix, héritée de l'ENTRÉE : le vol seul ne la porte pas.
+        self.origine_prix = origine
         self.name = data.get("name", "")
         self.price = data.get("price", "")
         self.departure = data.get("departure", "")
@@ -163,7 +179,11 @@ class CachedResultObj:
     """Recrée un objet Result-like depuis un dict cache"""
     def __init__(self, data: dict):
         self.current_price = data.get("current_price", "")
-        self.flights = [CachedFlightObj(f) for f in data.get("flights", [])]
+        self.origine_prix = data.get(CLE_ORIGINE, "")
+        self.flights = [
+            CachedFlightObj(f, self.origine_prix)
+            for f in data.get("flights", [])
+        ]
 
 
 # ============== ROUND TRIP CACHE ==============
@@ -188,13 +208,16 @@ def get_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival:
         return None
 
 
-def save_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival: str, result):
+def save_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival: str, result, *, origine: str):
+    """`origine` est obligatoire : un prix écrit sans sa sorte est illisible."""
+    verifier_origine(origine)
     _ensure_cache_dirs()
     key = _round_trip_key(date_aller, date_retour, dep, arrival)
     filepath = f"{ROUND_TRIP_CACHE}/{key}.json"
     
     data = {
         CLE_VERSION: CACHE_VERSION,
+        CLE_ORIGINE: origine,
         "cached_at": datetime.now().isoformat(),
         "current_price": getattr(result, "current_price", "") or "",
         "flights": [_flight_obj_to_dict(f) for f in result.flights] if result and result.flights else [],
@@ -239,7 +262,8 @@ def get_leg_cache(query):
         # `.departure`, `.segments`. Rendre le JSON ferait planter le run au
         # premier cache hit — et aucun test ne le verrait, puisque les
         # doublures de test fournissent déjà des objets.
-        return [CachedFlightObj(fd) for fd in data.get("flights", [])]
+        return [CachedFlightObj(fd, data[CLE_ORIGINE])
+                for fd in data.get("flights", [])]
     except (json.JSONDecodeError, IOError):
         # Un fichier tronqué vaut une absence de cache, jamais un run perdu.
         return None
@@ -270,28 +294,35 @@ def get_return_cache(cle: str):
         return None
 
 
-def save_return_cache(cle: str, donnees) -> None:
+def save_return_cache(cle: str, donnees, *, origine: str) -> None:
+    verifier_origine(origine)
     _ensure_cache_dirs()
     try:
         with open(_chemin_retour(cle), "w", encoding="utf-8") as f:
             json.dump({CLE_VERSION: CACHE_VERSION,
+                       CLE_ORIGINE: origine,
                        "cached_at": datetime.now().isoformat(),
                        "retour": donnees}, f, ensure_ascii=False, indent=2)
     except IOError as e:
         print(f"      ⚠️  Erreur cache write {cle}: {e}")
 
 
-def save_leg_cache(query, flights: list) -> None:
+def save_leg_cache(query, flights: list, *, origine: str) -> None:
     """Écrit les vols d'une requête. Symétrique de `get_leg_cache`.
 
     Sérialise par `_flight_obj_to_dict` et NON par `default=str` : un vol
     est un objet, et `default=str` en écrirait la repr — illisible à la
     relecture, et silencieusement. Une erreur d'écriture est signalée puis
     ignorée : perdre une entrée de cache ne vaut pas de perdre le run.
+
+    `origine` (« ota » ou « compagnie ») est obligatoire : c'est la sorte
+    des prix écrits, et sans elle l'entrée est illisible.
     """
+    verifier_origine(origine)
     _ensure_cache_dirs()
     data = {
         CLE_VERSION: CACHE_VERSION,
+        CLE_ORIGINE: origine,
         "cached_at": datetime.now().isoformat(),
         "flights": [_flight_obj_to_dict(f) for f in flights] if flights else [],
     }
@@ -326,7 +357,11 @@ def cache_stats():
         for nom in fichiers:
             try:
                 with open(os.path.join(repertoire, nom), encoding="utf-8") as fh:
-                    if entree_utilisable(json.load(fh)):
+                    # Le calendrier est exempté d'origine, cf.
+                    # `save_calendar_cache`.
+                    if entree_utilisable(
+                            json.load(fh),
+                            exiger_origine=repertoire != CALENDAR_CACHE):
                         n += 1
             except (json.JSONDecodeError, IOError):
                 pass
@@ -372,7 +407,8 @@ def get_calendar_cache(dep: str, arrival: str, anchor: date):
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if not entree_utilisable(data):
+        # Exemptée d'origine : cf. `save_calendar_cache`.
+        if not entree_utilisable(data, exiger_origine=False):
             return None
         from scrapers.calendar_picker_scraper import CalendarCell
         return [
@@ -391,6 +427,15 @@ def get_calendar_cache(dep: str, arrival: str, anchor: date):
 
 
 def save_calendar_cache(dep: str, arrival: str, anchor: date, cells: list):
+    """Écrit les cellules d'un calendrier de prix.
+
+    SEULE écrivaine à ne PAS poser l'origine du prix (`_o`), et c'est voulu :
+    ces cellules viennent d'une autre page, que le jeton d'URL ne traverse
+    pas, donc la question « prix d'agence ou de compagnie ? » n'a pas de
+    réponse qui lui soit propre. Elles servent à CHOISIR des dates, jamais à
+    classer des offres — un écart de sorte n'y fausse aucun classement.
+    Les lecteurs de ce cache passent donc `exiger_origine=False`.
+    """
     _ensure_cache_dirs()
     filepath = f"{CALENDAR_CACHE}/{_calendar_key(dep, arrival, anchor)}.json"
     data = {

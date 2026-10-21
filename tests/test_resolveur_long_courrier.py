@@ -159,7 +159,8 @@ async def test_une_entree_de_cache_d_un_ancien_schema_vaut_une_absence(
     cle = cle_retour(REQUETE, aller)
     # Une entrée à l'ANCIEN schéma, telle qu'un run d'avant en a écrit.
     cache.save_return_cache(cle, {"heure_depart": "1:40 PM",
-                                  "heure_arrivee": "9:20 PM", "name": ""})
+                                  "heure_arrivee": "9:20 PM", "name": ""},
+                            origine="ota")
 
     appels = []
 

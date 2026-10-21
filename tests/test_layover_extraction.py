@@ -170,7 +170,7 @@ def test_cache_roundtrips_layover_codes(tmp_path, monkeypatch):
     from datetime import date
 
     cache.save_leg_cache(
-        LegQuery(date(2026, 11, 20), None, "CDG", "LIM"), [_Flight()])
+        LegQuery(date(2026, 11, 20), None, "CDG", "LIM"), [_Flight()], origine="ota")
     reloaded = cache.get_leg_cache(LegQuery(date(2026, 11, 20), None, "CDG", "LIM"))
     assert reloaded[0].layover_codes == ["MAD"]
 
@@ -203,6 +203,7 @@ def test_cache_legacy_format_reads_without_layover_codes(tmp_path, monkeypatch):
     # d'extraction a coûté 48 points de couverture.
     path.write_text(json.dumps({
         _c.CLE_VERSION: _c.CACHE_VERSION,
+        "_o": "ota",
         "cached_at": datetime.now().isoformat(),
         "flights": [{"name": "KLM", "price": "704", "stops": 1}],
     }), encoding="utf-8")

@@ -75,6 +75,11 @@ class FlightOffer:
     #: Vide quand la capture n'a pas eu lieu ou a échoué : un lien est
     #: ADDITIF, son absence ne retire jamais l'offre du classement.
     liens_ota: str = ""
+    #: La SORTE du prix de `prix_billet` : « ota » (prix d'agence) ou
+    #: « compagnie » (session morte, ou jeton absent) — cf. `scrapers/prix.py`.
+    #: Vide quand elle est inconnue : une offre relue d'un CSV antérieur, par
+    #: exemple. Vide ne veut JAMAIS dire « ota ».
+    origine_prix: str = ""
 
 
 def save_flights_to_csv(flights: list[FlightOffer], filepath: str):

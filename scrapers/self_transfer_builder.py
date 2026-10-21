@@ -22,6 +22,7 @@ from utils import (
     calculate_layover_minutes,
     calculate_score, min_layover_minutes,
 )
+from scrapers.prix import origine_commune, origine_courante
 from cache import get_leg_cache, save_leg_cache
 
 
@@ -162,7 +163,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                   if r.depart_date_heure and r.arrivee_date_heure]
         if not lignes:
             if USE_CACHE:
-                save_return_cache(cle, {})
+                save_return_cache(cle, {}, origine=origine_courante())
             return None
         # Le moins cher LISIBLE, et jamais une donnée absente déguisée en
         # donnée favorable. Traiter `price=None` comme 0 € faisait gagner
@@ -177,7 +178,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
             tarifees = [r for r in lignes if r.price is not None]
             if not tarifees:
                 if USE_CACHE:
-                    save_return_cache(cle, {})
+                    save_return_cache(cle, {}, origine=origine_courante())
                 return None
             meilleure = min(tarifees, key=lambda r: r.price)
         # Les SEGMENTS voyagent aussi, et ce n'est pas optionnel : sans
@@ -195,7 +196,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                        for g in (meilleure.segments or ())
                    ]}
         if USE_CACHE:
-            save_return_cache(cle, donnees)
+            save_return_cache(cle, donnees, origine=origine_courante())
         return _ligne_depuis(donnees)
 
     return await resolve_long_haul_async(
@@ -374,7 +375,7 @@ def search_leg(query: LegQuery, max_results: int) -> list:
         )
         if not result.flights:
             if USE_CACHE:
-                save_leg_cache(query, [])
+                save_leg_cache(query, [], origine=origine_courante())
             return []
 
         # Plafond de BRUIT et non critère utilisateur : il écarte les
@@ -388,7 +389,7 @@ def search_leg(query: LegQuery, max_results: int) -> list:
         result_list = valid[:max_results * 2]   # cache un peu plus
 
         if USE_CACHE:
-            save_leg_cache(query, result_list)
+            save_leg_cache(query, result_list, origine=origine_courante())
         return result_list[:max_results]
     except Exception as e:
         sens = "⇄" if query.est_aller_retour else "→"
@@ -535,6 +536,11 @@ def build_offer_from_legs(
             score=calculate_score(
                 prix_total_billet, duree_aller_min, nb_escales,
                 self_transfer=True,
+            ),
+            # Une somme de quatre prix n'est d'agence que si les quatre le sont.
+            origine_prix=origine_commune(
+                getattr(leg, "origine_prix", "") or origine_courante()
+                for leg in (leg1, leg2, leg3, leg4)
             ),
         )
     except Exception:
