@@ -261,14 +261,19 @@ SELECTEUR_PRIX = ".YMlIz.FpEdX"
 #: Le minimum descend en PLUSIEURS paliers : la fenêtre repart à chaque
 #: changement. Le plus long palier observé est 4,5 s (701 EUR, de +6,6 à
 #: +11,1 s sur CDG->LIM) : la fenêtre doit le dépasser, d'où 6 s (4 s s'y
-#: arrêtait et rendait 701 au lieu de 698). Arbitrage assumé : tous les gros
-#: gains (87, 59 EUR, 32 des 35 EUR de CDG->LIM) sont acquis à +6,6 s ; on
-#: renonce aux derniers 3 EUR de CDG->LIM plutôt que d'allonger le plafond.
-#: Coût : fenêtre x 136 recherches ~ 14 min de plus par run, sur une session
-#: dont la durée de vie n'est pas mesurée.
+#: arrêtait et rendait 701 au lieu de 698).
+#: Coût : fenêtre x 136 recherches ~ 14 min de plus par run (le plancher, le
+#: coût réel), sur une session dont la durée de vie n'est pas mesurée.
 INTERVALLE_PRIX_S = 0.5
 FENETRE_STABLE_S = 6.0
-PLAFOND_PRIX_S = 15.0
+#: Plafond = la fenêtre (6 s) + la stabilisation la plus profonde mesurée
+#: (+11,6 s, CDG->LIM) : le pire itinéraire connu aboutit NORMALEMENT, pas
+#: par l'abandon. Un avertissement qui se déclenche sur une lecture correcte
+#: est du bruit (l'annonce de charge criait sur des démarrages à froid
+#: légitimes) : avec 18 s, « PRIX NON STABILISÉS » ne signale plus que des
+#: pages plus lentes que tout ce qui a été mesuré. Pire cas pathologique,
+#: tout abandonné : 18 s x 136 ~ 41 min (une borne, pas une prévision).
+PLAFOND_PRIX_S = 18.0
 
 #: Pause de l'attente ; `None` = `asyncio.sleep`. La suite la neutralise
 #: (conftest), comme `_PAUSE_REPRISE_BASE` pour le panneau.

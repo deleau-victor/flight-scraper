@@ -102,6 +102,17 @@ def test_un_palier_de_quatre_secondes_et_demie_ne_conclut_pas():
     assert page.minimum_courant() == 698
 
 
+def test_cdg_lim_aboutit_normalement_par_true_et_sans_avertissement(capsys):
+    """Le pire itinéraire mesuré (dernière baisse à +11,6 s) conclut avant le
+    plafond PAR DÉFAUT : l'avertissement ne doit pas crier sur une lecture
+    correcte."""
+    page = _PageFactice(CDG)
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
+    assert page.minimum_courant() == 698
+    assert capsys.readouterr().out == ""
+    assert P.attentes_abandonnees() == 0
+
+
 def test_le_nombre_de_prix_peut_diminuer_sans_perturber_la_lecture():
     """La page REMPLACE son contenu (14 vols -> 10) : seul le minimum compte."""
     page = _PageFactice([571], autres=[])
@@ -286,7 +297,7 @@ def test_la_recherche_ne_sonde_pas_les_prix_avant_le_marqueur(
 
 
 def test_les_seuils_sont_ceux_des_quatre_mesures():
-    """6 s > le plus long palier observé (4,5 s) ; 15 s de plafond. Les
+    """6 s > le plus long palier observé (4,5 s) ; 18 s de plafond (fenêtre + 11,6 s de CDG->LIM). Les
     changer demande de relire le commentaire des mesures."""
-    assert (FENETRE_STABLE_S, PLAFOND_PRIX_S) == (6.0, 15.0)
-    assert P.__dict__["attendre_prix_stables"].__kwdefaults__["plafond_s"] == 15.0
+    assert (FENETRE_STABLE_S, PLAFOND_PRIX_S) == (6.0, 18.0)
+    assert P.__dict__["attendre_prix_stables"].__kwdefaults__["plafond_s"] == 18.0
