@@ -134,16 +134,20 @@ def offres_a_afficher(final: list, n_score: int = N_SCORE_LU) -> list:
     return [f for f in final if id(f) in retenus]
 
 
-def _imprimees_sans_lecture(enrichies: list, a_afficher: list) -> list:
-    """Les offres que le rapport imprimera SANS que leur panneau ait été lu.
+def _imprimees_sans_lecture(enrichies: list) -> list:
+    """Les offres que le rapport imprimera SANS que leur panneau ait été tenté.
 
     On recalcule l'union sur le classement APRÈS enrichissement, aux tailles
-    réellement imprimées (`n_score=N_TOP_SCORE`, sans marge). Une offre
-    absente de `a_afficher` y figure uniquement si la marge a été
-    insuffisante : elle s'imprimera sans vendeur, bagage ni liens.
+    réellement imprimées (`n_score=N_TOP_SCORE`, sans marge). Une offre y est
+    « non lue » si `enrichment_stage` est vide : toute tentative, réussie ou
+    non (`ok`, `degraded:`, `partial:`, `not-pinnable:`), pose une étiquette,
+    et seule la garde de `enrich_offers_async` laisse l'offre INTACTE. On
+    ne compare surtout pas à l'offre d'avant : un panneau échoué la
+    modifie, et signalerait à tort une marge insuffisante (~20 % de panneaux
+    appauvris, même session valide).
     """
     return [o for o in offres_a_afficher(enrichies, n_score=N_TOP_SCORE)
-            if o not in a_afficher and not o.vendeur]
+            if not o.enrichment_stage and not o.vendeur]
 
 
 def enrich_with_booking_panels(final: list, request) -> list:
@@ -203,7 +207,7 @@ def enrich_with_booking_panels(final: list, request) -> list:
     lus = sum(1 for o in enriched if o.vendeur)
     # Jamais silencieux : une marge qu'on croit suffisante est la forme
     # exacte d'une dégradation silencieuse.
-    sans_lecture = _imprimees_sans_lecture(enriched, a_afficher)
+    sans_lecture = _imprimees_sans_lecture(enriched)
     if sans_lecture:
         print(f"⚠️  marge:insuffisante {len(sans_lecture)} offre(s) imprimée(s) "
               f"sans panneau lu (vendeur, bagage et liens absents) — la "

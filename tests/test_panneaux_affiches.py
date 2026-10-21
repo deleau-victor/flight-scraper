@@ -270,31 +270,69 @@ def _lancer(monkeypatch, capsys, final, rendues):
     return capsys.readouterr().out
 
 
-def test_une_marge_insuffisante_est_dite(monkeypatch, capsys):
-    """Les 45 premières sont lues et pénalisées (score +1000) : les rangs 45+,
-    non lus, remontent dans les 30 imprimés SANS vendeur. Il faut le dire."""
+def _lue(o):
+    return replace(o, vendeur="eDreams", prix_reservable=o.prix_billet,
+                   enrichment_stage="ok")
+
+
+def _echouee(o):
+    """Ce que rend une vraie panne de panneau : modifiée, sans vendeur."""
+    return replace(o, prix_reservable=o.prix_billet,
+                   enrichment_stage="panel:no-vendors")
+
+
+def _rendues(final, lues_ids, non_lue_au_rang=None, echouees=()):
+    """Les offres lues (ou échouées) sont les `lues_ids` ; une offre non lue
+    est placée au `rang` voulu par un score ajusté."""
+    sortie = []
+    for o in final:
+        if id(o) in echouees:
+            sortie.append(_echouee(o))
+        elif id(o) in lues_ids:
+            sortie.append(_lue(o))
+        else:
+            sortie.append(o)
+    return sortie
+
+
+def _final_et_lues():
     final = _classement(self_transfers=False)
-    lues = m.offres_a_afficher(final)
-    rendues = [replace(o, vendeur="eDreams", score=o.score + 1000)
-               if any(o is l for l in lues[:45]) else o for o in final]
-    rendues.sort(key=lambda o: o.score)
-    sortie = _lancer(monkeypatch, capsys, final, rendues)
-    assert "marge:insuffisante" in sortie
+    return final, {id(o) for o in m.offres_a_afficher(final)}
+
+
+def test_une_non_lue_imprimee_au_rang_10_est_dite(monkeypatch, capsys):
+    final, lues = _final_et_lues()
+    non_lue = final[10]
+    rendues = _rendues(final, lues - {id(non_lue)})
+    assert "marge:insuffisante" in _lancer(monkeypatch, capsys, final, rendues)
+
+
+def test_une_non_lue_au_rang_35_ne_declenche_rien(monkeypatch, capsys):
+    """Rang 30-44 : au-delà des 30 imprimés, donc rien ne s'imprime sans panneau.
+    Tue la variante qui recalcule l'union imprimée sur 45 rangs."""
+    final, lues = _final_et_lues()
+    hors = {id(o) for o in m.offres_a_afficher(final, n_score=30)}
+    # Au rang 35 par score ET hors des trois autres listes imprimées.
+    non_lue = next(o for o in final[30:45] if id(o) not in hors)
+    assert final.index(non_lue) >= 30
+    rendues = _rendues(final, lues - {id(non_lue)})
+    assert "marge:insuffisante" not in _lancer(
+        monkeypatch, capsys, final, rendues)
 
 
 def test_marge_suffisante_aucun_avertissement(monkeypatch, capsys):
-    final = _classement(self_transfers=False)
-    lues = m.offres_a_afficher(final)
-    rendues = [replace(o, vendeur="eDreams")
-               if any(o is l for l in lues) else o for o in final]
-    sortie = _lancer(monkeypatch, capsys, final, rendues)
-    assert "marge:insuffisante" not in sortie
+    final, lues = _final_et_lues()
+    assert "marge:insuffisante" not in _lancer(
+        monkeypatch, capsys, final, _rendues(final, lues))
 
 
-def test_un_panneau_echoue_sur_une_offre_demandee_n_est_pas_une_marge_insuffisante(
+def test_des_panneaux_echoues_ne_sont_pas_une_marge_insuffisante(
         monkeypatch, capsys):
-    """Offre censée être lue, panneau perdu : autre diagnostic (les
-    avertissements de lecture), pas celui de la marge."""
-    final = _classement(self_transfers=False)
-    sortie = _lancer(monkeypatch, capsys, final, list(final))
-    assert "marge:insuffisante" not in sortie
+    """~20 % des panneaux échouent même en session valide : l'offre revient
+    MODIFIÉE (stage posé) et sans vendeur. Autre cause, autre remède."""
+    final, lues = _final_et_lues()
+    echouees = {id(o) for o in final[:30:3]}           # 10 offres imprimées
+    rendues = _rendues(final, lues - echouees, echouees=echouees)
+    assert any(not o.vendeur and o.enrichment_stage for o in rendues[:30])
+    assert "marge:insuffisante" not in _lancer(
+        monkeypatch, capsys, final, rendues)
