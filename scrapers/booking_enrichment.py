@@ -456,58 +456,92 @@ def baggage_unknown_warning(
     )
 
 
+def ecart_equivalence(offer: FlightOffer) -> float | None:
+    """Écart relatif entre le prix de recherche et le minimum du panneau.
+
+    `prix_billet` porte le prix de recherche (celui des agences, quand le jeton
+    d'URL agit) ; `prix_reservable` est le minimum lu au panneau. Les deux
+    doivent coïncider : mesurés identiques au centime le 2026-10-21 (571 € et
+    701 €). L'équivalence est la normale, l'écart est le signal — et le MÊME
+    écart surveille deux choses sans un chargement de plus : que le jeton
+    d'URL agit toujours, et que Google a rendu l'itinéraire qu'on a classé.
+
+    Rend `None` quand l'un des deux prix manque : pas d'écart à mesurer.
+    Rend un écart en valeur absolue, rapporté au prix de recherche.
+    """
+    if offer.prix_reservable <= 0 or offer.prix_billet <= 0:
+        return None
+    return abs(offer.prix_billet - offer.prix_reservable) / offer.prix_billet
+
+
+def offre_auditable(offer: FlightOffer) -> bool:
+    """Seules les offres dont le panneau a été LU disent quelque chose.
+
+    Sans lecture, `apply_panels` recopie `prix_billet` dans `prix_reservable` :
+    l'écart vaudrait zéro par construction, et compter ces offres gonflerait
+    le taux d'équivalence. Une lecture `degraded:` (ligne vendeur perdue,
+    minimum possiblement trop haut) est déjà déclarée par son étiquette : y
+    voir en plus une rupture d'équivalence serait une fausse alarme.
+    """
+    return bool(offer.vendeur) and not offer.enrichment_stage.startswith("degraded")
+
+
+def audit_equivalence(offers: Sequence[FlightOffer]) -> tuple[int, int]:
+    """(offres auditées, dont l'écart dépasse la tolérance).
+
+    BIAIS À DIRE : depuis que le panneau n'est lu que pour les offres
+    affichées, l'échantillon est celui des offres les MOINS chères du
+    classement, pas un échantillon du classement entier. Ce n'est pas un taux
+    global, et l'appelant ne doit pas le présenter comme tel.
+    """
+    import config
+
+    ecarts = [
+        e for o in offers if offre_auditable(o)
+        if (e := ecart_equivalence(o)) is not None
+    ]
+    hors = sum(1 for e in ecarts if e > config.BOOKING_PANEL_EQUIVALENCE_TOLERANCE)
+    return len(ecarts), hors
+
+
 def price_divergence_warning(offer: FlightOffer) -> str | None:
-    """Signale un prix réservable incompatible avec le prix affiché.
+    """Signale une rupture d'équivalence entre prix de recherche et panneau.
 
-    Le prix affiché par Google correspond, dans toutes les mesures, à la ligne
-    de la compagnie dans le panneau : le minimum lui est donc toujours
-    inférieur ou égal — À CONDITION que les deux prix soient contemporains.
-    Un `prix_reservable` au-dessus du `prix_billet` a donc DEUX causes
-    plausibles, pas une seule : soit Google a rendu un autre itinéraire que
-    celui classé (même run, même instant), soit `prix_billet` vient d'un CSV
-    rechargé et a eu le temps de dériver avant que le panneau ne soit lu
+    Son but n'est pas de douter du prix : c'est de soupçonner que Google a
+    rendu un AUTRE itinéraire que celui classé — ou que le jeton d'URL
+    n'agit plus. Les deux se manifestent par le même écart, d'où un message
+    qui nomme les causes plausibles plutôt que d'en deviner une.
+
+    Une troisième cause existe quand `prix_billet` vient d'un CSV rechargé
     (`main_google_only` et `main_self_transfer_only` rechargent chacun une
-    moitié de l'offre depuis un CSV ; ce projet a mesuré +12 % de dérive en
-    2h). Le message nomme délibérément les deux plutôt que d'en deviner une —
-    distinguer laquelle s'est produite demanderait de savoir QUAND le CSV a
-    été écrit, donnée que cette fonction n'a pas.
-
-    Une remise au-delà du seuil inspire un doute voisin sur l'identité de
-    l'itinéraire (les remises mesurées plafonnent à 15,5 %), mais ce
-    raisonnement suppose lui aussi des prix contemporains : sur un chemin où
-    `prix_billet` vient d'un CSV périmé, une remise qui semble énorme peut
-    n'être qu'une hausse de prix depuis l'écriture du CSV lue à l'envers —
-    exactement le même défaut de fausse certitude que pour la branche
-    précédente. Un commentaire ne corrige pas un message lu par
-    l'utilisateur : cette branche nomme donc elle aussi ses deux causes
-    plausibles, au lieu de n'en affirmer qu'une.
+    moitié de l'offre ; ce projet a mesuré +12 % de dérive en 2h) : le prix a
+    pu bouger avant la lecture du panneau. Cette fonction ignore QUAND le CSV
+    a été écrit, donc elle la nomme aussi.
 
     On avertit sans corriger — l'offre reste classée sur ce qui a été lu.
     """
     import config
 
-    if offer.prix_reservable <= 0 or offer.prix_billet <= 0:
+    if not offre_auditable(offer):
         return None
-    if offer.prix_reservable > offer.prix_billet:
-        return (
-            f"price-above-displayed {offer.from_airport}→{offer.to_airport} "
-            f"{offer.depart_date} : réservable {offer.prix_reservable:.0f} € > "
-            f"affiché {offer.prix_billet:.0f} € — soit Google a rendu un autre "
-            f"itinéraire que celui classé, soit le prix affiché vient d'un CSV "
-            f"et n'est plus contemporain du panneau"
-        )
-    discount = (offer.prix_billet - offer.prix_reservable) / offer.prix_billet
-    if discount > config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT:
-        return (
-            f"price-implausible {offer.from_airport}→{offer.to_airport} "
-            f"{offer.depart_date} : remise de {discount * 100:.0f} % "
-            f"({offer.prix_billet:.0f} € → {offer.prix_reservable:.0f} €), "
-            f"au-delà du seuil de "
-            f"{config.BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT * 100:.0f} % — soit "
-            f"l'itinéraire rendu est douteux, soit le prix affiché vient d'un "
-            f"CSV et n'est plus contemporain du panneau"
-        )
-    return None
+    ecart = ecart_equivalence(offer)
+    if ecart is None or ecart <= config.BOOKING_PANEL_EQUIVALENCE_TOLERANCE:
+        return None
+    sens = (
+        "au-dessus du" if offer.prix_reservable > offer.prix_billet
+        else "en dessous du"
+    )
+    return (
+        f"price-equivalence {offer.from_airport}→{offer.to_airport} "
+        f"{offer.depart_date} : minimum du panneau {offer.prix_reservable:.0f} € "
+        f"{sens} prix de recherche {offer.prix_billet:.0f} € "
+        f"({ecart * 100:.0f} % d'écart, tolérance "
+        f"{config.BOOKING_PANEL_EQUIVALENCE_TOLERANCE * 100:.0f} %) — soit "
+        f"Google a rendu un autre itinéraire que celui classé, soit le jeton "
+        f"d'URL n'agit plus, soit le prix de recherche vient d'un CSV et n'est "
+        f"plus contemporain du panneau. Ouvrir le lien de l'offre pour "
+        f"trancher ; si l'écart est systématique, relire le régime en fin de run."
+    )
 
 
 #: Seul format que les parseurs de `booking_panel.py` comprennent (virgule des

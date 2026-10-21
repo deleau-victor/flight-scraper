@@ -89,9 +89,12 @@ USE_BOOKING_PANEL = True
 BOOKING_PANEL_LOCALE = "en-US"    # figée : les parseurs ne gèrent que l'en-US,
                                   # et le patch force déjà cette locale pour
                                   # éviter les variations régionales de format
-# Au-delà de ce seuil, on doute de l'identité de l'itinéraire rendu plutôt
-# que de croire à l'aubaine : les remises mesurées plafonnent à 15,5 %.
-BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT = 0.40
+# Tolérance de l'AUDIT D'ÉQUIVALENCE : écart relatif admis entre le prix de
+# recherche et le minimum du panneau avant de douter. Deux itinéraires mesurés
+# (2026-10-21) donnent un écart nul au centime ; cette valeur n'est PAS une
+# mesure, c'est une marge pour laisser vivre un écart faible (arrondi, quelques
+# euros) sans crier. À resserrer ou élargir selon le taux que rapporte le run.
+BOOKING_PANEL_EQUIVALENCE_TOLERANCE = 0.05
 
 # ============ FICHIERS ============
 DATA_DIR = "data"

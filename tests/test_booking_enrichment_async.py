@@ -89,7 +89,8 @@ async def test_a_round_trip_offer_takes_two_fetches():
     """Épinglage puis panneau : deux fetchs, zéro clic."""
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=outbound_segments_field(OUT_LEG)),
+        offer(segments=outbound_segments_field(OUT_LEG),
+              prix_billet=571.0),   # équivalence : la normale
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
@@ -105,7 +106,7 @@ async def test_a_one_way_ticket_takes_a_single_fetch():
     fetch = _router({"/booking?": PANEL_HTML})
     enriched, warnings = await enrich_offer_async(
         offer(segments=self_transfer_segments_field([[LOOP_LEG]]),
-              self_transfer=True, **CDG_CDG),
+              self_transfer=True, prix_billet=571.0, **CDG_CDG),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
@@ -531,80 +532,6 @@ def test_baggage_unknown_warning_is_silent_on_a_known_allowance():
     assert baggage_unknown_warning(offer(), [panel]) is None
 
 
-def test_price_divergence_warns_when_bookable_exceeds_displayed():
-    # Structurellement impossible : Google a rendu un AUTRE itineraire.
-    from scrapers.booking_enrichment import price_divergence_warning
-
-    warning = price_divergence_warning(
-        offer(prix_billet=676.0, prix_reservable=900.0))
-    assert warning is not None
-    assert "900" in warning
-
-
-def test_price_divergence_above_displayed_names_both_possible_causes():
-    """Revue post-Task 11 : un réservable au-dessus de l'affiché a DEUX causes
-    plausibles (autre itinéraire rendu par Google, OU prix affiché périmé
-    venant d'un CSV rechargé) — pas une seule. L'ancien message n'en
-    affirmait qu'une (« Google a probablement rendu un autre itinéraire »),
-    ce qui mentait sur `main_google_only`/`main_self_transfer_only`, dont la
-    moitié rechargée depuis un CSV peut diverger par pure dérive temporelle.
-    On pin le préfixe stable et les deux causes, pas la prose complète : le
-    message peut être reformulé plus tard sans casser ce test, mais revenir
-    à l'ancienne formulation à une seule cause doit le faire échouer."""
-    from scrapers.booking_enrichment import price_divergence_warning
-
-    warning = price_divergence_warning(
-        offer(prix_billet=676.0, prix_reservable=900.0))
-    assert warning.startswith("price-above-displayed")
-    assert "900" in warning and "676" in warning
-    assert "CSV" in warning
-    assert "itinéraire" in warning
-
-
-def test_price_divergence_warns_on_an_implausible_discount():
-    from scrapers.booking_enrichment import price_divergence_warning
-
-    assert price_divergence_warning(
-        offer(prix_billet=676.0, prix_reservable=100.0)) is not None
-
-
-def test_price_divergence_implausible_names_both_possible_causes():
-    """Fix round 2 : même traitement que `price-above-displayed` (round 1).
-
-    L'ancien message affirmait une seule cause (« itinéraire rendu douteux »)
-    pour une remise au-delà du seuil, alors qu'un run partiellement rechargé
-    depuis un CSV (`main_google_only`/`main_self_transfer_only`) peut
-    produire la même remise apparente par pure hausse de prix depuis
-    l'écriture du CSV — un commentaire de docstring ne corrige pas un
-    message lu par l'utilisateur. On pin le préfixe stable et les deux
-    causes, pas la prose complète : revenir à l'ancienne formulation à une
-    seule cause doit faire échouer ce test."""
-    from scrapers.booking_enrichment import price_divergence_warning
-
-    warning = price_divergence_warning(
-        offer(prix_billet=676.0, prix_reservable=100.0))
-    assert warning.startswith("price-implausible")
-    assert "676" in warning and "100" in warning
-    assert "CSV" in warning
-    assert "itinéraire" in warning
-
-
-def test_price_divergence_is_silent_on_a_measured_discount():
-    # 15,5 % est la remise la plus forte reellement mesuree : elle ne doit
-    # surtout pas declencher d avertissement.
-    from scrapers.booking_enrichment import price_divergence_warning
-
-    assert price_divergence_warning(
-        offer(prix_billet=676.0, prix_reservable=571.0)) is None
-
-
-def test_price_divergence_is_silent_without_enrichment():
-    from scrapers.booking_enrichment import price_divergence_warning
-
-    assert price_divergence_warning(
-        offer(prix_billet=676.0, prix_reservable=0.0)) is None
-
-
 async def test_enrich_offer_reports_an_unknown_allowance():
     from scrapers.booking_panel import PANEL_READY  # noqa: F401
 
@@ -743,7 +670,8 @@ async def test_a_partial_read_carries_one_aggregate_stage_not_the_causes():
 async def test_a_fully_read_offer_is_ok():
     fetch = _router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML})
     enriched, warnings = await enrich_offer_async(
-        offer(segments=outbound_segments_field(OUT_LEG)),
+        offer(segments=outbound_segments_field(OUT_LEG),
+              prix_billet=571.0),   # équivalence : la normale
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )

@@ -225,6 +225,7 @@ def enrich_with_booking_panels(final: list, request) -> list:
     demandes = len(a_afficher)
     print(f"💳 {lus}/{demandes} panneaux lus pour les {demandes} offres "
           f"affichées (sur {len(final)} classées)")
+    _rapporter_equivalence(enriched)
     # Le TAUX de gabarits appauvris, et seulement s'il y en a eu. C'est la
     # seule forme interprétable : « 3 sur 25 » se lit comme de la variance
     # — mesurée à ~20 % avec une session valide — là où l'ancien
@@ -274,6 +275,31 @@ def enrich_with_booking_panels(final: list, request) -> list:
     if postes:
         print(f"📉 plancher : {', '.join(postes)}")
     return enriched
+
+
+def _rapporter_equivalence(enrichies: list) -> None:
+    """Dit combien de panneaux lus coïncident avec le prix de recherche.
+
+    Le taux porte son dénominateur ET son biais : les panneaux lus sont ceux
+    des offres AFFICHÉES, donc les moins chères. Ce n'est pas un taux du
+    classement entier, et la ligne le dit plutôt que de laisser le croire.
+    """
+    from scrapers.booking_enrichment import audit_equivalence
+
+    auditees, hors = audit_equivalence(enrichies)
+    if not auditees:
+        return
+    if hors:
+        print(f"🔎 équivalence : {hors}/{auditees} panneau(x) lu(s) hors "
+              f"tolérance entre minimum du panneau et prix de recherche — "
+              f"lire les price-equivalence ci-dessus ; si la plupart des "
+              f"panneaux s'écartent, soupçonner le jeton d'URL avant "
+              f"l'itinéraire. Échantillon biaisé : offres affichées, donc "
+              f"les moins chères, pas le classement entier.")
+    else:
+        print(f"🔎 équivalence : {auditees}/{auditees} panneaux lus coïncident "
+              f"avec le prix de recherche. Échantillon biaisé : offres "
+              f"affichées, donc les moins chères, pas le classement entier.")
 
 
 def _run_phase1_then_phase2(request) -> list:
