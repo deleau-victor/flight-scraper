@@ -290,7 +290,15 @@ async def _test_route_async(
     progress: "PrefilterProgress",
     test_dates: list[date],
 ):
+    """Rend `(dep, arr, dates valides, causes des exceptions)`.
+
+    Les deux issues d'une sonde sont DISTINCTES : « aucun vol » est un
+    résultat (la route est peut-être morte), une exception est une absence
+    de résultat (on n'a pas pu savoir). Les confondre, c'est mémoriser sept
+    jours une panne comme si c'était une propriété de la route.
+    """
     valid_dates = []
+    erreurs: list[str] = []
 
     async with semaphore:
         for test_date in test_dates:
@@ -312,14 +320,14 @@ async def _test_route_async(
                 if result and result.flights and len(result.flights) > 0:
                     valid_dates.append(test_date)
                     success = True
-            except Exception:
-                pass
+            except Exception as exc:
+                erreurs.append(type(exc).__name__)
 
             duration = time.perf_counter() - t0
             await progress.record(success=success, duration=duration)
             await asyncio.sleep(1)
 
-    return (from_ap, to_ap, valid_dates)
+    return (from_ap, to_ap, valid_dates, erreurs)
 
 
 async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dict:
@@ -391,7 +399,17 @@ async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dic
     print()
 
     tested_zones_detail = []  # (dep, arr, [(start, end), ...]) pour affichage groupé
-    for (dep, arr, valid_dates) in results_async:
+    non_testees = []  # (dep, arr, causes) : toutes les sondes ont levé
+    for (dep, arr, valid_dates, erreurs) in results_async:
+        if erreurs and len(erreurs) == len(test_dates):
+            # « On n'a pas pu tester » n'est pas « la route est morte » : rien
+            # n'est écrit dans le cache de validité (TTL de 7 jours), sinon
+            # une panne passagère — profil absent, session expirée, réseau —
+            # se lirait pendant une semaine comme 16 routes mortes. En
+            # mémoire elle est absente du résultat (« … » dans la matrice,
+            # jamais « ❌ morte »), donc non scannée pour CE run seulement.
+            non_testees.append((dep, arr, erreurs))
+            continue
         is_valid = len(valid_dates) > 0
         hot_zones = (
             _compute_hot_zones(valid_dates, request.departure_from,
@@ -413,7 +431,16 @@ async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dic
         if hot_zones:
             tested_zones_detail.append((dep, arr, hot_zones, len(valid_dates), len(test_dates)))
 
-    _save_validity(validity)
+    if len(non_testees) < len(results_async):
+        _save_validity(validity)
+    if non_testees:
+        causes = sorted({c for _, _, cs in non_testees for c in cs})
+        console.print(
+            f"\n[bold red]⚠️  {len(non_testees)} route(s) NON TESTÉES "
+            f"(toutes leurs sondes ont levé : {', '.join(causes)}) — "
+            f"écartées pour ce run, non mémorisées : le prochain run les "
+            f"retestera. Ce ne sont pas des routes mortes ; vérifier le "
+            f"profil connecté (check_profil.py) et le réseau.[/]")
 
     # Matrice finale (toutes les routes, cachées + nouvellement testées)
     valid_count = sum(1 for v in cached_routes.values() if v["is_valid"])

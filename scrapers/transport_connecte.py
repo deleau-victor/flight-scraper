@@ -28,6 +28,25 @@ from scrapers.charge import compter_chargement
 #: au scraper de le faire à chaque passe.
 PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
 
+
+def raison_profil_inutilisable() -> str | None:
+    """Pourquoi aucun profil connecté n'est utilisable, ou `None` s'il l'est.
+
+    UNE seule source du diagnostic : le garde-fou de tête de run, le refus
+    de la recherche et la sonde de session disaient chacun la même chose
+    avec leur propre test, et pouvaient diverger. Ne fait que regarder
+    l'environnement et le disque — jamais de réseau.
+    """
+    profil = os.environ.get(PROFIL_ENV)
+    if not profil:
+        return (f"aucun profil Firefox connecté ({PROFIL_ENV} absent). Sans "
+                f"session Google, les prix d'agences n'apparaissent pas et "
+                f"les prix compagnie seraient rendus sans le dire.")
+    if not os.path.isdir(profil):
+        return (f"le profil Firefox « {profil} » ({PROFIL_ENV}) n'est pas "
+                f"un répertoire.")
+    return None
+
 #: Délai de navigation (`goto`, `reload`) de tout ce qui charge une page
 #: Google dans ce transport : le panneau ET les recherches. Une seule valeur,
 #: parce que les deux tournent sur le même Firefox à copie de profil, et que

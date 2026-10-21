@@ -17,6 +17,28 @@ from reporting import print_final_report
 from scrapers import charge
 
 
+def _exiger_profil() -> None:
+    """ABORTE le run si aucun profil Firefox connecté n'est utilisable.
+
+    À appeler en TÊTE de tout mode qui touche le réseau, avant la première
+    dépense. Sans profil, chaque recherche lève ; le préfiltrage, qui
+    mémorisait ces échecs comme « route morte », écrivait seize routes
+    mortes dans un cache de sept jours que les runs suivants, profil
+    correctement posé, subissaient. `controler_session` diagnostique la même
+    chose mais se contente de le dire : ici on refuse.
+    """
+    from scrapers.transport_connecte import raison_profil_inutilisable
+
+    raison = raison_profil_inutilisable()
+    if raison:
+        import cli
+
+        print(f"❌ Run refusé avant toute dépense réseau : {raison} "
+              f"Préparer le profil (copier_profil.py, puis check_profil.py).",
+              file=sys.stderr)
+        sys.exit(cli.EXIT_PROFIL)
+
+
 def _controler_session(phase: str) -> None:
     """Constate la session Google avant `phase` et déclare l'origine des prix.
 
@@ -342,6 +364,7 @@ def _run_phase1_then_phase2(request) -> list:
 
 def main(request):
     """Run complet : Phase 1 calendar → Phase 2 fast-flights → self-transfer → ranking"""
+    _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
 
     if USE_CALENDAR_PHASE:
@@ -370,6 +393,7 @@ def main(request):
 
 def main_legacy(request):
     """Pipeline legacy : skip Phase 1, fast-flights sur toutes les combinaisons."""
+    _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
     _controler_session("la recherche Google")
     google_results = run_google_flights_scraper(request)
@@ -388,6 +412,7 @@ def main_legacy(request):
 
 def main_calendar_only(request):
     """Phase 1 seule. Dump CSV des cellules brutes (debug / scouting)."""
+    _exiger_profil()
     import csv
     from prefilter import prefilter_routes_async
     from scrapers.calendar_picker_scraper import run_calendar_picker_scraper_async
@@ -420,6 +445,7 @@ def main_calendar_only(request):
 
 
 def main_google_only(request):
+    _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
 
     if USE_CALENDAR_PHASE:
@@ -453,6 +479,7 @@ def main_google_only(request):
 
 
 def main_self_transfer_only(request):
+    _exiger_profil()
     google_results = load_flights_from_csv(GOOGLE_FLIGHTS_CSV)
     if not google_results:
         print("❌ Pas de CSV Google Flights, lance d'abord le run complet ou --google-only")
@@ -511,6 +538,7 @@ def main_clear_cache():
 
 
 def main_force_prefilter(request):
+    _exiger_profil()
     from prefilter import prefilter_routes
     _controler_session("le préfiltrage")
     prefilter_routes(request, force_refresh=True)
@@ -518,6 +546,7 @@ def main_force_prefilter(request):
 
 def main_discover_hubs(request):
     """Phase 0 seule : affiche les hubs calculés et ce qui les motive."""
+    _exiger_profil()
     from scrapers.hub_discovery import discover_hubs
     _controler_session("la découverte de hubs")
     discover_hubs(request)
@@ -525,6 +554,7 @@ def main_discover_hubs(request):
 
 def main_force_hubs(request):
     """Recalcule les hubs en ignorant le cache."""
+    _exiger_profil()
     from scrapers.hub_discovery import discover_hubs
     _controler_session("la découverte de hubs")
     discover_hubs(request, force_refresh=True)

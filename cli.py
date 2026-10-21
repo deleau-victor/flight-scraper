@@ -27,6 +27,9 @@ EXIT_INVALID = 2
 #: doit repartir vers l'utilisateur, une requête non servie redeviendra
 #: servable après une livraison, sans qu'il ait rien à corriger.
 EXIT_UNSUPPORTED = 3
+#: Run réseau refusé faute de profil Firefox connecté utilisable. Distinct
+#: des deux autres : la requête est bonne, c'est l'environnement qui manque.
+EXIT_PROFIL = 4
 
 _fenetre_passee_annoncee = False
 _volume_annonce = False

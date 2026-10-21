@@ -26,6 +26,7 @@ import fast_flights.flights_impl as fl_impl
 from scrapers import prix
 from scrapers.transport_connecte import (
     NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
+    raison_profil_inutilisable,
 )
 
 
@@ -185,12 +186,12 @@ async def controler_session(phase: str) -> str:
     la direction dangereuse, un prix compagnie se faisant passer pour un prix
     d'agence.
     """
-    profil = os.environ.get(PROFIL_ENV)
-    if not profil or not os.path.isdir(profil):
+    raison = raison_profil_inutilisable()
+    if raison:
         _noter_regime(prix.COMPAGNIE, phase=phase,
-                      detail=f"{PROFIL_ENV} absent ou invalide : aucune "
-                             f"session à constater.")
+                      detail=f"aucune session à constater : {raison}")
         return regime_courant()
+    profil = os.environ[PROFIL_ENV]
     try:
         url = await _sonder_session(profil)
     except Exception as exc:
@@ -224,19 +225,10 @@ def patch_fast_flights_timeout(
         # affaire. Un repli silencieux rendrait des prix compagnie sans le
         # dire — une hausse invisible de ~100 € par ligne, indiscernable
         # d'une hausse du marché.
-        profil = os.environ.get(PROFIL_ENV)
-        if not profil:
-            raise RuntimeError(
-                f"Recherche refusée : aucun profil Firefox connecté "
-                f"({PROFIL_ENV} absent). Sans session Google, les prix "
-                f"d'agences n'apparaissent pas et les prix compagnie "
-                f"seraient rendus sans le dire."
-            )
-        if not os.path.isdir(profil):
-            raise RuntimeError(
-                f"Recherche refusée : le profil Firefox « {profil} » "
-                f"({PROFIL_ENV}) n'est pas un répertoire."
-            )
+        raison = raison_profil_inutilisable()
+        if raison:
+            raise RuntimeError(f"Recherche refusée : {raison}")
+        profil = os.environ[PROFIL_ENV]
 
         # Les deux ensemble, ou rien : le jeton seul fait passer 157 vols à
         # 11 sans améliorer un prix, la session seule rend les prix compagnie.
