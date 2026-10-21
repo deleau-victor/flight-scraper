@@ -374,7 +374,8 @@ def test_enrich_with_booking_panels_reads_its_config_by_attribute(monkeypatch):
 
     seen = {}
 
-    async def fake_enrich_offers_async(offers, *, locale, requirement):
+    async def fake_enrich_offers_async(offers, *, locale, requirement,
+                                       a_afficher=None):
         # `top_n` a disparu : la coupe n'existe plus, et une doublure qui
         # l'exigerait encore réintroduirait la contrainte par le test.
         seen["locale"] = locale
@@ -387,7 +388,8 @@ def test_enrich_with_booking_panels_reads_its_config_by_attribute(monkeypatch):
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )
 
-    main.enrich_with_booking_panels(["offer"], requete_aller_retour())
+    main.enrich_with_booking_panels(
+        [_offre_min(500.0)], requete_aller_retour())
 
     assert seen["locale"] == "xx-XX"
 
@@ -415,7 +417,8 @@ def test_enrich_with_booking_panels_marks_exception_warnings_distinctly(
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )
 
-    main.enrich_with_booking_panels(["offer"], requete_aller_retour())
+    main.enrich_with_booking_panels(
+        [_offre_min(500.0)], requete_aller_retour())
 
     out = capsys.readouterr().out
     assert "❌ offer:exception:RuntimeError" in out
@@ -453,9 +456,10 @@ def test_enrich_with_booking_panels_survives_a_validation_error(monkeypatch, cap
         booking_enrichment, "enrich_offers_async", fake_enrich_offers_async
     )
 
-    result = main.enrich_with_booking_panels(["offer"], requete_aller_retour())
+    final = [_offre_min(500.0)]
+    result = main.enrich_with_booking_panels(final, requete_aller_retour())
 
-    assert result == ["offer"]
+    assert result == final
     assert "BOOKING_PANEL_LOCALE inconnu" in capsys.readouterr().out
 
 

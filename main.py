@@ -90,6 +90,43 @@ def resolve_hubs(request) -> list[str]:
     return discover_hubs(request)
 
 
+# Les tailles des listes que `reporting.py` imprime. Dupliquées ici parce que
+# le calcul de « quoi afficher » appartient à `main`, pas à l'afficheur ; un
+# test les compare aux valeurs par défaut de `reporting` pour qu'elles ne
+# dérivent pas en silence.
+N_TOP_SCORE = 30
+N_TOP_PRIX = 15
+N_TOP_RAPIDES = 10
+N_SELF_TRANSFER = 10
+
+
+def offres_a_afficher(final: list) -> list:
+    """L'UNION, dédupliquée, de ce que `print_final_report` imprime.
+
+    Ce sont ces offres, et elles seules, dont le panneau vaut d'être lu : il
+    donne le vendeur, la franchise bagage et les liens, que le rapport
+    affiche. Le classement, lui, ne dépend plus du panneau.
+
+    Calculée sur le classement tel qu'il arrive (prix de recherche), donc
+    avant que la pénalité bagage ne le remue : une offre qui n'entre dans un
+    top qu'après cette pénalité s'imprimera sans vendeur.
+    """
+    from reporting import _prix_retenu
+
+    listes = [
+        final[:N_TOP_SCORE],
+        sorted(final, key=_prix_retenu)[:N_TOP_PRIX],
+        sorted((f for f in final if f.duree_min > 0),
+               key=lambda f: f.duree_min)[:N_TOP_RAPIDES],
+        sorted((f for f in final if f.self_transfer),
+               key=_prix_retenu)[:N_SELF_TRANSFER],
+    ]
+    # Par identité : on part de `final`, et les listes en tirent leurs
+    # éléments. Ordre du classement conservé.
+    retenus = {id(f) for liste in listes for f in liste}
+    return [f for f in final if id(f) in retenus]
+
+
 def enrich_with_booking_panels(final: list, request) -> list:
     """Reclasse les finalistes sur le prix réservable.
 
@@ -112,11 +149,13 @@ def enrich_with_booking_panels(final: list, request) -> list:
     if not config.USE_BOOKING_PANEL:
         return final
 
+    a_afficher = offres_a_afficher(final)
     try:
         enriched, warnings = asyncio.run(enrich_offers_async(
             final,
             locale=config.BOOKING_PANEL_LOCALE,
             requirement=request.baggage,
+            a_afficher=a_afficher,
         ))
     except ValueError as e:
         # I2 — `_validate_before_spending_network` échoue AVANT le premier
@@ -150,10 +189,11 @@ def enrich_with_booking_panels(final: list, request) -> list:
         print("⚠️  Aucun panneau de réservation lisible → classement sur les "
               "prix affichés par Google (remise OTA non appliquée).")
         return enriched
-    # Toutes les offres sont désormais enrichies : le
-    # dénominateur est le classement entier, non une coupe.
-    demandes = len(final)
-    print(f"💳 {lus}/{demandes} offres enrichies du prix réservable")
+    # Le dénominateur est ce qu'on a DEMANDÉ de lire : les offres que le
+    # rapport imprime. Les autres sont classées sur leur prix de recherche.
+    demandes = len(a_afficher)
+    print(f"💳 {lus}/{demandes} panneaux lus pour les {demandes} offres "
+          f"affichées (sur {len(final)} classées)")
     # Le TAUX de gabarits appauvris, et seulement s'il y en a eu. C'est la
     # seule forme interprétable : « 3 sur 25 » se lit comme de la variance
     # — mesurée à ~20 % avec une session valide — là où l'ancien

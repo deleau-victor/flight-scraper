@@ -553,8 +553,19 @@ def lectures_evitees() -> int:
 async def enrich_offers_async(
     offers: Sequence[FlightOffer], *, locale: str,
     requirement: str, fetch=fetch_html_async, throttle: Throttle = _real_throttle,
+    a_afficher: Sequence[FlightOffer] | None = None,
 ) -> tuple[list[FlightOffer], list[str]]:
     """Enrichit les finalistes et les reclasse sur le prix réservable.
+
+    `a_afficher` : les offres dont le panneau est RÉELLEMENT lu. Le prix
+    d'agence arrive désormais avec la recherche, donc le panneau ne sert
+    plus à classer — seulement au vendeur, à la franchise bagage et aux
+    liens, soit à ce que le rapport imprime. Les autres offres restent dans
+    le classement et concourent normalement, sur leur prix de recherche ;
+    on ne fait que ne pas charger leur page (chaque chargement coûte au
+    compte Google connecté). `None` garde l'ancien comportement : tout lire.
+    L'appartenance se juge à l'ÉGALITÉ, pas à l'identité : une copie de
+    l'offre doit rester lue, sinon la lecture s'éteindrait sans bruit.
 
     Ne rend QUE les offres enrichies : mélanger des prix affichés et des prix
     réservables dans un même tableau rendrait le classement malhonnête.
@@ -576,6 +587,10 @@ async def enrich_offers_async(
     warnings: list[str] = []
 
     async def one(offer: FlightOffer):
+        if a_afficher is not None and offer not in a_afficher:
+            # Pas de panneau, pas de fetch, pas de throttle : l'offre
+            # passe telle quelle, avec son prix de recherche.
+            return offer, ()
         async with semaphore:
             # La temporisation elle-même est désormais dans
             # `enrich_offer_async`, AVANT CHAQUE fetch (I3) — un aller-retour
