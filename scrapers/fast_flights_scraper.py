@@ -458,6 +458,30 @@ async def process_combo(
     await tracker.record(line=line, kind=kind, success=success, duration=elapsed)
 
 
+def ligne_correspondances_autonomes(results) -> str:
+    """Dit si le motif a reconnu quelque chose — la seule preuve qu'il sert.
+
+    Zéro MÉRITE une ligne : c'est exactement ce que donnerait un motif faux
+    (ou un libellé rangé dans un autre champ que `name`), et dans ce cas ces
+    offres redeviennent des vols ordinaires, sans pénalité ni mise en garde.
+    Le silence ne distinguerait pas « Google n'en montre pas » de « on ne les
+    reconnaît pas ». Retirer le cas zéro, ou toute la ligne, une fois le motif
+    confirmé par un run réel.
+    """
+    noms = sorted({o.compagnies for o in results
+                   if o.source == SOURCE_GOOGLE_SELF_TRANSFER})
+    if not noms:
+        return ("🔀 Aucune offre Google à billets séparés reconnue : si Google "
+                "en affiche (relevé fr : « Correspondance autonome »), le motif "
+                "est à corriger — voir MOTIF_CORRESPONDANCE_AUTONOME")
+    return (f"🔀 Offres Google à billets séparés reconnues "
+            f"(source {SOURCE_GOOGLE_SELF_TRANSFER}) : "
+            f"{len([o for o in results if o.source == SOURCE_GOOGLE_SELF_TRANSFER])}"
+            f" — libellés : {', '.join(noms[:3])}. Motif encore à confirmer : "
+            f"comparer à ce que Google affiche, puis lever la réserve sur "
+            f"MOTIF_CORRESPONDANCE_AUTONOME")
+
+
 async def run_google_flights_scraper_async(
     request,
     combos_override: list | None = None,
@@ -535,6 +559,7 @@ async def run_google_flights_scraper_async(
         f"📊 Stats : 📦 {tracker.from_cache} cache | 🌐 {tracker.from_network} réseau | "
         f"⚠️  {tracker.empty} vides | ❌ {tracker.errors} erreurs"
     )
+    print(ligne_correspondances_autonomes(results))
 
     return results
 

@@ -175,3 +175,36 @@ def test_process_combo_classe_avec_la_penalite_avant_de_couper(monkeypatch):
         _vol(name="Avianca", price="700"),
     ], top=1)
     assert [o.compagnies for o in out] == ["Avianca"]
+
+
+# ─── la ligne de diagnostic : un motif faux ne doit pas passer inaperçu ───
+
+from scrapers.fast_flights_scraper import ligne_correspondances_autonomes
+
+
+def test_zero_reconnue_nomme_la_constante_a_corriger():
+    ligne = ligne_correspondances_autonomes([_offre(name="Avianca")])
+    assert "Aucune" in ligne
+    assert "MOTIF_CORRESPONDANCE_AUTONOME" in ligne
+
+
+def test_reconnues_dit_lesquelles_et_reste_a_confirmer():
+    ligne = ligne_correspondances_autonomes([
+        _offre(name="Correspondance autonome"), _offre(name="Avianca")])
+    assert "Correspondance autonome" in ligne
+    assert "Avianca" not in ligne
+    assert "à confirmer" in ligne and "MOTIF_CORRESPONDANCE_AUTONOME" in ligne
+    assert ": 1 " in ligne
+
+
+def test_la_ligne_est_imprimee_en_fin_de_run(monkeypatch, capsys):
+    """Le montage : le run imprime la ligne, pas seulement la fonction."""
+    res = SimpleNamespace(flights=[_vol(name="Correspondance autonome")],
+                          current_price="typical")
+    monkeypatch.setattr(ffs, "USE_CACHE", True)
+    monkeypatch.setattr(ffs, "get_round_trip_cache", lambda *a, **k: res)
+    monkeypatch.setattr(ffs, "cache_stats", lambda *a, **k: None)
+    out = asyncio.run(ffs.run_google_flights_scraper_async(
+        _Requete(), combos_override=[(D1, D2, 24, "ORY", "LIM")]))
+    assert len(out) == 1
+    assert "billets séparés reconnues" in capsys.readouterr().out
