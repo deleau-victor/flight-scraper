@@ -95,12 +95,19 @@ def resolve_hubs(request) -> list[str]:
 # test les compare aux valeurs par défaut de `reporting` pour qu'elles ne
 # dérivent pas en silence.
 N_TOP_SCORE = 30
+# La liste par score est lue sur 45 rangs, pas 30 : c'est une MARGE contre un
+# déplacement de rang, pas une taille d'affichage. La pénalité bagage ne
+# s'applique qu'aux offres lues, donc elle ne peut que les faire reculer, et
+# une offre non lue remonte alors dans les 30 imprimés. 15 rangs couvrent
+# largement ce que la pénalité peut provoquer. Une marge peut un jour être
+# insuffisante : `enrich_with_booking_panels` le DIT (cf. `_imprimees_sans_lecture`).
+N_SCORE_LU = 45
 N_TOP_PRIX = 15
 N_TOP_RAPIDES = 10
 N_SELF_TRANSFER = 10
 
 
-def offres_a_afficher(final: list) -> list:
+def offres_a_afficher(final: list, n_score: int = N_SCORE_LU) -> list:
     """L'UNION, dédupliquée, de ce que `print_final_report` imprime.
 
     Ce sont ces offres, et elles seules, dont le panneau vaut d'être lu : il
@@ -114,7 +121,7 @@ def offres_a_afficher(final: list) -> list:
     from reporting import _prix_retenu
 
     listes = [
-        final[:N_TOP_SCORE],
+        final[:n_score],
         sorted(final, key=_prix_retenu)[:N_TOP_PRIX],
         sorted((f for f in final if f.duree_min > 0),
                key=lambda f: f.duree_min)[:N_TOP_RAPIDES],
@@ -125,6 +132,18 @@ def offres_a_afficher(final: list) -> list:
     # éléments. Ordre du classement conservé.
     retenus = {id(f) for liste in listes for f in liste}
     return [f for f in final if id(f) in retenus]
+
+
+def _imprimees_sans_lecture(enrichies: list, a_afficher: list) -> list:
+    """Les offres que le rapport imprimera SANS que leur panneau ait été lu.
+
+    On recalcule l'union sur le classement APRÈS enrichissement, aux tailles
+    réellement imprimées (`n_score=N_TOP_SCORE`, sans marge). Une offre
+    absente de `a_afficher` y figure uniquement si la marge a été
+    insuffisante : elle s'imprimera sans vendeur, bagage ni liens.
+    """
+    return [o for o in offres_a_afficher(enrichies, n_score=N_TOP_SCORE)
+            if o not in a_afficher and not o.vendeur]
 
 
 def enrich_with_booking_panels(final: list, request) -> list:
@@ -182,6 +201,14 @@ def enrich_with_booking_panels(final: list, request) -> list:
     # l'afficher annoncerait « 55/25 offres enrichies ». C'est `vendeur` qui
     # atteste qu'un panneau a réellement été lu.
     lus = sum(1 for o in enriched if o.vendeur)
+    # Jamais silencieux : une marge qu'on croit suffisante est la forme
+    # exacte d'une dégradation silencieuse.
+    sans_lecture = _imprimees_sans_lecture(enriched, a_afficher)
+    if sans_lecture:
+        print(f"⚠️  marge:insuffisante {len(sans_lecture)} offre(s) imprimée(s) "
+              f"sans panneau lu (vendeur, bagage et liens absents) — la "
+              f"pénalité bagage a déplacé le classement au-delà des "
+              f"{N_SCORE_LU} rangs lus ; élargir N_SCORE_LU.")
     if not lus:
         # `if not enriched` ne pouvait plus l'attraper : la liste n'est
         # désormais jamais vide quand `final` ne l'est pas, donc un run à

@@ -142,7 +142,7 @@ def test_les_tailles_de_main_sont_celles_de_reporting():
 def test_a_afficher_est_l_union_dedupliquee_des_quatre_listes():
     final = _classement()
     attendu = set()
-    attendu |= {id(f) for f in final[:30]}
+    attendu |= {id(f) for f in final[:45]}
     attendu |= {id(f) for f in sorted(final, key=lambda f: f.prix_billet)[:15]}
     attendu |= {id(f) for f in sorted(final, key=lambda f: f.duree_min)[:10]}
     attendu |= {id(f) for f in sorted(
@@ -151,7 +151,7 @@ def test_a_afficher_est_l_union_dedupliquee_des_quatre_listes():
     res = m.offres_a_afficher(final)
     assert {id(f) for f in res} == attendu
     assert len(res) == len(attendu)                 # dédupliquée
-    assert 30 < len(res) < len(final)               # l'union, pas une liste
+    assert 45 < len(res) < len(final)               # l'union, pas une liste
 
 
 def test_une_duree_inconnue_n_entre_pas_dans_les_plus_rapides():
@@ -247,3 +247,54 @@ def test_le_compteur_a_pour_denominateur_les_panneaux_demandes(
         final, type("R", (), {"baggage": "checked"})())
     demandees = len(m.offres_a_afficher(final))
     assert f"💳 3/{demandees} " in capsys.readouterr().out
+
+
+def test_la_liste_par_score_est_lue_sur_45_rangs_et_s_imprime_sur_30():
+    assert m.N_SCORE_LU == 45 and m.N_TOP_SCORE == 30
+    final = _classement()
+    res = m.offres_a_afficher(final)
+    assert all(any(f is r for r in res) for f in final[:45])
+    # Sans marge on retrouve ce que le rapport imprime.
+    assert len(m.offres_a_afficher(final, n_score=30)) < len(res)
+
+
+def _lancer(monkeypatch, capsys, final, rendues):
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+
+    async def faux(offres, **kw):
+        return rendues, []
+    monkeypatch.setattr(
+        "scrapers.booking_enrichment.enrich_offers_async", faux)
+    m.enrich_with_booking_panels(
+        final, type("R", (), {"baggage": "checked"})())
+    return capsys.readouterr().out
+
+
+def test_une_marge_insuffisante_est_dite(monkeypatch, capsys):
+    """Les 45 premières sont lues et pénalisées (score +1000) : les rangs 45+,
+    non lus, remontent dans les 30 imprimés SANS vendeur. Il faut le dire."""
+    final = _classement(self_transfers=False)
+    lues = m.offres_a_afficher(final)
+    rendues = [replace(o, vendeur="eDreams", score=o.score + 1000)
+               if any(o is l for l in lues[:45]) else o for o in final]
+    rendues.sort(key=lambda o: o.score)
+    sortie = _lancer(monkeypatch, capsys, final, rendues)
+    assert "marge:insuffisante" in sortie
+
+
+def test_marge_suffisante_aucun_avertissement(monkeypatch, capsys):
+    final = _classement(self_transfers=False)
+    lues = m.offres_a_afficher(final)
+    rendues = [replace(o, vendeur="eDreams")
+               if any(o is l for l in lues) else o for o in final]
+    sortie = _lancer(monkeypatch, capsys, final, rendues)
+    assert "marge:insuffisante" not in sortie
+
+
+def test_un_panneau_echoue_sur_une_offre_demandee_n_est_pas_une_marge_insuffisante(
+        monkeypatch, capsys):
+    """Offre censée être lue, panneau perdu : autre diagnostic (les
+    avertissements de lecture), pas celui de la marge."""
+    final = _classement(self_transfers=False)
+    sortie = _lancer(monkeypatch, capsys, final, list(final))
+    assert "marge:insuffisante" not in sortie
