@@ -79,6 +79,8 @@ def color_stops(n: int) -> Text:
 def source_badge(source: str) -> Text:
     if source == "google_flights":
         return Text("🛫 GF", style="cyan")
+    if source == "google_self_transfer":
+        return Text("🔀 GF-ST", style="magenta")
     if source == "self_transfer":
         return Text("🔀 ST", style="magenta")
     return Text(source, style="dim")

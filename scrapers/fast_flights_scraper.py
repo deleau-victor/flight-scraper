@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+import re
 import time
 from collections import deque
 from datetime import date
@@ -250,6 +251,40 @@ async def search_with_retry_async(
     raise last_error
 
 
+#: Source des offres que GOOGLE construit lui-même en deux billets séparés.
+SOURCE_GOOGLE_SELF_TRANSFER = "google_self_transfer"
+
+#: Motif qui reconnaît, dans le champ `name` d'un vol, une offre à billets
+#: séparés construite par Google. À CONFIRMER — NE PAS LIRE COMME UNE CERTITUDE.
+#:
+#: Observé (2026-10-21, ORY→LIM, une seule fois) : « Correspondance autonome »,
+#: en locale FRANÇAISE. Les recherches de production tournent en `hl=en`, où
+#: la forme sera différente ; elle n'a jamais été vue. Les alternatives
+#: anglaises ci-dessous sont des formes PLAUSIBLES, pas des formes mesurées.
+#: Reste aussi à vérifier que le libellé arrive bien dans `name` et non dans un
+#: autre champ du vol : cela demande une capture de page que nous ne pouvons
+#: pas faire aujourd'hui. Le run d'intégration tranche — remède si le motif
+#: ne reconnaît rien alors que Google en montre : relever le libellé en `hl=en`
+#: sur une offre à 701 € ORY→LIM et l'ajouter ici.
+#:
+#: Sans casse. Le jour où le motif rate, ces offres redeviennent des vols
+#: ordinaires : sans pénalité self-transfer et sans mise en garde au panneau.
+MOTIF_CORRESPONDANCE_AUTONOME = re.compile(
+    r"correspondance\s+autonome"
+    r"|self[\s-]*transfer"
+    r"|self[\s-]*connect"
+    r"|separate\s+tickets?"
+    r"|billets?\s+s[ée]par[ée]s?",
+    re.IGNORECASE,
+)
+
+
+def est_correspondance_autonome(f) -> bool:
+    """Vrai si Google annonce ce vol comme un montage à billets séparés."""
+    name = getattr(f, "name", None)
+    return isinstance(name, str) and bool(MOTIF_CORRESPONDANCE_AUTONOME.search(name))
+
+
 def flight_to_offer(
     f, date_aller, date_retour, duration, 
     dep, arrival, current_price,
@@ -277,8 +312,13 @@ def flight_to_offer(
     # l'attribut. Dictionnaire vide = aucun fait, ce qui est exact.
     facts_field = format_segment_facts(getattr(f, "segment_facts", {}) or {})
 
+    # Un montage à billets séparés se paie comme les nôtres : sans la
+    # pénalité, il devancerait de SELF_TRANSFER_PENALTY nos propres
+    # constructions, qui sont le même genre d'itinéraire.
+    auto = est_correspondance_autonome(f)
+
     return FlightOffer(
-        source="google_flights",
+        source=SOURCE_GOOGLE_SELF_TRANSFER if auto else "google_flights",
         depart_date=date_aller.isoformat(),
         depart_jour=date_aller.strftime("%a"),
         retour_date=date_retour.isoformat(),
@@ -297,11 +337,11 @@ def flight_to_offer(
         arrivee_h=getattr(f, 'arrival', ''),
         j_plus=getattr(f, 'arrival_time_ahead', ''),
         is_best=getattr(f, 'is_best', False),
-        self_transfer=False,
+        self_transfer=auto,
         tendance=current_price or "",
         segments=segments_field,
         segments_facts=facts_field,
-        score=calculate_score(prix, duree_min, nb_escales, self_transfer=False),
+        score=calculate_score(prix, duree_min, nb_escales, self_transfer=auto),
         # Un vol relu du cache porte l'origine de son ENTRÉE ; un vol frais,
         # celle du run en cours.
         origine_prix=getattr(f, "origine_prix", "") or origine_courante(),
@@ -384,6 +424,7 @@ async def process_combo(
                 parse_price(f.price),
                 parse_duration_to_minutes(f.duration),
                 int(f.stops) if str(f.stops).isdigit() else 0,
+                self_transfer=est_correspondance_autonome(f),
             ))
 
             offers_to_add = [
