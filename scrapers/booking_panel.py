@@ -28,12 +28,18 @@ import base64
 import json
 import os
 import re
-import shutil
-import tempfile
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from selectolax.lexbor import LexborHTMLParser
+
+from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
+    _HORS_SESSION,
+    _VERROUS,
+    PROFIL_ENV,
+    _copie_de_travail,
+    contexte_connecte,
+)
 
 # `utils` n'importe que `config` : aucun cycle possible ici.
 from utils import extract_layover_codes
@@ -1600,13 +1606,6 @@ async def _await_panel(
     await wait(budget_ms)
 
 
-#: Chemin d'un profil Firefox portant une session Google. Une variable
-#: d'environnement, pas une constante du dépôt : ce profil porte une session
-#: VIVANTE, donc il vit dehors, et le préparer reste un geste manuel — copier
-#: un profil en cours d'utilisation est intrinsèquement racé, et ce n'est pas
-#: au scraper de le faire à chaque passe.
-PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
-
 #: Les cookies de consentement RGPD. Sans eux, /booking redirige vers
 #: consent.google.com et le panneau n'existe jamais — mesuré : 0 ligne
 #: vendeur, et l'URL finale part sur consent.google.com/m.
@@ -1782,48 +1781,6 @@ def _session_inoperante(html: str) -> bool:
     return LexborHTMLParser(html).css_first("div.UUyzUc") is not None
 
 
-#: Ce que la copie de travail NE reprend PAS, mesuré sur le profil réel du
-#: 2026-10-17 (41,5 Mo au total) et non deviné :
-#:
-#:   startupCache  16,3 Mo │ cache2         9,5 Mo
-#:   places        5,2 Mo  │ favicons       5,2 Mo
-#:
-#: soit 36,7 Mo de cache, d'historique et de favicons qui ne portent
-#: aucune session. Ce qui reste — cookies, préférences, certificats — tient
-#: sous 5 Mo, ce qui rend abordable une copie par contexte.
-#:
-#: `logins.*` est écarté pour une raison de SÛRETÉ et non de taille : une
-#: session portée par cookie n'a aucun besoin du magasin de mots de passe,
-#: et le copier en déposerait un exemplaire dans /tmp à chaque contexte.
-#: `key4.db` et `cert9.db` restent, eux : Firefox s'en sert pour déchiffrer
-#: des valeurs de cookies, donc les écarter casserait la session même.
-#:
-#: C'est une liste de REFUS et non d'autorisation, délibérément : oublier
-#: un cache coûte des octets, oublier un fichier de session coûte le
-#: login — l'erreur par défaut doit pencher du côté qui ne casse rien.
-_HORS_SESSION = (
-    "cache2", "startupCache", "shader-cache", "thumbnails", "minidumps",
-    "crashes", "datareporting", "saved-telemetry-pings", "weave",
-    "bookmarkbackups", "sessionstore-backups",
-    # Historique et favicons : 10,5 Mo mesurés, zéro valeur de session.
-    # Les suffixes `-wal` et `-shm` de SQLite doivent suivre, sans quoi la
-    # copie emporterait un journal sans sa base.
-    "places.sqlite*", "favicons.sqlite*",
-    # Mots de passe enregistrés — voir la note de sûreté ci-dessus.
-    "logins.db", "logins.json", "logins-backup.json",
-    # L'empreinte de version. Un profil préparé depuis un Firefox système
-    # plus récent que celui qu'embarque Playwright fait échouer le
-    # lancement sur « This profile was last used with a newer version of
-    # this application » — un message qui ne nomme ni cookie ni session,
-    # donc qui se diagnostique mal. Firefox régénère ce fichier.
-    "compatibility.ini",
-)
-
-#: Les verrous de Firefox. Recopiés tels quels, ils reproduiraient dans
-#: CHAQUE exemplaire le blocage qu'on cherche justement à lever.
-_VERROUS = ("lock", ".parentlock", "parent.lock")
-
-
 def _cause_courte(message: str) -> str:
     """La première ligne ACTIONNABLE de `str(exception)`.
 
@@ -1849,39 +1806,6 @@ def _cause_courte(message: str) -> str:
     return "(sans message)"
 
 
-def _copie_de_travail(profil: str, cible: str) -> str:
-    """Sème en `cible` une copie privée et inscriptible de `profil`.
-
-    Pourquoi copier plutôt qu'ouvrir le profil directement — les deux
-    raisons ont été mesurées sur le run du 2026-10-17 :
-
-    1. `launch_persistent_context` prend un verrou EXCLUSIF sur le
-       répertoire. Quatre workers sur un profil partagé, et trois
-       contextes sur quatre échouent sur « Firefox is already running ».
-       Vingt-cinq occurrences dans ce run, vingt-trois panneaux perdus.
-    2. Il ÉCRIT dans le répertoire. Le profil préparé par l'utilisateur
-       était passé de 7 fichiers à 51, et de quelques Mo à 41. Un profil
-       de référence doit rester une source, pas devenir un plan de
-       travail.
-
-    `symlinks=True` est load-bearing : le verrou de Firefox est un lien
-    vers `hôte:+pid` qui ne résout nulle part, et suivre les liens ferait
-    échouer la copie sur ce lien pendant au lieu de le recopier.
-    """
-    shutil.copytree(
-        profil, cible, symlinks=True, dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(*_HORS_SESSION),
-    )
-    for nom in _VERROUS:
-        chemin = os.path.join(cible, nom)
-        # `islink` d'ABORD, et non `exists` seul : un lien pendant est
-        # bien présent alors qu'`exists` rend False. Ne tester qu'`exists`
-        # laisserait passer exactement le verrou qu'on a mesuré.
-        if os.path.islink(chemin) or os.path.exists(chemin):
-            os.unlink(chemin)
-    return cible
-
-
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
@@ -1902,78 +1826,54 @@ async def fetch_html_async(url: str, ready: str) -> str:
     Chromium.
     """
     from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-    from playwright.async_api import async_playwright
-    from playwright_stealth import Stealth
 
     profil = _choisir_profil(
         os.environ.get(PROFIL_ENV), est_repertoire=os.path.isdir)
-    stealth = Stealth()
-    # `TemporaryDirectory` est un gestionnaire SYNCHRONE : il ne peut pas
-    # figurer dans le même `async with` que `async_playwright`. Il enveloppe
-    # donc, et il n'est là que pour le cas anonyme — un profil persistant
-    # exige un répertoire, même quand on ne veut rien y conserver.
-    with tempfile.TemporaryDirectory() as neuf:
-        # Le profil configuré est une SOURCE : chaque contexte travaille
-        # sur sa propre copie. Sans ça, les contextes parallèles se
-        # disputent un verrou exclusif et le profil de référence dérive —
-        # voir `_copie_de_travail`.
-        travail = (
-            _copie_de_travail(profil, os.path.join(neuf, "profil"))
-            if profil else neuf
-        )
-        async with async_playwright() as p:
-            context = await p.firefox.launch_persistent_context(
-                travail, headless=True,
-                locale="en-US", timezone_id="Europe/Paris",
-                viewport={"width": 1920, "height": 1080},
+    # Copie privée, furtif et fermeture : `contexte_connecte`.
+    async with contexte_connecte(profil) as context:
+        # Injectés dans TOUS les cas, pas seulement en anonyme. Un
+        # profil préparé les porte normalement, mais un profil
+        # incomplet — ou périmé au point de les avoir perdus —
+        # partirait sur consent.google.com et le panneau n'existerait
+        # jamais : panne obscure là où deux cookies la suppriment.
+        # Réécrire un consentement déjà accordé par une valeur
+        # équivalente est sans effet.
+        await context.add_cookies(list(CONSENTEMENT))
+        page = await context.new_page()
+        await page.goto(url, timeout=45000)
+        try:
+            await _await_panel(
+                wait=lambda ms: page.locator(ready).first.wait_for(
+                    timeout=ms),
+                reload_page=lambda: page.reload(timeout=45000),
             )
-            try:
-                await stealth.apply_stealth_async(context)
-                # Injectés dans TOUS les cas, pas seulement en anonyme. Un
-                # profil préparé les porte normalement, mais un profil
-                # incomplet — ou périmé au point de les avoir perdus —
-                # partirait sur consent.google.com et le panneau n'existerait
-                # jamais : panne obscure là où deux cookies la suppriment.
-                # Réécrire un consentement déjà accordé par une valeur
-                # équivalente est sans effet.
-                await context.add_cookies(list(CONSENTEMENT))
-                page = await context.new_page()
-                await page.goto(url, timeout=45000)
-                try:
-                    await _await_panel(
-                        wait=lambda ms: page.locator(ready).first.wait_for(
-                            timeout=ms),
-                        reload_page=lambda: page.reload(timeout=45000),
-                    )
-                except PlaywrightTimeoutError as e:
-                    # Même tag `panel:exception:TimeoutError` pour trois pannes
-                    # différentes (cf. diagnose_timeout) : on enrichit le message
-                    # de l'exception EXISTANTE plutôt que d'en lever une autre —
-                    # `type(e).__name__` doit rester "TimeoutError" à l'identique.
-                    # L'enrichissement lui-même peut échouer (I5, cf.
-                    # _enrich_timeout_diagnostic) : il ne doit alors pas le faire
-                    # à la place de `e`.
-                    await _enrich_timeout_diagnostic(e, page.content)
-                    raise
-                html = await page.content()
-                # Un profil présent dont la session ne porte plus est la
-                # seule panne de ce transport qui ne lève ni ne manque
-                # rien : on la nomme ici, où l'on sait encore qu'un profil
-                # a été demandé.
-                # Le gabarit pauvre n'est PAS compté ici. Ce transport
-                # voit des tentatives ; le compte s'exprime en LECTURES,
-                # et seul `fetch_panel_async` connaît l'issue d'une
-                # lecture. Compter par tentative triplait le nombre sur un
-                # panneau durablement pauvre, et `main` dit « ne soupçonner
-                # la session que si ce nombre approche les N lectures
-                # demandées » — un compte gonflé peut dépasser son propre
-                # dénominateur et rallumer le voyant collé que
-                # `_warn_session_inoperante` a été réécrit pour éteindre.
-                if profil is not None and _session_inoperante(html):
-                    _annoncer_session_inoperante()
-                return html
-            finally:
-                await context.close()
+        except PlaywrightTimeoutError as e:
+            # Même tag `panel:exception:TimeoutError` pour trois pannes
+            # différentes (cf. diagnose_timeout) : on enrichit le message
+            # de l'exception EXISTANTE plutôt que d'en lever une autre —
+            # `type(e).__name__` doit rester "TimeoutError" à l'identique.
+            # L'enrichissement lui-même peut échouer (I5, cf.
+            # _enrich_timeout_diagnostic) : il ne doit alors pas le faire
+            # à la place de `e`.
+            await _enrich_timeout_diagnostic(e, page.content)
+            raise
+        html = await page.content()
+        # Un profil présent dont la session ne porte plus est la
+        # seule panne de ce transport qui ne lève ni ne manque
+        # rien : on la nomme ici, où l'on sait encore qu'un profil
+        # a été demandé.
+        # Le gabarit pauvre n'est PAS compté ici. Ce transport
+        # voit des tentatives ; le compte s'exprime en LECTURES,
+        # et seul `fetch_panel_async` connaît l'issue d'une
+        # lecture. Compter par tentative triplait le nombre sur un
+        # panneau durablement pauvre, et `main` dit « ne soupçonner
+        # la session que si ce nombre approche les N lectures
+        # demandées » — un compte gonflé peut dépasser son propre
+        # dénominateur et rallumer le voyant collé que
+        # `_warn_session_inoperante` a été réécrit pour éteindre.
+        if profil is not None and _session_inoperante(html):
+            _annoncer_session_inoperante()
+        return html
 
 
 # Sixième drapeau du module, et d'une autre famille que les cinq du blob ds:1

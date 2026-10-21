@@ -1,0 +1,152 @@
+"""Le transport connecté : Firefox, profil Google copié, furtif appliqué.
+
+Les prix des agences n'apparaissent qu'avec une session ET un jeton d'URL ;
+ce module est la moitié « session », partagée entre le panneau de
+réservation et les recherches de vols. Le copier-coller de la copie de
+profil, du verrou exclusif et du furtif ferait diverger les deux transports
+en silence — d'où cette extraction.
+
+`_copie_de_travail`, `_HORS_SESSION`, `_VERROUS` et `PROFIL_ENV` vivent ici
+et non dans `booking_panel` : celui-ci importe ce module, et l'inverse
+formerait un cycle. `booking_panel` les ré-exporte.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from contextlib import asynccontextmanager
+
+
+#: Chemin d'un profil Firefox portant une session Google. Une variable
+#: d'environnement, pas une constante du dépôt : ce profil porte une session
+#: VIVANTE, donc il vit dehors, et le préparer reste un geste manuel — copier
+#: un profil en cours d'utilisation est intrinsèquement racé, et ce n'est pas
+#: au scraper de le faire à chaque passe.
+PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
+
+#: Ce que la copie de travail NE reprend PAS, mesuré sur le profil réel du
+#: 2026-10-17 (41,5 Mo au total) et non deviné :
+#:
+#:   startupCache  16,3 Mo │ cache2         9,5 Mo
+#:   places        5,2 Mo  │ favicons       5,2 Mo
+#:
+#: soit 36,7 Mo de cache, d'historique et de favicons qui ne portent
+#: aucune session. Ce qui reste — cookies, préférences, certificats — tient
+#: sous 5 Mo, ce qui rend abordable une copie par contexte.
+#:
+#: `logins.*` est écarté pour une raison de SÛRETÉ et non de taille : une
+#: session portée par cookie n'a aucun besoin du magasin de mots de passe,
+#: et le copier en déposerait un exemplaire dans /tmp à chaque contexte.
+#: `key4.db` et `cert9.db` restent, eux : Firefox s'en sert pour déchiffrer
+#: des valeurs de cookies, donc les écarter casserait la session même.
+#:
+#: C'est une liste de REFUS et non d'autorisation, délibérément : oublier
+#: un cache coûte des octets, oublier un fichier de session coûte le
+#: login — l'erreur par défaut doit pencher du côté qui ne casse rien.
+_HORS_SESSION = (
+    "cache2", "startupCache", "shader-cache", "thumbnails", "minidumps",
+    "crashes", "datareporting", "saved-telemetry-pings", "weave",
+    "bookmarkbackups", "sessionstore-backups",
+    # Historique et favicons : 10,5 Mo mesurés, zéro valeur de session.
+    # Les suffixes `-wal` et `-shm` de SQLite doivent suivre, sans quoi la
+    # copie emporterait un journal sans sa base.
+    "places.sqlite*", "favicons.sqlite*",
+    # Mots de passe enregistrés — voir la note de sûreté ci-dessus.
+    "logins.db", "logins.json", "logins-backup.json",
+    # L'empreinte de version. Un profil préparé depuis un Firefox système
+    # plus récent que celui qu'embarque Playwright fait échouer le
+    # lancement sur « This profile was last used with a newer version of
+    # this application » — un message qui ne nomme ni cookie ni session,
+    # donc qui se diagnostique mal. Firefox régénère ce fichier.
+    "compatibility.ini",
+)
+
+#: Les verrous de Firefox. Recopiés tels quels, ils reproduiraient dans
+#: CHAQUE exemplaire le blocage qu'on cherche justement à lever.
+_VERROUS = ("lock", ".parentlock", "parent.lock")
+
+
+def _copie_de_travail(profil: str, cible: str) -> str:
+    """Sème en `cible` une copie privée et inscriptible de `profil`.
+
+    Pourquoi copier plutôt qu'ouvrir le profil directement — les deux
+    raisons ont été mesurées sur le run du 2026-10-17 :
+
+    1. `launch_persistent_context` prend un verrou EXCLUSIF sur le
+       répertoire. Quatre workers sur un profil partagé, et trois
+       contextes sur quatre échouent sur « Firefox is already running ».
+       Vingt-cinq occurrences dans ce run, vingt-trois panneaux perdus.
+    2. Il ÉCRIT dans le répertoire. Le profil préparé par l'utilisateur
+       était passé de 7 fichiers à 51, et de quelques Mo à 41. Un profil
+       de référence doit rester une source, pas devenir un plan de
+       travail.
+
+    `symlinks=True` est load-bearing : le verrou de Firefox est un lien
+    vers `hôte:+pid` qui ne résout nulle part, et suivre les liens ferait
+    échouer la copie sur ce lien pendant au lieu de le recopier.
+    """
+    shutil.copytree(
+        profil, cible, symlinks=True, dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns(*_HORS_SESSION),
+    )
+    for nom in _VERROUS:
+        chemin = os.path.join(cible, nom)
+        # `islink` d'ABORD, et non `exists` seul : un lien pendant est
+        # bien présent alors qu'`exists` rend False. Ne tester qu'`exists`
+        # laisserait passer exactement le verrou qu'on a mesuré.
+        if os.path.islink(chemin) or os.path.exists(chemin):
+            os.unlink(chemin)
+    return cible
+
+
+async def _lancer(p, travail: str):
+    """Lance Firefox sur le répertoire `travail` (indirection de test)."""
+    return await p.firefox.launch_persistent_context(
+        travail, headless=True,
+        locale="en-US", timezone_id="Europe/Paris",
+        viewport={"width": 1920, "height": 1080},
+    )
+
+
+async def _appliquer_furtif(context) -> None:
+    """Applique `playwright-stealth` au CONTEXTE (indirection de test).
+
+    Load-bearing, pas décoratif : `navigator.webdriver` passe à `False`, et
+    c'est la moitié de l'interaction qui fait apparaître les prix des
+    agences. Sans lui, Google sert des prix compagnie.
+    """
+    from playwright_stealth import Stealth
+
+    await Stealth().apply_stealth_async(context)
+
+
+@asynccontextmanager
+async def contexte_connecte(profil: str | None):
+    """Rend un contexte Playwright Firefox, furtif appliqué, puis le ferme.
+
+    `profil` est une SOURCE : le contexte travaille sur sa propre copie
+    privée, supprimée à la sortie — voir `_copie_de_travail`. `None` donne
+    un contexte anonyme sur un répertoire vide (un profil persistant exige
+    un répertoire, même quand on ne veut rien y conserver).
+
+    Ni `user_agent` ni `--disable-blink-features` : `REALISTIC_UA` est un UA
+    Chrome, incohérent avec Gecko, et le flag est propre à Chromium.
+    """
+    from playwright.async_api import async_playwright
+
+    # `TemporaryDirectory` est SYNCHRONE : il enveloppe `async_playwright`
+    # au lieu de partager son `async with`.
+    with tempfile.TemporaryDirectory() as neuf:
+        travail = (
+            _copie_de_travail(profil, os.path.join(neuf, "profil"))
+            if profil else neuf
+        )
+        async with async_playwright() as p:
+            context = await _lancer(p, travail)
+            try:
+                await _appliquer_furtif(context)
+                yield context
+            finally:
+                await context.close()
