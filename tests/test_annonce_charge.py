@@ -1,6 +1,6 @@
 """L'estimation de charge AVANT dépense, et les repères du rapport.
 
-Le vrai compte en régime stable est ~213, pas 166 : le préfiltrage (192 pages
+Le vrai compte en régime stable est ~204, pas 166 : le préfiltrage (192 pages
 tous les 7 jours) et les sondes de hubs (~315 à l'expiration) passent par le
 compte connecté. `main` sait si ces caches sont chauds ; il l'annonce donc
 AVANT la dépense. Aucun test ne touche le réseau.
@@ -40,9 +40,10 @@ def _prefiltre_chaud():
 
 # ---------- les repères ----------
 
-def test_le_run_chaud_vaut_166_et_le_repere_stable_213():
+def test_le_run_chaud_vaut_166_et_le_repere_stable_204():
     assert RUN_CHAUD == 166 == sum(PAGES_PAR_PHASE.values())
-    assert RUN_STABLE == 213 and SONDES_HUBS == 315
+    assert RUN_STABLE == 204 and SONDES_HUBS == 315
+    assert round(166 + 192 / 7 + 315 / 30) == RUN_STABLE
     assert RUN_CHAUD < RUN_STABLE < BUDGET_PAR_RUN
 
 
@@ -59,7 +60,7 @@ def test_le_rapport_de_fin_donne_les_deux_reperes(capsys):
     capsys.readouterr()
     main._rapporter_charge()
     sortie = capsys.readouterr().out
-    assert "~166" in sortie and "~213" in sortie
+    assert "~166" in sortie and "~204" in sortie
     assert "10 chargements" in sortie
 
 
@@ -110,7 +111,7 @@ def test_l_annonce_nomme_le_total_et_le_froid(capsys):
     annoncer(tuple(PAGES_PAR_PHASE), prefiltre=192)
     sortie = " ".join(capsys.readouterr().out.split())
     assert "~358 pages" in sortie and "préfiltre froid : 192" in sortie
-    assert "~166" in sortie and "~213" in sortie
+    assert "~166" in sortie and "~204" in sortie
 
 
 def test_l_annonce_d_un_run_chaud_ne_parle_pas_de_froid(capsys):

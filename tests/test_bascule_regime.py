@@ -146,7 +146,7 @@ def test_le_rapport_de_fin_dit_le_regime_meme_sans_bascule():
 
 def test_le_rapport_de_fin_d_un_run_riche_le_dit():
     _noter_regime("ota")
-    assert "agence" in rapport_regime()
+    assert "agence" in rapport_regime(panneaux_audites=1)
 
 
 def test_le_rapport_de_fin_apres_bascule_compte_les_bascules():
@@ -614,11 +614,23 @@ def test_un_run_mort_des_le_depart_le_dit_au_debut_et_a_la_fin(
     assert "Régime de prix en fin de run : compagnie" in sortie
 
 
+def _classement_audite(monkeypatch):
+    """Un classement dont un panneau a été lu et concorde : la preuve de prix
+    sans laquelle le certificat n'est plus délivré."""
+    import main
+    from tests.test_audit_equivalence import _offre
+
+    monkeypatch.setattr(main, "aggregate_and_rank",
+                        lambda *a, **k: [_offre(571.0, 571.0,
+                                                origine_prix="ota")])
+
+
 def test_un_run_riche_le_dit_en_fin_de_run(monkeypatch, capsys, evenements):
     import main
 
     monkeypatch.setattr(ffp, "controler_session", controler_session)
     _sonde(monkeypatch, VIVANTE)
+    _classement_audite(monkeypatch)
     main.main_legacy(requete_aller_retour())
     assert "agence sur tout le run" in capsys.readouterr().out
 
@@ -670,5 +682,6 @@ def test_un_run_dont_la_cloture_est_vivante_dit_agence(
 
     monkeypatch.setattr(ffp, "controler_session", controler_session)
     _sonde(monkeypatch, VIVANTE)
+    _classement_audite(monkeypatch)
     main.main_legacy(requete_aller_retour())
     assert "agence sur tout le run" in capsys.readouterr().out

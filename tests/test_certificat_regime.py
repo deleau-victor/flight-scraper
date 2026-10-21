@@ -75,7 +75,34 @@ def session_vivante(monkeypatch):
 
 def test_sans_contre_indication_le_certificat_est_delivre(session_vivante):
     assert CERTIFICAT in rapport_regime(lignes_hors_agence=0,
-                                        equivalence_hors=0)
+                                        equivalence_hors=0,
+                                        panneaux_audites=1)
+
+
+def test_sans_aucun_panneau_audite_le_certificat_n_est_pas_delivre(
+        session_vivante):
+    """Rien ne contredit, mais rien ne prouve : pas de preuve côté prix."""
+    ligne = rapport_regime(lignes_hors_agence=0, equivalence_hors=0,
+                           panneaux_audites=0)
+    assert CERTIFICAT not in ligne
+    assert "session vivante à chaque frontière" in ligne
+    assert "prix non vérifiés" in ligne and "aucun panneau audité" in ligne
+
+
+@pytest.mark.parametrize("final", [[], None])
+def test_un_run_sans_panneau_lu_ne_certifie_pas(
+        capsys, run_vivant, final):
+    """Montage : le vrai `_rapporter_regime`, classement vide ou inconnu."""
+    main._rapporter_regime(final)
+    assert CERTIFICAT not in capsys.readouterr().out
+
+
+def test_un_run_dont_les_lignes_n_ont_pas_de_panneau_ne_certifie_pas(
+        capsys, run_vivant):
+    """Toutes étiquetées agence, mais aucune lue au panneau (`vendeur` vide)."""
+    main._rapporter_regime([_offre(500.0, 500.0, vendeur="",
+                                   origine_prix="ota")] * 3)
+    assert CERTIFICAT not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("hors_agence", [1, 27])

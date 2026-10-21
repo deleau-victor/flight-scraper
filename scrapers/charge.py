@@ -11,10 +11,12 @@ Les REPÈRES, tous mesurés ou dérivés de TTL du dépôt :
 
   * ~166 : le run à préfiltre ET hubs chauds (2 calendrier, 29 phase 2,
     105 tronçons, ~30 panneaux) ;
-  * ~213 : le run en régime STABLE, moyenne lissée. Le préfiltrage (192
+  * ~204 : le run en régime STABLE, moyenne lissée. Le préfiltrage (192
     pages tous les 7 jours) et les sondes de hubs (~315 à l'expiration du
-    cache) passent eux aussi par le compte connecté ; les oublier faisait
-    sous-estimer le coût réel de plus d'un quart ;
+    cache de 30 jours) passent eux aussi par le compte connecté : on les
+    amortit au rythme d'un run par jour, soit 166 + 192/7 (27) + 315/30
+    (10,5) = ~204. Un amortissement ne s'additionne PAS à son propre poste ;
+    c'est le calcul du régime stable, pas celui d'un démarrage à froid ;
   * 192 + 166 = 358 un jour de préfiltre froid, 673 si les hubs expirent le
     même jour. Ces jours-là sont ANNONCÉS avant la dépense (`annoncer`).
 
@@ -42,11 +44,14 @@ RUN_CHAUD = sum(PAGES_PAR_PHASE.values())
 #: Sondes de découverte de hubs quand leur cache (30 j) a expiré. Estimation
 #: d'ordre de grandeur : le compte exact dépend des passerelles trouvées.
 SONDES_HUBS = 315
-#: Le run en régime stable, caches rechargés à leur cadence (7 j / 30 j).
-RUN_STABLE = 213
+#: Le run en régime stable : 166 + 192/7 (préfiltre, TTL `ROUTE_VALIDITY_TTL_DAYS`
+#: = 7) + 315/30 (hubs, TTL `HUB_DISCOVERY_TTL_DAYS` = 30), un run par jour.
+#: 192 = 16 routes x 12 dates (`prefilter.TEST_DATES_PER_ROUTE`) ; 166 = somme
+#: de `PAGES_PAR_PHASE` ; 315 = estimation d'ordre de grandeur des sondes.
+RUN_STABLE = 204
 
 #: Au-delà, le run est anormalement lourd pour le compte. Entre le run stable
-#: (~213) et le run pathologique mesuré (636), avec de la marge pour un
+#: (~204) et le run pathologique mesuré (636), avec de la marge pour un
 #: voyage plus large que d'ordinaire. Un préfiltre ou des hubs froids,
 #: annoncés avant la dépense, RELÈVENT ce budget (cf. `budget`) : ils ne sont
 #: pas une dérive.

@@ -153,7 +153,8 @@ def _noter_regime(regime: str, *, phase: str = "", detail: str = "") -> None:
 
 
 def rapport_regime(*, lignes_hors_agence: int | None = 0,
-                   equivalence_hors: int = 0) -> str:
+                   equivalence_hors: int = 0,
+                   panneaux_audites: int = 0) -> str:
     """Une ligne de fin de run : le régime sous lequel il s'est terminé.
 
     Vide si le run n'a jamais constaté de régime (modes sans réseau).
@@ -167,7 +168,10 @@ def rapport_regime(*, lignes_hors_agence: int | None = 0,
       * une ligne du classement n'est pas au prix d'agence
         (`lignes_hors_agence` : `compagnie` ou origine absente), ou que
         le classement n'est pas connu (`None`) ;
-      * l'audit d'équivalence a signalé quoi que ce soit (`equivalence_hors`).
+      * l'audit d'équivalence a signalé quoi que ce soit (`equivalence_hors`) ;
+      * aucun panneau n'a été audité (`panneaux_audites` < 1) : sans un
+        panneau lu ET concordant avec le prix de recherche, rien ne prouve
+        côté prix, et le silence vaut mieux que l'affirmation.
 
     Faute de preuve, la ligne dit ce qui est SU — la session — et non ce qui
     ne l'est pas. Un certificat de conformité faux est pire qu'un silence.
@@ -184,6 +188,9 @@ def rapport_regime(*, lignes_hors_agence: int | None = 0,
         if equivalence_hors:
             motifs.append(f"l'audit d'équivalence a signalé "
                           f"{equivalence_hors} panneau(x) hors tolérance")
+        if not motifs and panneaux_audites < 1:
+            motifs.append("aucun panneau audité (lu et comparé au prix de "
+                          "recherche)")
         if not motifs:
             return "💳 Régime de prix : agence sur tout le run."
         return ("💳 Régime de prix : session vivante à chaque frontière, "

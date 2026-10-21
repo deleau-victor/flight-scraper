@@ -95,15 +95,16 @@ def _rapporter_regime(final=None) -> None:
     # « agence » sans ce contrôle.
     _controler_session("la fin du run")
     if final is None:
-        hors_agence, equivalence_hors = None, 0
+        hors_agence, equivalence_hors, auditees = None, 0, 0
     else:
         agence, compagnie, inconnue = _rapporter_origines(final)
         hors_agence = compagnie + inconnue
         from scrapers.booking_enrichment import audit_equivalence
 
-        equivalence_hors = audit_equivalence(final)[1]
+        auditees, equivalence_hors = audit_equivalence(final)
     ligne = fast_flights_patch.rapport_regime(
-        lignes_hors_agence=hors_agence, equivalence_hors=equivalence_hors)
+        lignes_hors_agence=hors_agence, equivalence_hors=equivalence_hors,
+        panneaux_audites=auditees)
     if ligne:
         print(ligne)
     _rapporter_charge()
@@ -157,9 +158,9 @@ def _bilan_de_run(avec_regime: bool = True):
 def _rapporter_charge() -> None:
     """Dit en fin de run ce qu'il a coûté au compte Google en chargements.
 
-    Le nombre porte son repère : « 213 » seul ne dit rien, « 213 sur un budget
+    Le nombre porte son repère : « 204 » seul ne dit rien, « 204 sur un budget
     de 250 » dit qu'il reste de la marge. Les repères sont ceux de
-    `scrapers.charge` : ~166 à caches chauds, ~213 en régime stable (le
+    `scrapers.charge` : ~166 à caches chauds, ~204 en régime stable (le
     préfiltrage et les hubs passent eux aussi par le compte connecté).
     Muet sans réseau (zéro chargement).
     """
