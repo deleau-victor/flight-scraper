@@ -5,6 +5,7 @@ import fast_flights_patch  # noqa: F401  — DOIT être en premier (monkey-patch
 import asyncio
 import os
 import sys
+from contextlib import contextmanager
 from config import (
     GOOGLE_FLIGHTS_CSV, SELF_TRANSFER_CSV, FINAL_RANKING_CSV, DATA_DIR,
     USE_CALENDAR_PHASE, TOP_COMBOS_PHASE2,
@@ -106,6 +107,47 @@ def _rapporter_regime(final=None) -> None:
     if ligne:
         print(ligne)
     _rapporter_charge()
+
+
+class _Bilan:
+    """Ce que le run sait de lui-même au moment de se rapporter."""
+
+    def __init__(self, avec_regime: bool):
+        self.final = None          # le classement, tant qu'il n'existe pas
+        self._avec_regime = avec_regime
+        self._rapporte = False
+
+    def rapporter(self) -> None:
+        """Rapporte régime et charge, UNE fois. Le chemin normal l'appelle
+        lui-même AVANT d'imprimer les tables (la mise en garde qui les
+        invalide doit les précéder) ; sinon la sortie du bloc s'en charge."""
+        if self._rapporte:
+            return
+        self._rapporte = True
+        if self._avec_regime:
+            _rapporter_regime(self.final)
+        else:
+            _rapporter_charge()
+
+
+@contextmanager
+def _bilan_de_run(avec_regime: bool = True):
+    """Garantit le rapport de charge et de régime, y compris sur une exception.
+
+    Un run qui meurt en route ne rapportait ni charge ni régime — or c'est le
+    run pathologique qui a le plus de chances de mourir en route, et c'est de
+    celui-là qu'il faut connaître la dépense. Un échec du rapport lui-même ne
+    masque jamais l'exception d'origine.
+    """
+    bilan = _Bilan(avec_regime)
+    try:
+        yield bilan
+    finally:
+        try:
+            bilan.rapporter()
+        except Exception as exc:
+            print(f"⚠️  rapport de fin de run impossible "
+                  f"({type(exc).__name__}: {exc}).")
 
 
 def _rapporter_charge() -> None:
@@ -409,47 +451,51 @@ def main(request):
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
 
-    if USE_CALENDAR_PHASE:
-        google_results = _run_phase1_then_phase2(request)
-    else:
-        _controler_session("la recherche Google")
-        google_results = run_google_flights_scraper(request)
+    with _bilan_de_run() as bilan:
+        if USE_CALENDAR_PHASE:
+            google_results = _run_phase1_then_phase2(request)
+        else:
+            _controler_session("la recherche Google")
+            google_results = run_google_flights_scraper(request)
 
-    save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
-    print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
+        save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
+        print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
 
-    self_transfer_results = _run_self_transfer(google_results, request)
-    save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
-    print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
+        self_transfer_results = _run_self_transfer(google_results, request)
+        save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
+        print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
-    final = aggregate_and_rank(
-        google_results, self_transfer_results, request)
-    final = enrich_with_booking_panels(final, request)
-    save_flights_to_csv(final, FINAL_RANKING_CSV)
-    print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
+        final = aggregate_and_rank(
+            google_results, self_transfer_results, request)
+        final = enrich_with_booking_panels(final, request)
+        bilan.final = final
+        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
-    print_final_report(final)
-    _rapporter_regime(final)
-    print(f"\n\n✅ Terminé. CSVs disponibles dans {DATA_DIR}/")
+        bilan.rapporter()
+        print_final_report(final)
+        print(f"\n\n✅ Terminé. CSVs disponibles dans {DATA_DIR}/")
 
 
 def main_legacy(request):
     """Pipeline legacy : skip Phase 1, fast-flights sur toutes les combinaisons."""
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
-    _controler_session("la recherche Google")
-    google_results = run_google_flights_scraper(request)
-    save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
+    with _bilan_de_run() as bilan:
+        _controler_session("la recherche Google")
+        google_results = run_google_flights_scraper(request)
+        save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
 
-    self_transfer_results = _run_self_transfer(google_results, request)
-    save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
+        self_transfer_results = _run_self_transfer(google_results, request)
+        save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
-    final = aggregate_and_rank(
-        google_results, self_transfer_results, request)
-    final = enrich_with_booking_panels(final, request)
-    save_flights_to_csv(final, FINAL_RANKING_CSV)
-    print_final_report(final)
-    _rapporter_regime(final)
+        final = aggregate_and_rank(
+            google_results, self_transfer_results, request)
+        final = enrich_with_booking_panels(final, request)
+        bilan.final = final
+        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        bilan.rapporter()
+        print_final_report(final)
 
 
 def main_calendar_only(request):
@@ -468,7 +514,8 @@ def main_calendar_only(request):
         return await run_calendar_picker_scraper_async(
             valid_routes, request)
 
-    cells = asyncio.run(_go())
+    with _bilan_de_run(avec_regime=False):
+        cells = asyncio.run(_go())
 
     out_path = f"{DATA_DIR}/calendar_matrix.csv"
     with open(out_path, "w", newline="", encoding="utf-8") as f:
@@ -490,34 +537,36 @@ def main_google_only(request):
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
 
-    if USE_CALENDAR_PHASE:
-        google_results = _run_phase1_then_phase2(request)
-    else:
-        _controler_session("la recherche Google")
-        google_results = run_google_flights_scraper(request)
+    with _bilan_de_run() as bilan:
+        if USE_CALENDAR_PHASE:
+            google_results = _run_phase1_then_phase2(request)
+        else:
+            _controler_session("la recherche Google")
+            google_results = run_google_flights_scraper(request)
 
-    save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
-    print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
+        save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
+        print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
 
-    self_transfer_results = load_flights_from_csv(SELF_TRANSFER_CSV)
-    if self_transfer_results:
-        before = len(self_transfer_results)
-        self_transfer_results = filter_offers(self_transfer_results, request)
-        dropped = before - len(self_transfer_results)
-        msg = f"📂 Self-transfer rechargé depuis CSV : {len(self_transfer_results)} offres"
-        if dropped:
-            msg += f" ({dropped} filtrées hors requête)"
-        print(msg)
-    else:
-        print("ℹ️  Pas de self-transfer.csv, ranking basé uniquement sur Google Flights")
+        self_transfer_results = load_flights_from_csv(SELF_TRANSFER_CSV)
+        if self_transfer_results:
+            before = len(self_transfer_results)
+            self_transfer_results = filter_offers(self_transfer_results, request)
+            dropped = before - len(self_transfer_results)
+            msg = f"📂 Self-transfer rechargé depuis CSV : {len(self_transfer_results)} offres"
+            if dropped:
+                msg += f" ({dropped} filtrées hors requête)"
+            print(msg)
+        else:
+            print("ℹ️  Pas de self-transfer.csv, ranking basé uniquement sur Google Flights")
 
-    final = aggregate_and_rank(
-        google_results, self_transfer_results, request)
-    final = enrich_with_booking_panels(final, request)
-    save_flights_to_csv(final, FINAL_RANKING_CSV)
-    print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
-    print_final_report(final)
-    _rapporter_regime(final)
+        final = aggregate_and_rank(
+            google_results, self_transfer_results, request)
+        final = enrich_with_booking_panels(final, request)
+        bilan.final = final
+        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
+        bilan.rapporter()
+        print_final_report(final)
 
 
 def main_self_transfer_only(request):
@@ -534,15 +583,17 @@ def main_self_transfer_only(request):
         msg += f" ({dropped} filtrés hors requête)"
     print(msg)
 
-    self_transfer_results = _run_self_transfer(google_results, request)
-    save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
+    with _bilan_de_run() as bilan:
+        self_transfer_results = _run_self_transfer(google_results, request)
+        save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
-    final = aggregate_and_rank(
-        google_results, self_transfer_results, request)
-    final = enrich_with_booking_panels(final, request)
-    save_flights_to_csv(final, FINAL_RANKING_CSV)
-    print_final_report(final)
-    _rapporter_regime(final)
+        final = aggregate_and_rank(
+            google_results, self_transfer_results, request)
+        final = enrich_with_booking_panels(final, request)
+        bilan.final = final
+        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        bilan.rapporter()
+        print_final_report(final)
 
 
 def main_from_csv(request):
@@ -585,24 +636,27 @@ def main_clear_cache():
 def main_force_prefilter(request):
     _exiger_profil()
     from prefilter import prefilter_routes
-    _controler_session("le préfiltrage")
-    prefilter_routes(request, force_refresh=True)
+    with _bilan_de_run(avec_regime=False):
+        _controler_session("le préfiltrage")
+        prefilter_routes(request, force_refresh=True)
 
 
 def main_discover_hubs(request):
     """Phase 0 seule : affiche les hubs calculés et ce qui les motive."""
     _exiger_profil()
     from scrapers.hub_discovery import discover_hubs
-    _controler_session("la découverte de hubs")
-    discover_hubs(request)
+    with _bilan_de_run(avec_regime=False):
+        _controler_session("la découverte de hubs")
+        discover_hubs(request)
 
 
 def main_force_hubs(request):
     """Recalcule les hubs en ignorant le cache."""
     _exiger_profil()
     from scrapers.hub_discovery import discover_hubs
-    _controler_session("la découverte de hubs")
-    discover_hubs(request, force_refresh=True)
+    with _bilan_de_run(avec_regime=False):
+        _controler_session("la découverte de hubs")
+        discover_hubs(request, force_refresh=True)
 
 
 def main_cache_stats():
