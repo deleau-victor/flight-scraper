@@ -8,7 +8,7 @@ import sys
 from contextlib import contextmanager
 from config import (
     GOOGLE_FLIGHTS_CSV, SELF_TRANSFER_CSV, FINAL_RANKING_CSV, DATA_DIR,
-    USE_CALENDAR_PHASE, TOP_COMBOS_PHASE2,
+    USE_CALENDAR_PHASE, USE_PREFILTER, TOP_COMBOS_PHASE2,
 )
 from models import save_flights_to_csv, load_flights_from_csv
 from scrapers.fast_flights_scraper import run_google_flights_scraper
@@ -491,7 +491,7 @@ def main(request):
     os.makedirs(DATA_DIR, exist_ok=True)
     _annoncer_charge(request, _PHASES_COMPLET if USE_CALENDAR_PHASE
                      else ("troncons", "panneaux"),
-                     prefiltre=USE_CALENDAR_PHASE, hubs=True,
+                     prefiltre=USE_PREFILTER, hubs=True,
                      incomplet=not USE_CALENDAR_PHASE)
 
     with _bilan_de_run() as bilan:
@@ -525,7 +525,7 @@ def main_legacy(request):
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
     _annoncer_charge(request, ("troncons", "panneaux"), hubs=True,
-                     incomplet=True)
+                     prefiltre=USE_PREFILTER, incomplet=True)
     with _bilan_de_run() as bilan:
         _controler_session("la recherche Google")
         google_results = run_google_flights_scraper(request)
@@ -584,7 +584,7 @@ def main_google_only(request):
     os.makedirs(DATA_DIR, exist_ok=True)
     _annoncer_charge(request, ("calendrier", "phase2", "panneaux")
                      if USE_CALENDAR_PHASE else ("panneaux",),
-                     prefiltre=USE_CALENDAR_PHASE,
+                     prefiltre=USE_PREFILTER,
                      incomplet=not USE_CALENDAR_PHASE)
 
     with _bilan_de_run() as bilan:

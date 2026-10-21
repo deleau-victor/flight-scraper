@@ -104,6 +104,17 @@ def _caches_de_donnees_isoles(monkeypatch, tmp_path):
                         str(tmp_path / "hub_discovery.json"))
 
 
+class ReseauInterdit(BaseException):
+    """Dérive de `BaseException`, et NON d'`Exception`, à dessein.
+
+    `prefilter._test_route_async` rattrape `Exception` pour distinguer une
+    sonde en panne d'une route morte — sans quoi un profil absent faisait
+    mémoriser les 16 routes « mortes » pour sept jours. Un garde dérivé
+    d'`Exception` serait donc avalé là : le réseau resterait bloqué, mais
+    l'alarme serait muette et le test vert. C'est arrivé.
+    """
+
+
 @pytest.fixture(autouse=True)
 def _prefiltre_sans_reseau(monkeypatch):
     """Le préfiltrage ne sonde jamais Google en test.
@@ -117,6 +128,6 @@ def _prefiltre_sans_reseau(monkeypatch):
     import prefilter
 
     def interdit(*_a, **_k):
-        raise AssertionError("get_flights appelé en test : réseau interdit")
+        raise ReseauInterdit("get_flights appelé en test : réseau interdit")
 
     monkeypatch.setattr(prefilter, "get_flights", interdit)

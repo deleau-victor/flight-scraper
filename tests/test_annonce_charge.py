@@ -233,10 +233,19 @@ def test_force_hubs_annonce_les_sondes_meme_avec_des_hubs_en_cache(
 
 
 def test_legacy_annonce_un_plancher_et_les_hubs_froids(capsys, journal):
+    """`--legacy` dépense le préfiltre comme les autres : il doit le dire.
+
+    Il ne passe aucun `combos_override`, donc c'est le scraper qui préfiltre
+    (`fast_flights_scraper.py:502`). Annoncer 0 page de préfiltre laissait
+    jusqu'à 192 pages hors de l'estimation — et, le budget n'étant pas
+    relevé d'autant, faisait crier l'alerte sur un démarrage à froid
+    légitime. Une alerte qui se trompe est une alerte qu'on apprend à
+    ignorer.
+    """
     main.main_legacy(requete_aller_retour())
     sortie = " ".join(capsys.readouterr().out.split())
     attendu = (PAGES_PAR_PHASE["troncons"] + PAGES_PAR_PHASE["panneaux"]
-               + SONDES_HUBS)
+               + SONDES_HUBS + PAGES_PREFILTRE_FROID)
     assert f"au moins ~{attendu} pages" in sortie
 
 
