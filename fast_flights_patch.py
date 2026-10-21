@@ -152,14 +152,44 @@ def _noter_regime(regime: str, *, phase: str = "", detail: str = "") -> None:
               f"Les phases faites sans session restent au prix compagnie.")
 
 
-def rapport_regime() -> str:
+def rapport_regime(*, lignes_hors_agence: int | None = 0,
+                   equivalence_hors: int = 0) -> str:
     """Une ligne de fin de run : le régime sous lequel il s'est terminé.
 
-    Vide si le run n'a jamais constaté de régime (modes sans réseau)."""
+    Vide si le run n'a jamais constaté de régime (modes sans réseau).
+
+    « Agence sur tout le run » est un CERTIFICAT, et il exige une preuve côté
+    PRIX : le régime se déduit de la session, jamais du contenu de la page.
+    Session vivante et prix OTA pas encore descendus donnent 676 € étiqueté
+    `ota`, session vivante à chaque frontière. Le certificat est donc refusé
+    dès que :
+
+      * une ligne du classement n'est pas au prix d'agence
+        (`lignes_hors_agence` : `compagnie` ou origine absente), ou que
+        le classement n'est pas connu (`None`) ;
+      * l'audit d'équivalence a signalé quoi que ce soit (`equivalence_hors`).
+
+    Faute de preuve, la ligne dit ce qui est SU — la session — et non ce qui
+    ne l'est pas. Un certificat de conformité faux est pire qu'un silence.
+    """
     if _regime is None:
         return ""
     if _regime == prix.OTA and not _basculements:
-        return "💳 Régime de prix : agence sur tout le run."
+        motifs = []
+        if lignes_hors_agence is None:
+            motifs.append("aucun classement n'a été produit pour les lire")
+        elif lignes_hors_agence:
+            motifs.append(f"{lignes_hors_agence} ligne(s) du classement ne "
+                          f"sont pas au prix d'agence")
+        if equivalence_hors:
+            motifs.append(f"l'audit d'équivalence a signalé "
+                          f"{equivalence_hors} panneau(x) hors tolérance")
+        if not motifs:
+            return "💳 Régime de prix : agence sur tout le run."
+        return ("💳 Régime de prix : session vivante à chaque frontière, "
+                "prix non vérifiés — " + " ; ".join(motifs) + ". Une session "
+                "vivante ne prouve pas que le jeton agisse : ouvrir le lien "
+                "d'une offre pour comparer avec le prix affiché.")
     return (f"💳 Régime de prix en fin de run : {_regime}, "
             f"{_basculements} bascule(s) — voir les alertes ci-dessus.")
 

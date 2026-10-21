@@ -14,7 +14,7 @@ from scrapers.fast_flights_scraper import run_google_flights_scraper
 from scrapers.self_transfer_builder import run_self_transfer_builder
 from aggregator import aggregate_and_rank, filter_offers
 from reporting import print_final_report
-from scrapers import charge
+from scrapers import charge, prix
 
 
 def _exiger_profil() -> None:
@@ -50,17 +50,59 @@ def _controler_session(phase: str) -> None:
     asyncio.run(fast_flights_patch.controler_session(phase))
 
 
-def _rapporter_regime() -> None:
+def _rapporter_origines(final) -> tuple[int, int, int]:
+    """Dit la SORTE de prix de chaque ligne du classement, et la rend.
+
+    Le champ `origine_prix` voyage jusqu'au CSV ; sans lecteur, un run sain
+    qui réutilise le cache d'un run dégradé classe prix d'agence et prix
+    compagnie dans la même colonne et les imprime côte à côte. Comme les
+    autres lignes de ce projet, elle nomme un remède, jamais un nombre nu.
+    """
+    agence, compagnie, inconnue = prix.repartition_origines(final)
+    total = agence + compagnie + inconnue
+    if not total:
+        return agence, compagnie, inconnue
+    if not (compagnie or inconnue):
+        print(f"💳 {total} lignes : toutes étiquetées prix d'agence.")
+        return agence, compagnie, inconnue
+    parts = [f"{agence} agence"]
+    if compagnie:
+        parts.append(f"{compagnie} compagnie")
+    if inconnue:
+        parts.append(f"{inconnue} d'origine inconnue")
+    print(f"⚠️  {total} lignes : {', '.join(parts)} — entrées d'un run "
+          f"antérieur dégradé (session morte), ou prix de ce run après la "
+          f"mort de sa session ; ces prix ne se comparent pas à ceux "
+          f"d'agence. `--clear-cache` puis un run avec session vivante "
+          f"(check_profil.py) les remplace.")
+    return agence, compagnie, inconnue
+
+
+def _rapporter_regime(final=None) -> None:
     """Dit en fin de run sous quel régime de prix il s'est terminé — y compris
     quand il n'y a eu AUCUNE bascule, cas où les alertes de transition n'ont
-    rien dit."""
+    rien dit.
+
+    `final` est le classement : sans lui (`None`, run mort avant de le
+    produire) rien ne prouve la sorte des prix, et le certificat « agence »
+    n'est pas délivré.
+    """
     # Sonde de CLÔTURE : sans elle le régime affiché serait celui du dernier
     # contrôle, et une session morte pendant les tronçons ou la lecture des
     # panneaux (aucune frontière derrière) se clôturerait sur « agence sur
     # tout le run » — un certificat de conformité faux. Jamais de rapport
     # « agence » sans ce contrôle.
     _controler_session("la fin du run")
-    ligne = fast_flights_patch.rapport_regime()
+    if final is None:
+        hors_agence, equivalence_hors = None, 0
+    else:
+        agence, compagnie, inconnue = _rapporter_origines(final)
+        hors_agence = compagnie + inconnue
+        from scrapers.booking_enrichment import audit_equivalence
+
+        equivalence_hors = audit_equivalence(final)[1]
+    ligne = fast_flights_patch.rapport_regime(
+        lignes_hors_agence=hors_agence, equivalence_hors=equivalence_hors)
     if ligne:
         print(ligne)
     _rapporter_charge()
@@ -387,7 +429,7 @@ def main(request):
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
     print_final_report(final)
-    _rapporter_regime()
+    _rapporter_regime(final)
     print(f"\n\n✅ Terminé. CSVs disponibles dans {DATA_DIR}/")
 
 
@@ -407,7 +449,7 @@ def main_legacy(request):
     final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
-    _rapporter_regime()
+    _rapporter_regime(final)
 
 
 def main_calendar_only(request):
@@ -475,7 +517,7 @@ def main_google_only(request):
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
     print_final_report(final)
-    _rapporter_regime()
+    _rapporter_regime(final)
 
 
 def main_self_transfer_only(request):
@@ -500,7 +542,7 @@ def main_self_transfer_only(request):
     final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
-    _rapporter_regime()
+    _rapporter_regime(final)
 
 
 def main_from_csv(request):
@@ -529,6 +571,9 @@ def main_from_csv(request):
           "enrichissement — les prix du CSV ne sont plus contemporains d'un "
           "panneau lu maintenant.")
     save_flights_to_csv(final, FINAL_RANKING_CSV)
+    # Les deux côtés viennent du CSV : c'est le cas où les sortes de prix se
+    # mélangent le plus facilement, et aucune session n'a été constatée.
+    _rapporter_origines(final)
     print_final_report(final)
 
 

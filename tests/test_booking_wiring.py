@@ -139,6 +139,15 @@ def test_cached_flight_without_segments_loads_as_empty():
 # brut de `aggregate_and_rank`. Mutation visée : dropping la ligne
 # `final = enrich_with_booking_panels(final)` sur l'un des cinq sites.
 
+class _Ligne(str):
+    """Une offre-sentinelle : comparable à son nom, mais lisible comme une
+    offre. Le rapport de fin de run lit désormais l'origine et l'audit de
+    chaque ligne du classement, donc une simple chaîne n'y suffit plus."""
+    vendeur = ""
+    enrichment_stage = ""
+    origine_prix = "ota"
+
+
 def test_main_enriches_the_final_ranking_before_reporting(monkeypatch):
     """Site main() (ligne ~123)."""
     import main
@@ -148,15 +157,15 @@ def test_main_enriches_the_final_ranking_before_reporting(monkeypatch):
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
-    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [_Ligne("raw")])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: [_Ligne("enriched")])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
     main.main(requete_aller_retour())
 
-    assert seen["final"] == ["enriched"]
+    assert seen["final"] == [_Ligne("enriched")]
 
 
 def test_main_legacy_enriches_the_final_ranking_before_reporting(monkeypatch):
@@ -168,15 +177,15 @@ def test_main_legacy_enriches_the_final_ranking_before_reporting(monkeypatch):
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
-    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [_Ligne("raw")])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: [_Ligne("enriched")])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
     main.main_legacy(requete_aller_retour())
 
-    assert seen["final"] == ["enriched"]
+    assert seen["final"] == [_Ligne("enriched")]
 
 
 def test_main_google_only_enriches_the_final_ranking_before_reporting(monkeypatch):
@@ -188,15 +197,15 @@ def test_main_google_only_enriches_the_final_ranking_before_reporting(monkeypatc
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: [])
     monkeypatch.setattr(main, "filter_offers", lambda flights, _r: flights)
-    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [_Ligne("raw")])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: [_Ligne("enriched")])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
     main.main_google_only(requete_aller_retour())
 
-    assert seen["final"] == ["enriched"]
+    assert seen["final"] == [_Ligne("enriched")]
 
 
 def test_main_self_transfer_only_enriches_the_final_ranking_before_reporting(monkeypatch):
@@ -208,15 +217,15 @@ def test_main_self_transfer_only_enriches_the_final_ranking_before_reporting(mon
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
-    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
-    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: ["enriched"])
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [_Ligne("raw")])
+    monkeypatch.setattr(main, "enrich_with_booking_panels", lambda final, _r: [_Ligne("enriched")])
 
     seen = {}
     monkeypatch.setattr(main, "print_final_report", lambda final: seen.setdefault("final", final))
 
     main.main_self_transfer_only(requete_aller_retour())
 
-    assert seen["final"] == ["enriched"]
+    assert seen["final"] == [_Ligne("enriched")]
 
 
 def test_main_from_csv_does_not_enrich(monkeypatch, capsys):
@@ -238,7 +247,7 @@ def test_main_from_csv_does_not_enrich(monkeypatch, capsys):
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: ["un résultat"])
     monkeypatch.setattr(main, "filter_offers", lambda flights, _r: flights)
     monkeypatch.setattr(main, "save_flights_to_csv", lambda *a, **k: None)
-    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: ["raw"])
+    monkeypatch.setattr(main, "aggregate_and_rank", lambda *a, **k: [_Ligne("raw")])
 
     def must_not_be_called(final):
         raise AssertionError(
@@ -252,7 +261,7 @@ def test_main_from_csv_does_not_enrich(monkeypatch, capsys):
 
     main.main_from_csv(requete_aller_retour())
 
-    assert seen["final"] == ["raw"]
+    assert seen["final"] == [_Ligne("raw")]
     assert "sans enrichissement" in capsys.readouterr().out
 
 

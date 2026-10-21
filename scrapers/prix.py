@@ -62,3 +62,22 @@ def origine_commune(origines) -> str:
     compte comme faible : on ne l'a pas prouvée."""
     origines = list(origines)
     return OTA if origines and all(o == OTA for o in origines) else COMPAGNIE
+
+
+def repartition_origines(offres) -> tuple[int, int, int]:
+    """`(agence, compagnie, inconnue)` : l'origine de chaque offre, comptée.
+
+    `inconnue` est l'origine absente (`""`) : une ligne écrite avant que le
+    marqueur existe, ou rechargée d'un CSV qui n'en portait pas. Elle n'est
+    pas prouvée « agence », et ne compte donc jamais comme telle.
+    """
+    agence = compagnie = inconnue = 0
+    for o in offres:
+        origine = getattr(o, "origine_prix", "")
+        if origine == OTA:
+            agence += 1
+        elif origine == COMPAGNIE:
+            compagnie += 1
+        else:
+            inconnue += 1
+    return agence, compagnie, inconnue
