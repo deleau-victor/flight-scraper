@@ -11,11 +11,15 @@ Monkey-patch fast-flights pour :
 À importer AVANT toute utilisation de fast-flights.
 """
 
+import os
 import re
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import fast_flights.local_playwright as fl_pw
 import fast_flights.flights_impl as fl_impl
 from playwright_stealth import Stealth
+
+from scrapers.transport_connecte import PROFIL_ENV, contexte_connecte
 
 
 GOTO_TIMEOUT_MS = 12000        # navigation : doit être rapide
@@ -39,6 +43,26 @@ REALISTIC_UA = (
 # Error.prototype.toString, media codecs.
 _stealth = Stealth()
 
+#: Le jeton `tfu` sans lequel Google Flights n'affiche pas les prix des
+#: agences. Mesuré, même itinéraire, même minute : anonyme, les deux jetons
+#: rendent 676 € ; connecté, le jeton de production rend 676 € et celui-ci
+#: 571 €. Il ne suffit pas seul (157 vols tombent à 11) : il va avec la
+#: session de `contexte_connecte`.
+JETON_PRIX_OTA = "EgYIACACKAkiAA"
+
+
+def url_avec_jeton(url: str) -> str:
+    """Rend `url` avec `tfu` forcé à `JETON_PRIX_OTA`.
+
+    L'URL arrive assemblée avec le jeton de production. Réécriture par
+    analyse de la requête et non par substitution de chaîne : ce jeton
+    pourrait changer, et une URL qui n'en porte pas doit en recevoir un.
+    """
+    p = urlparse(url)
+    q = parse_qs(p.query, keep_blank_values=True)
+    q["tfu"] = [JETON_PRIX_OTA]
+    return urlunparse(p._replace(query=urlencode(q, doseq=True)))
+
 
 def patch_fast_flights_timeout(
     goto_timeout_ms: int = GOTO_TIMEOUT_MS,
@@ -48,68 +72,74 @@ def patch_fast_flights_timeout(
     + bypass consent RGPD."""
 
     async def fetch_with_playwright_patched(url: str) -> str:
-        from playwright.async_api import async_playwright
-
-        async with async_playwright() as p:
-            # Flag --disable-blink-features=AutomationControlled : enlève le tell
-            # `navigator.webdriver=true` que Chromium expose par défaut.
-            browser = await p.chromium.launch(
-                args=["--disable-blink-features=AutomationControlled"],
+        # Le refus du repli anonyme vit ICI, chez l'appelant :
+        # `contexte_connecte(None)` rend volontairement un contexte anonyme
+        # (le panneau en a l'usage), donc ne pas lui passer `None` est notre
+        # affaire. Un repli silencieux rendrait des prix compagnie sans le
+        # dire — une hausse invisible de ~100 € par ligne, indiscernable
+        # d'une hausse du marché.
+        profil = os.environ.get(PROFIL_ENV)
+        if not profil:
+            raise RuntimeError(
+                f"Recherche refusée : aucun profil Firefox connecté "
+                f"({PROFIL_ENV} absent). Sans session Google, les prix "
+                f"d'agences n'apparaissent pas et les prix compagnie "
+                f"seraient rendus sans le dire."
             )
+        if not os.path.isdir(profil):
+            raise RuntimeError(
+                f"Recherche refusée : le profil Firefox « {profil} » "
+                f"({PROFIL_ENV}) n'est pas un répertoire."
+            )
+
+        # Les deux ensemble, ou rien : le jeton seul fait passer 157 vols à
+        # 11 sans améliorer un prix, la session seule rend les prix compagnie.
+        url = url_avec_jeton(url)
+
+        async with contexte_connecte(profil) as context:
+            # Pré-positionne le consentement pour éviter la page RGPD, dans
+            # tous les cas : un profil incomplet partirait sinon sur
+            # consent.google.com. Réécrire un consentement déjà accordé est
+            # sans effet.
+            await context.add_cookies([
+                {
+                    "name": "CONSENT",
+                    "value": "YES+cb.20210720-07-p0.en+FX+410",
+                    "domain": ".google.com",
+                    "path": "/",
+                },
+                {
+                    "name": "SOCS",
+                    "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
+                    "domain": ".google.com",
+                    "path": "/",
+                },
+            ])
+
+            page = await context.new_page()
+            await page.goto(url, timeout=goto_timeout_ms)
+
+            # Fallback : si le consent apparaît quand même, le cliquer
             try:
-                context = await browser.new_context(
-                    locale="en-US",
-                    timezone_id="America/New_York",
-                    user_agent=REALISTIC_UA,
-                )
+                consent_selectors = [
+                    'button:has-text("Accept all")',
+                    'button:has-text("Tout accepter")',
+                    'button[aria-label*="Accept"]',
+                    'button[aria-label*="Accepter"]',
+                ]
+                for selector in consent_selectors:
+                    btn = page.locator(selector)
+                    if await btn.count() > 0:
+                        await btn.first.click(timeout=2000)
+                        await page.wait_for_load_state("networkidle", timeout=5000)
+                        break
+            except Exception:
+                pass
 
-                # Applique playwright-stealth : ~20 patches anti-détection
-                # (webdriver, plugins, languages, WebGL, chrome runtime, etc.)
-                await _stealth.apply_stealth_async(context)
-
-                # Pré-positionne le cookie de consent pour bypass la page RGPD
-                await context.add_cookies([
-                    {
-                        "name": "CONSENT",
-                        "value": "YES+cb.20210720-07-p0.en+FX+410",
-                        "domain": ".google.com",
-                        "path": "/",
-                    },
-                    {
-                        "name": "SOCS",
-                        "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
-                        "domain": ".google.com",
-                        "path": "/",
-                    },
-                ])
-
-                page = await context.new_page()
-                await page.goto(url, timeout=goto_timeout_ms)
-
-                # Fallback : si le consent apparaît quand même, le cliquer
-                try:
-                    consent_selectors = [
-                        'button:has-text("Accept all")',
-                        'button:has-text("Tout accepter")',
-                        'button[aria-label*="Accept"]',
-                        'button[aria-label*="Accepter"]',
-                    ]
-                    for selector in consent_selectors:
-                        btn = page.locator(selector)
-                        if await btn.count() > 0:
-                            await btn.first.click(timeout=2000)
-                            await page.wait_for_load_state("networkidle", timeout=5000)
-                            break
-                except Exception:
-                    pass
-
-                # Attente du sélecteur de résultats Google Flights (timeout long
-                # car AQP/CUZ peuvent demander 15-20s de compute serveur)
-                await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
-                body = await page.content()
-                return body
-            finally:
-                await browser.close()
+            # Attente du sélecteur de résultats Google Flights (timeout long
+            # car AQP/CUZ peuvent demander 15-20s de compute serveur)
+            await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
+            return await page.content()
 
     fl_pw.fetch_with_playwright = fetch_with_playwright_patched
     print(

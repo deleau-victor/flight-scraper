@@ -1,0 +1,148 @@
+"""Le jeton OTA et le transport connecté, ensemble — sans réseau.
+
+Google n'affiche les prix des agences qu'avec le jeton `tfu` ET une session
+connectée. Le jeton seul fait passer 157 vols à 11 sans améliorer un prix ;
+la session seule rend 676 € là où les deux réunis rendent 571 €.
+"""
+
+import asyncio
+from contextlib import asynccontextmanager
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+import fast_flights_patch as P
+from fast_flights_patch import JETON_PRIX_OTA, url_avec_jeton
+from scrapers.transport_connecte import PROFIL_ENV
+
+URL = "https://x/search?tfs=ABC&hl=en&tfu=EgQIABABIgA&curr=EUR"
+
+
+def _fetch():
+    # Le transport patché est installé sur fast-flights à l'import.
+    return P.fl_pw.fetch_with_playwright
+
+
+def test_le_jeton_de_production_est_remplace():
+    u = url_avec_jeton(URL)
+    assert "tfu=EgYIACACKAkiAA" in u
+    assert "EgQIABABIgA" not in u
+
+
+def test_le_jeton_est_la_valeur_demandee():
+    assert JETON_PRIX_OTA == "EgYIACACKAkiAA"
+
+
+def test_une_url_sans_jeton_en_recoit_un():
+    assert "tfu=EgYIACACKAkiAA" in url_avec_jeton("https://x/search?tfs=ABC")
+
+
+def test_les_autres_parametres_survivent():
+    u = url_avec_jeton(URL)
+    assert "tfs=ABC" in u and "hl=en" in u and "curr=EUR" in u
+
+
+def test_un_autre_jeton_de_production_est_aussi_remplace():
+    """Pas de substitution de chaîne : la valeur ancienne importe peu."""
+    u = url_avec_jeton("https://x/search?tfs=ABC&tfu=AUTRE")
+    assert parse_qs(urlparse(u).query)["tfu"] == [JETON_PRIX_OTA]
+    assert "AUTRE" not in u
+
+
+def test_un_seul_tfu_et_la_base_de_l_url_est_intacte():
+    u = url_avec_jeton("https://x/travel/flights/search?tfs=A&tfu=1&tfu=2#f")
+    p = urlparse(u)
+    assert parse_qs(p.query)["tfu"] == [JETON_PRIX_OTA]
+    assert (p.netloc, p.path, p.fragment) == ("x", "/travel/flights/search", "f")
+
+
+def test_une_valeur_encodee_survit_au_aller_retour():
+    u = url_avec_jeton("https://x/s?q=a%20b%26c&tfu=1")
+    assert parse_qs(urlparse(u).query)["q"] == ["a b&c"]
+
+
+def test_sans_profil_le_transport_REFUSE_de_se_rabattre_en_anonyme(monkeypatch):
+    """Se rabattre rendrait des prix compagnie sans le dire — l'anti-objectif
+    principal de la spec."""
+    monkeypatch.delenv(PROFIL_ENV, raising=False)
+    appels = []
+
+    @asynccontextmanager
+    async def espion(profil):
+        appels.append(profil)
+        yield None
+
+    monkeypatch.setattr(P, "contexte_connecte", espion)
+    with pytest.raises(RuntimeError, match="profil"):
+        asyncio.run(_fetch()("https://x/search?tfs=A"))
+    assert appels == []  # ni None, ni quoi que ce soit : jamais ouvert
+
+
+def test_un_profil_vide_est_traite_comme_absent(monkeypatch):
+    monkeypatch.setenv(PROFIL_ENV, "")
+    with pytest.raises(RuntimeError, match="profil"):
+        asyncio.run(_fetch()("https://x/search?tfs=A"))
+
+
+def test_un_profil_inexistant_leve_aussi(monkeypatch, tmp_path):
+    monkeypatch.setenv(PROFIL_ENV, str(tmp_path / "absent"))
+    with pytest.raises(RuntimeError, match="profil"):
+        asyncio.run(_fetch()("https://x/search?tfs=A"))
+
+
+class _Loc:
+    async def count(self):
+        return 0
+
+    @property
+    def first(self):
+        return self
+
+    async def wait_for(self, timeout=None):
+        return None
+
+
+class _Page:
+    def __init__(self):
+        self.urls = []
+
+    async def goto(self, url, timeout=None):
+        self.urls.append(url)
+
+    def locator(self, sel):
+        return _Loc()
+
+    async def content(self):
+        return "<html>ok</html>"
+
+
+class _Ctx:
+    def __init__(self):
+        self.page = _Page()
+        self.cookies = []
+
+    async def add_cookies(self, c):
+        self.cookies.extend(c)
+
+    async def new_page(self):
+        return self.page
+
+
+def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
+        monkeypatch, tmp_path):
+    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+    ctx = _Ctx()
+    profils = []
+
+    @asynccontextmanager
+    async def faux(profil):
+        profils.append(profil)
+        yield ctx
+
+    monkeypatch.setattr(P, "contexte_connecte", faux)
+    html = asyncio.run(_fetch()(URL))
+    assert html == "<html>ok</html>"
+    assert profils == [str(tmp_path)]
+    (charge,) = ctx.page.urls
+    assert parse_qs(urlparse(charge).query)["tfu"] == [JETON_PRIX_OTA]
+    assert {c["name"] for c in ctx.cookies} == {"CONSENT", "SOCS"}
