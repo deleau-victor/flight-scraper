@@ -96,6 +96,9 @@ class _Loc:
     async def count(self):
         return 0
 
+    async def all_text_contents(self):
+        return []
+
     @property
     def first(self):
         return self

@@ -28,6 +28,19 @@ def _reprise_sans_attente(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _attente_prix_sans_sommeil(monkeypatch):
+    """L'attente de stabilité des prix ne dort jamais en test : elle coûte
+    plusieurs secondes par recherche en production. Le temps de l'attente est
+    compté en pauses, pas en horloge murale : le plafond reste observable."""
+    import fast_flights_patch
+
+    async def sans_attente(_s):
+        return None
+
+    monkeypatch.setattr(fast_flights_patch, "_pause_prix", sans_attente)
+
+
+@pytest.fixture(autouse=True)
 def _compteurs_globaux_propres(monkeypatch):
     """Isole les compteurs de process entre deux tests.
 
@@ -59,6 +72,7 @@ def _compteurs_globaux_propres(monkeypatch):
     from scrapers import charge
     monkeypatch.setattr(charge, "_compteur", charge._nouveau_compteur())
     monkeypatch.setattr(charge, "_froid_annonce", 0)
+    monkeypatch.setattr(fast_flights_patch, "_attentes_abandonnees", 0)
 
 
 @pytest.fixture(autouse=True)

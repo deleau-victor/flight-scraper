@@ -1,0 +1,266 @@
+"""L'attente de stabilité des prix — sans réseau, sans fixture HTML.
+
+La page de résultats est authentifiée : son HTML porte le nom et l'adresse du
+propriétaire, il n'entre donc pas au dépôt. Les tests s'appuient sur une
+DOUBLURE qui restitue la chronologie mesurée (MAD→LIM A/R, session vivante) :
+560 € au marqueur `.eQ35Ce` (t+1,24 s), 548 € dès t+4,0 s, puis stable 25,7 s.
+Un relevé = une pause de 0,5 s, donc le palier de 560 € dure six relevés.
+"""
+
+import asyncio
+from contextlib import asynccontextmanager
+
+import pytest
+
+import fast_flights_patch as P
+from fast_flights_patch import (
+    FENETRE_STABLE_S, INTERVALLE_PRIX_S, PLAFOND_PRIX_S, attendre_prix_stables,
+)
+from scrapers.transport_connecte import PROFIL_ENV
+
+#: Relevés nécessaires pour VOIR une fenêtre stable : le premier, plus un par
+#: pause de la fenêtre.
+RELEVES_FENETRE = int(FENETRE_STABLE_S / INTERVALLE_PRIX_S) + 1
+RELEVES_PLAFOND = int(PLAFOND_PRIX_S / INTERVALLE_PRIX_S) + 1
+
+#: Le palier mesuré : 560 € pendant 2,76 s avant la baisse, soit six relevés.
+MESURE = [560] * 6 + [548]
+
+
+async def _sans_attente(_s):
+    return None
+
+
+class _Prix:
+    def __init__(self, page):
+        self.page = page
+
+    async def all_text_contents(self):
+        return self.page.lire()
+
+
+class _PageFactice:
+    """Un relevé par appel ; la chronologie se prolonge par sa dernière valeur
+    (`suite=None`) ou par une pente (`suite=-1` : descend à l'infini)."""
+
+    def __init__(self, minimums, suite=None, autres=("€900", "€1,234")):
+        self.minimums = list(minimums)
+        self.suite = suite
+        self.autres = list(autres)
+        self.lectures = 0
+        self.selecteurs = []
+
+    def locator(self, sel):
+        self.selecteurs.append(sel)
+        return _Prix(self)
+
+    def minimum_courant(self):
+        i = max(self.lectures - 1, 0)
+        if i < len(self.minimums):
+            return self.minimums[i]
+        if self.suite is None:
+            return self.minimums[-1]
+        return self.minimums[-1] + self.suite * (i - len(self.minimums) + 1)
+
+    def lire(self):
+        self.lectures += 1
+        m = self.minimum_courant()
+        return [f"€{m}", *self.autres, "sans prix"]
+
+
+# ---------------------------------------------------------------- la pièce --
+
+def test_une_page_deja_stable_paie_la_fenetre_et_pas_un_relevé_de_plus():
+    page = _PageFactice([571])
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
+    assert page.lectures == RELEVES_FENETRE
+
+
+def test_la_page_qui_baisse_une_fois_est_lue_apres_la_baisse():
+    """Le cas mesuré : 560 € au marqueur, 548 € au relevé suivant le palier."""
+    page = _PageFactice(MESURE)
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
+    assert page.minimum_courant() == 548, "rendue sur le palier, pas sur 548"
+    assert page.lectures == len(MESURE) - 1 + RELEVES_FENETRE
+
+
+def test_le_palier_avant_la_baisse_est_plus_court_que_la_fenetre():
+    """Le calibrage lui-même : une fenêtre de deux relevés (1 s) aurait rendu
+    560 € ; la mesure veut une fenêtre qui enjambe le palier de 2,76 s."""
+    assert FENETRE_STABLE_S > 2.76
+    assert FENETRE_STABLE_S >= 2 * INTERVALLE_PRIX_S
+
+
+def test_une_baisse_en_cours_de_fenetre_remet_la_fenetre_a_zero():
+    page = _PageFactice([571] * 5 + [560])
+    asyncio.run(attendre_prix_stables(page, pause=_sans_attente))
+    assert page.lectures == 5 + RELEVES_FENETRE
+
+
+def test_une_page_qui_ne_se_stabilise_jamais_atteint_le_plafond_et_le_dit(
+        capsys):
+    page = _PageFactice([676], suite=-1)
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is False
+    assert page.lectures == RELEVES_PLAFOND
+    assert "⚠️  PRIX NON STABILISÉS" in capsys.readouterr().out
+    assert P.attentes_abandonnees() == 1
+
+
+def test_les_abandons_se_cumulent_sur_le_run():
+    for _ in range(2):
+        asyncio.run(attendre_prix_stables(
+            _PageFactice([676], suite=-1), pause=_sans_attente))
+    assert P.attentes_abandonnees() == 2
+
+
+def test_la_pause_injectee_est_celle_qui_dort():
+    vus = []
+
+    async def dort(s):
+        vus.append(s)
+
+    asyncio.run(attendre_prix_stables(_PageFactice([571]), pause=dort))
+    assert vus == [INTERVALLE_PRIX_S] * (RELEVES_FENETRE - 1)
+
+
+def test_le_plafond_est_celui_qu_on_passe():
+    page = _PageFactice([676], suite=-1)
+    assert asyncio.run(attendre_prix_stables(
+        page, plafond_s=1.0, pause=_sans_attente)) is False
+    assert page.lectures == int(1.0 / INTERVALLE_PRIX_S) + 1
+
+
+def test_l_abandon_nomme_un_remede_et_aucun_nombre_nu(capsys):
+    asyncio.run(attendre_prix_stables(
+        _PageFactice([676], suite=-1), pause=_sans_attente))
+    lignes = capsys.readouterr().out.splitlines()
+    assert any(P._remede() in l for l in lignes), "un remede, pas un constat"
+    (constat,) = [l for l in lignes if "PRIX NON STABILISÉS" in l]
+    assert not any(c.isdigit() for c in constat)
+
+
+def test_une_page_stable_ne_dit_rien(capsys):
+    asyncio.run(attendre_prix_stables(_PageFactice([571]), pause=_sans_attente))
+    assert capsys.readouterr().out == ""
+    assert P.attentes_abandonnees() == 0
+
+
+def test_le_minimum_se_lit_dans_les_prix_et_ignore_le_reste():
+    page = _PageFactice([548], autres=["548 €", "1.234 €", "€1,234", "gratuit"])
+    assert asyncio.run(P._prix_minimum(page)) == 548
+    assert page.selecteurs == [".YMlIz.FpEdX"]
+
+
+def test_les_milliers_ne_se_lisent_pas_comme_des_centaines():
+    class Seul:
+        def locator(self, _):
+            return self
+
+        async def all_text_contents(self):
+            return ["€1,234", "1\u202f234 €"]
+
+    assert asyncio.run(P._prix_minimum(Seul())) == 1234
+
+
+def test_sans_aucun_prix_la_page_n_est_pas_un_minimum_fantome():
+    class Vide:
+        def locator(self, _):
+            return self
+
+        async def all_text_contents(self):
+            return ["", "n/a"]
+
+    assert asyncio.run(P._prix_minimum(Vide())) is None
+
+
+def test_la_pause_par_defaut_est_un_vrai_sommeil_de_l_intervalle(monkeypatch):
+    vus = []
+
+    async def dort(s):
+        vus.append(s)
+
+    monkeypatch.setattr(P, "_pause_prix", None)
+    monkeypatch.setattr(P.asyncio, "sleep", dort)
+    asyncio.run(attendre_prix_stables(_PageFactice([571])))
+    assert vus == [INTERVALLE_PRIX_S] * (RELEVES_FENETRE - 1)
+
+
+# --------------------------------------------------------------- le montage --
+
+class _Marqueur:
+    def __init__(self, page):
+        self.page = page
+        self.first = self
+
+    async def count(self):
+        return 0
+
+    async def wait_for(self, timeout=None):
+        self.page.evenements.append("marqueur")
+
+
+class _PageDeRecherche(_PageFactice):
+    """La page de `fetch_with_playwright_patched` : le marqueur d'abord, puis
+    des prix qui évoluent, puis `content()` qui reflète l'état COURANT."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.evenements = []
+
+    async def goto(self, url, timeout=None):
+        pass
+
+    def locator(self, sel):
+        if sel == ".eQ35Ce":
+            return _Marqueur(self)
+        return super().locator(sel)
+
+    async def content(self):
+        self.evenements.append("content")
+        return f"<html>minimum {self.minimum_courant()}</html>"
+
+
+def _fetch_sur(monkeypatch, tmp_path, page):
+    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+
+    class Ctx:
+        async def add_cookies(self, _c):
+            pass
+
+        async def new_page(self):
+            return page
+
+    @asynccontextmanager
+    async def faux(_profil):
+        yield Ctx()
+
+    monkeypatch.setattr(P, "contexte_connecte", faux)
+    return asyncio.run(P.fl_pw.fetch_with_playwright("https://x/search?tfs=A"))
+
+
+def test_la_recherche_reelle_rend_la_page_apres_la_baisse(monkeypatch, tmp_path):
+    """L'attente est APPELÉE depuis le chemin de récupération réel, après le
+    marqueur et avant `content()` : le html rendu porte 548 €, pas 560 €."""
+    page = _PageDeRecherche(MESURE)
+    html = _fetch_sur(monkeypatch, tmp_path, page)
+    assert html == "<html>minimum 548</html>"
+    assert page.evenements == ["marqueur", "content"]
+    assert page.lectures > len(MESURE)
+
+
+def test_la_recherche_reelle_rend_la_main_et_le_dit_au_plafond(
+        monkeypatch, tmp_path, capsys):
+    page = _PageDeRecherche([676], suite=-1)
+    html = _fetch_sur(monkeypatch, tmp_path, page)
+    assert html.startswith("<html>minimum ")
+    assert page.lectures == RELEVES_PLAFOND
+    assert "PRIX NON STABILISÉS" in capsys.readouterr().out
+    assert P.attentes_abandonnees() == 1
+
+
+def test_la_recherche_ne_sonde_pas_les_prix_avant_le_marqueur(
+        monkeypatch, tmp_path):
+    page = _PageDeRecherche([571])
+    _fetch_sur(monkeypatch, tmp_path, page)
+    assert page.selecteurs and ".eQ35Ce" not in page.selecteurs
+    assert page.evenements[0] == "marqueur"

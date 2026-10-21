@@ -16,6 +16,7 @@ Monkey-patch fast-flights pour :
 À importer AVANT toute utilisation de fast-flights.
 """
 
+import asyncio
 import os
 import re
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
@@ -248,6 +249,81 @@ async def controler_session(phase: str) -> str:
     return regime_courant()
 
 
+#: Les prix d'une page de résultats.
+SELECTEUR_PRIX = ".YMlIz.FpEdX"
+
+#: Mesuré (MAD→LIM A/R, session vivante, jeton OTA) : le marqueur `.eQ35Ce`
+#: paraît à t+1,24 s avec un minimum de 560 €, qui descend UNE fois à 548 € à
+#: t+4,0 s puis reste stable 25,7 s. Le palier de 560 € dure donc 2,76 s :
+#: pour ne pas le prendre pour la fin, la stabilité se juge sur une FENÊTRE
+#: plus longue que ce palier, pas sur deux relevés consécutifs.
+INTERVALLE_PRIX_S = 0.5
+FENETRE_STABLE_S = 4.0
+PLAFOND_PRIX_S = 12.0
+
+#: Pause de l'attente ; `None` = `asyncio.sleep`. La suite la neutralise
+#: (conftest), comme `_PAUSE_REPRISE_BASE` pour le panneau.
+_pause_prix = None
+
+_attentes_abandonnees = 0
+
+
+def attentes_abandonnees() -> int:
+    """Pages rendues au plafond sans que le minimum se soit stabilisé."""
+    return _attentes_abandonnees
+
+
+_PRIX_RE = re.compile(r"\d{1,3}(?:[,.\u00a0\u202f]\d{3})+|\d+")
+
+
+def _prix_en_euros(texte: str) -> int | None:
+    m = _PRIX_RE.search(texte)
+    if not m:
+        return None
+    return int(re.sub(r"\D", "", m.group()))
+
+
+async def _prix_minimum(page) -> int | None:
+    textes = await page.locator(SELECTEUR_PRIX).all_text_contents()
+    prix_lus = [p for p in map(_prix_en_euros, textes) if p is not None]
+    return min(prix_lus) if prix_lus else None
+
+
+async def attendre_prix_stables(page, *, plafond_s: float = PLAFOND_PRIX_S,
+                                pause=None) -> bool:
+    """Scrute le prix minimum de la page jusqu'à ce qu'il cesse de bouger.
+
+    Le marqueur `.eQ35Ce` marque la fin du chargement, pas celle des offres
+    d'agence : le minimum baisse après lui (560 € -> 548 € mesuré). Rend
+    `True` quand le minimum est resté inchangé pendant `FENETRE_STABLE_S`,
+    `False` si `plafond_s` est atteint avant — et le DIT : un minimum encore
+    en mouvement est peut-être un prix compagnie.
+
+    Le temps est celui des pauses (`INTERVALLE_PRIX_S` chacune), pas l'horloge
+    murale : la suite, qui injecte une pause nulle, voit le même plafond.
+    """
+    global _attentes_abandonnees
+    dormir = pause or _pause_prix or asyncio.sleep
+    ecoule = 0.0
+    dernier = await _prix_minimum(page)
+    depuis = 0.0
+    while True:
+        if ecoule - depuis >= FENETRE_STABLE_S:
+            return True
+        if ecoule >= plafond_s:
+            _attentes_abandonnees += 1
+            print("⚠️  PRIX NON STABILISÉS : la page a été rendue avant que "
+                  "le prix minimum cesse de bouger — il peut être un prix "
+                  "compagnie, plus cher que celui d'agence.")
+            print(f"  → {_remede()}")
+            return False
+        await dormir(INTERVALLE_PRIX_S)
+        ecoule += INTERVALLE_PRIX_S
+        courant = await _prix_minimum(page)
+        if courant != dernier:
+            dernier, depuis = courant, ecoule
+
+
 def patch_fast_flights_timeout(
     goto_timeout_ms: int = GOTO_TIMEOUT_MS,
     wait_timeout_ms: int = WAIT_FOR_TIMEOUT_MS,
@@ -301,6 +377,8 @@ def patch_fast_flights_timeout(
             # Attente du sélecteur de résultats Google Flights (timeout long
             # car AQP/CUZ peuvent demander 15-20s de compute serveur)
             await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
+            # Le marqueur vient trop tôt : les prix d'agence arrivent après.
+            await attendre_prix_stables(page)
             return await page.content()
 
     fl_pw.fetch_with_playwright = fetch_with_playwright_patched
