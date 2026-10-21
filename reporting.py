@@ -12,7 +12,9 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from config import MIN_LAYOVER_HOURS_CABIN, MIN_LAYOVER_HOURS_CHECKED
 from models import FlightOffer
+from scrapers.fast_flights_scraper import SOURCE_GOOGLE_SELF_TRANSFER
 from utils import format_duration
 from display import (
     get_console,
@@ -644,6 +646,20 @@ def _render_self_transfer_blocks(flights: list[FlightOffer]) -> list[Panel]:
         body.append("⏱️  ", style="bold")
         body.append(f"Durée aller : {f.duree_fmt}", style="cyan")
         body.append(f"  ·  Escale : {f.escale}", style="dim")
+        if f.source == SOURCE_GOOGLE_SELF_TRANSFER:
+            # Google n'expose pas le temps au sol de ses « correspondances
+            # autonomes » : elles échappent aux planchers d'escale
+            # (MIN_LAYOVER_HOURS_*) que respectent nos propres constructions,
+            # et apparaissent pourtant sous le même en-tête. Une par offre, sans
+            # quoi la ligne passe pour vérifiée.
+            body.append("\n⚠️  temps d'escale non vérifié", style="bold yellow")
+            body.append(
+                f" — offre construite par Google, qui n'indique pas le temps "
+                f"au sol ; nos constructions respectent "
+                f"{MIN_LAYOVER_HOURS_CABIN:g} h (cabine) / "
+                f"{MIN_LAYOVER_HOURS_CHECKED:g} h (soute).",
+                style="dim",
+            )
 
         if f.legs_detail:
             body.append("\n\n📋 Détail :\n", style="bold")

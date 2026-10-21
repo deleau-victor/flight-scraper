@@ -337,3 +337,34 @@ def test_une_source_inconnue_reste_comptee_du_cote_billet_unique():
     gf = int(re.search(r"(\d+) GF", texte).group(1))
     st = int(re.search(r"(\d+) ST", texte).group(1))
     assert (gf, st, total) == (2, 1, 3), f"{gf} GF + {st} ST sur {total}"
+
+
+# ─── I4 : les correspondances autonomes de Google échappent aux planchers ───
+
+def test_une_offre_google_self_transfer_porte_la_mention_d_escale_non_verifiee():
+    """Google n'expose pas le temps au sol : ces offres apparaissent sous le
+    même en-tête que les nôtres sans avoir passé les planchers 2,5 h / 4 h."""
+    f = offer(self_transfer=True, source="google_self_transfer")
+    corps = _render_self_transfer_blocks([f])[1].renderable.plain
+    assert "temps d'escale non vérifié" in corps
+    assert "2.5 h (cabine)" in corps and "4 h (soute)" in corps
+
+
+def test_la_mention_est_PAR_offre_et_seulement_pour_cette_source():
+    nos = offer(self_transfer=True, source="self_transfer", prix_billet=600.0)
+    google = offer(self_transfer=True, source="google_self_transfer",
+                   prix_billet=700.0)
+    panels = _render_self_transfer_blocks([nos, google])
+    # panels[0] en-tête, [1] la moins chère (la nôtre), [2] Google, [3] À LIRE
+    assert "non vérifié" not in panels[1].renderable.plain
+    assert "non vérifié" in panels[2].renderable.plain
+    assert "non vérifié" not in panels[3].renderable.plain
+
+
+def test_deux_offres_google_ont_chacune_leur_mention():
+    a = offer(self_transfer=True, source="google_self_transfer",
+              prix_billet=600.0)
+    b = offer(self_transfer=True, source="google_self_transfer",
+              prix_billet=700.0)
+    panels = _render_self_transfer_blocks([a, b])
+    assert sum("non vérifié" in p.renderable.plain for p in panels[1:3]) == 2
