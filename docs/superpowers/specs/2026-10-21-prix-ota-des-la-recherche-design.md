@@ -97,6 +97,48 @@ tronçons self-transfer.
 5. **Les offres « Correspondance autonome »** deviennent une source à
    part entière. Décision du propriétaire.
 
+## Deux décisions de plus, prises par le propriétaire
+
+Soulevées par le contrôle de constructibilité, et tranchées avant le
+plan.
+
+### Le total d'un self-transfer est le total RÉELLEMENT ACHETABLE
+
+Chaque tronçon garde son meilleur prix OTA, et `prix_billet` en est la
+somme — même si les trois viennent d'agences différentes. C'est le prix
+le plus bas atteignable, et le détail de l'offre nomme déjà chaque
+vendeur.
+
+Contrepartie assumée : **c'est trois achats, pas un.** Le rapport doit
+le dire aussi clairement qu'il dit déjà « à réserver en 2 billets
+séparés ». Un total qu'on croit payer d'un coup et qui demande trois
+transactions chez trois agences serait une promesse trahie.
+
+Conséquences à vérifier par le constructeur : le plafond de bruit
+`30 < prix < SELF_TRANSFER_LEG_PRICE_CEILING` et le modèle de pénalité
+bagage (`BAGGAGE_*_COST_ONE_WAY`, « par trajet simple ») ont été réglés
+sur des prix compagnie. Décrivent-ils encore ce qu'on somme ?
+
+### Le doute d'identité se refonde sur le panneau
+
+Aujourd'hui, `price_divergence_warning` doute quand la remise dépasse
+40 % — son but déclaré est de soupçonner que **Google a rendu un autre
+itinéraire que celui classé**, pas que le prix est bas. Quand
+`prix_billet` portera déjà le prix OTA, la remise vaudra ~0 par
+construction et la règle ne se déclenchera plus jamais.
+
+`prix_reservable` est donc **conservé** comme minimum du panneau, et le
+doute se reformule : on s'inquiète quand le minimum du panneau s'écarte
+du prix de recherche. C'est exactement l'audit d'équivalence de
+l'objectif 2 — le même mécanisme sert à surveiller le régime de prix
+**et** l'identité de l'itinéraire, sans un chargement de plus.
+
+Note pour le constructeur : la constante
+`BOOKING_PANEL_MAX_PLAUSIBLE_DISCOUNT` et son commentaire (« les
+remises mesurées plafonnent à 15,5 % ») sont contredits par les −37 %
+mesurés sur ORY→LIM. Elle demande une décision dans un sens ou l'autre,
+pas d'être laissée en place sans être lue.
+
 ## Non-objectifs
 
 - Le **filet de résolution** des chaînes tronquées : sous-projet
