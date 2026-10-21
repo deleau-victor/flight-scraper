@@ -352,24 +352,27 @@ def cache_stats():
     # annoncer des fichiers que le code refuse lui ferait croire à un
     # cache chaud et lui cacherait la cause de son prochain run lent.
     # C'est le défaut qui a coûté 48 points de couverture le 2026-10-18.
-    def _lisibles(repertoire, fichiers):
+    def _lisibles(repertoire, fichiers, exiger_origine):
         n = 0
         for nom in fichiers:
             try:
                 with open(os.path.join(repertoire, nom), encoding="utf-8") as fh:
                     # Le calendrier est exempté d'origine, cf.
-                    # `save_calendar_cache`.
+                    # `save_calendar_cache` : c'est l'APPELANT qui le dit,
+                    # par un drapeau, et non cette fonction qui le devine en
+                    # comparant des chemins.
                     if entree_utilisable(
-                            json.load(fh),
-                            exiger_origine=repertoire != CALENDAR_CACHE):
+                            json.load(fh), exiger_origine=exiger_origine):
                         n += 1
             except (json.JSONDecodeError, IOError):
                 pass
         return n
 
-    rt, ow, cal = (_lisibles(ROUND_TRIP_CACHE, rt_files),
-                   _lisibles(ONE_WAY_CACHE, ow_files),
-                   _lisibles(CALENDAR_CACHE, cal_files))
+    rt, ow, cal = (
+        _lisibles(ROUND_TRIP_CACHE, rt_files, exiger_origine=True),
+        _lisibles(ONE_WAY_CACHE, ow_files, exiger_origine=True),
+        _lisibles(CALENDAR_CACHE, cal_files, exiger_origine=False),
+    )
     perimees = len(rt_files) + len(ow_files) + len(cal_files) - rt - ow - cal
 
     suffixe = (f", {perimees} ignorée(s) — empreinte v{CACHE_VERSION} "

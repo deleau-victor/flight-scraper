@@ -276,9 +276,18 @@ def _lue(o):
 
 
 def _echouee(o):
-    """Ce que rend une vraie panne de panneau : modifiée, sans vendeur."""
-    return replace(o, prix_reservable=o.prix_billet,
-                   enrichment_stage="panel:no-vendors")
+    """Ce que rend une vraie panne de panneau : modifiée, sans vendeur.
+
+    L'étiquette est la FORME RÉELLE de `enrich_offer_async` : une seule
+    étiquette agrégée, `partial:0/N billets lus — prix affiché conservé pour
+    …`. `panel:no-vendors` est une CAUSE par billet, qui vit dans les
+    avertissements et jamais dans ce champ (cf. `models.FlightOffer`) : une
+    doublure qui l'y écrit défend un état que la production ne produit pas."""
+    return replace(
+        o, prix_reservable=o.prix_billet,
+        enrichment_stage=(
+            f"partial:0/2 billets lus — prix affiché conservé pour "
+            f"{o.from_airport}→{o.to_airport} {o.depart_date}"))
 
 
 def _rendues(final, lues_ids, non_lue_au_rang=None, echouees=()):

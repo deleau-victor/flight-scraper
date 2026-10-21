@@ -93,10 +93,23 @@ BOOKING_PANEL_LOCALE = "en-US"    # figée : les parseurs ne gèrent que l'en-US
 # recherche et le minimum du panneau avant de douter. Deux itinéraires mesurés
 # (2026-10-21) donnent un écart nul au centime ; cette valeur n'est PAS une
 # mesure, c'est une marge pour laisser vivre un écart faible (arrondi, quelques
-# euros) sans crier. NE PAS DÉPASSER ~5 % : le seul défaut d'identité jamais
-# mesuré (CDG→LIM, mauvais retour épinglé) valait 945 € au panneau contre 898 €
-# de recherche, soit 5,2 % — élargir la tolérance ferait taire exactement le
-# défaut que ce garde-fou existe pour attraper. À resserrer ou élargir selon le taux que rapporte le run.
+# euros) sans crier.
+#
+# Deux bornes, dans deux sens :
+#   * PAR LE HAUT, 5,23 % exactement, pas « ~5 % » : le seul défaut d'identité
+#     jamais mesuré (CDG→LIM, mauvais retour épinglé) valait 945 € au panneau
+#     contre 898 € de recherche, soit (945 - 898) / 898 = 5,234 %. Une
+#     tolérance de 5,23 % ou plus ferait taire exactement le défaut que ce
+#     garde-fou existe pour attraper. 0,05 laisse 0,23 point de marge.
+#   * PAR LE BAS, ce choix a un coût qu'il faut LIRE : 5 % est AU-DESSUS du bas
+#     de la fourchette de remises OTA mesurée (3 % à 37 %). Un jeton d'URL qui
+#     cesserait d'agir fait remonter le prix de recherche de la remise OTA ;
+#     si cette remise est inférieure à 5 %, l'écart reste sous la tolérance et
+#     l'audit ne dit RIEN. L'audit est donc AVEUGLE aux faibles remises : un
+#     silence de sa part ne prouve pas que le jeton agisse. Le certificat
+#     « agence sur tout le run » ne vaut donc que par ce qu'il EXCLUT (cf.
+#     `fast_flights_patch.rapport_regime`), jamais comme preuve positive.
+# À resserrer ou élargir selon le taux que rapporte le run.
 BOOKING_PANEL_EQUIVALENCE_TOLERANCE = 0.05
 
 # ============ FICHIERS ============

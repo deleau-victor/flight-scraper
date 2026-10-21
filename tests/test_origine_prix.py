@@ -368,3 +368,16 @@ async def test_le_retour_resolu_ecrit_l_origine_du_run(
     await _resoudre_long_courrier(REQUETE, [aller], k=2, fetch=fetch)
     assert _origine_sur_disque(
         cache._chemin_retour(cle_retour(REQUETE, aller))) == origine
+
+
+def test_les_stats_ignorent_un_aller_retour_sans_origine(capsys):
+    """Le drapeau d'exemption est par RÉPERTOIRE, et seul le calendrier en
+    jouit : un aller-retour sans origine est un prix sans sens."""
+    chemin = (f"{cache.ROUND_TRIP_CACHE}/"
+              f"{cache._round_trip_key(*_RT)}.json")
+    _ecrire(chemin, flights=[],
+            **{cache.CLE_VERSION: cache.CACHE_VERSION,
+               "cached_at": _maintenant()})
+    cache.cache_stats()
+    sortie = capsys.readouterr().out
+    assert "0 round-trip" in sortie and "1 ignorée" in sortie
