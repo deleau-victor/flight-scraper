@@ -1,8 +1,13 @@
 """
 Monkey-patch fast-flights pour :
-1. Réduire le timeout (10s au lieu de 30s)
-2. Bypass le consent RGPD Google (cause de 99% des timeouts en France)
-3. Forcer la locale en-US pour éviter les variations régionales
+1. Remplacer son transport par `contexte_connecte` (Firefox, copie privée d'un
+   profil Google connecté, playwright-stealth appliqué au contexte) et lui
+   donner des timeouts dissociés. Le profil vient de FLIGHT_SCRAPER_FIREFOX_PROFILE ;
+   sans lui la recherche LÈVE, elle ne se rabat jamais sur un contexte anonyme
+   (elle rendrait des prix compagnie sans le dire).
+2. Réécrire le jeton `tfu` de l'URL (`url_avec_jeton`) : les prix des agences
+   n'apparaissent qu'avec ce jeton ET la session connectée, jamais l'un sans l'autre.
+3. Pré-positionner le consent RGPD Google (cause de 99% des timeouts en France)
 4. Injecter `type=1` (IATA) dans chaque Airport du protobuf TFS — fast-flights v2
    sérialise `Airport{airport=code}` mais Google attend `Airport{type=1, airport=code}`.
    Pour les hubs majeurs (CDG/LIM/MAD) Google infère le type. Pour les exotiques
@@ -22,20 +27,30 @@ from playwright_stealth import Stealth
 from scrapers.transport_connecte import PROFIL_ENV, contexte_connecte
 
 
-GOTO_TIMEOUT_MS = 12000        # navigation : doit être rapide
+#: Navigation : 45 s, comme le panneau (`booking_panel`, `page.goto(..., 45000)`).
+#: C'est le TRANSPORT qui a changé, pas le réseau : l'ancien délai de 12 s
+#: était réglé pour un Chromium anonyme sans profil ; le transport actuel est
+#: un Firefox qui démarre sur une copie de profil connecté, nettement plus
+#: lent à charger. Ramener cette valeur à 12 s ferait expirer des recherches
+#: qui aboutissent — voir `test_le_delai_de_navigation_suit_le_transport_firefox`.
+GOTO_TIMEOUT_MS = 45000
 WAIT_FOR_TIMEOUT_MS = 12000    # sélecteur de résultats : pages chargent en 3-5s
                                # quand stealth marche, et timeout = CAPTCHA quand
                                # stealth échoue (rallonger ne sauve rien).
 
 # User-Agent Chrome récent réaliste (Windows 10 x64, le plus banal possible).
-# Stealth lit cet UA depuis le context et patche `navigator.userAgent`,
-# `navigator.userAgentData`, `Sec-CH-UA` headers en cohérence.
+# N'est PLUS utilisé par le transport des recherches (Firefox/Gecko : un UA
+# Chrome y serait incohérent). Reste exporté pour `google_session.py`, qui
+# lance encore un Chromium. Stealth lit cet UA depuis le context et patche
+# `navigator.userAgent`, `navigator.userAgentData`, `Sec-CH-UA` en cohérence.
 REALISTIC_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# Configuration playwright-stealth : tous les patches activés par défaut sauf
+# N'est PLUS appliqué par `fetch_with_playwright_patched` : `contexte_connecte`
+# applique son propre `Stealth()` au contexte Firefox. Conservé pour le reste
+# du module. Configuration historique (Chromium) de playwright-stealth : tous les patches activés par défaut sauf
 # chrome_runtime (peut planter sur certains sites). Couvre :
 # navigator.{webdriver,plugins,languages,permissions,platform,userAgent,
 # userAgentData,vendor,hardwareConcurrency}, chrome.{app,csi,loadTimes},
@@ -144,7 +159,8 @@ def patch_fast_flights_timeout(
     fl_pw.fetch_with_playwright = fetch_with_playwright_patched
     print(
         f"⚙️  fast-flights patché : goto {goto_timeout_ms}ms + wait_for {wait_timeout_ms}ms "
-        f"+ consent RGPD + locale en-US + playwright-stealth"
+        f"+ transport Firefox connecté (profil {PROFIL_ENV}, sans repli anonyme) "
+        f"+ jeton OTA + consent RGPD"
     )
 
 

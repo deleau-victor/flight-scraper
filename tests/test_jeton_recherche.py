@@ -108,6 +108,7 @@ class _Page:
 
     async def goto(self, url, timeout=None):
         self.urls.append(url)
+        self.delais = getattr(self, "delais", []) + [timeout]
 
     def locator(self, sel):
         return _Loc()
@@ -146,3 +147,21 @@ def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
     (charge,) = ctx.page.urls
     assert parse_qs(urlparse(charge).query)["tfu"] == [JETON_PRIX_OTA]
     assert {c["name"] for c in ctx.cookies} == {"CONSENT", "SOCS"}
+
+
+def test_le_delai_de_navigation_suit_le_transport_firefox(monkeypatch, tmp_path):
+    """C'est le transport qui a changé, pas le réseau : le panneau charge avec
+    45 s sur ce même Firefox à copie de profil. Les 12 s de l'ancien Chromium
+    anonyme feraient expirer des recherches qui aboutissent."""
+    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+    ctx = _Ctx()
+
+    @asynccontextmanager
+    async def faux(profil):
+        yield ctx
+
+    monkeypatch.setattr(P, "contexte_connecte", faux)
+    asyncio.run(_fetch()(URL))
+    (delai,) = ctx.page.delais
+    assert delai == P.GOTO_TIMEOUT_MS
+    assert delai >= 45000
