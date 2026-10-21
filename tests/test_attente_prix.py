@@ -26,6 +26,9 @@ RELEVES_PLAFOND = int(PLAFOND_PRIX_S / INTERVALLE_PRIX_S) + 1
 #: Le palier mesuré : 560 € pendant 2,76 s avant la baisse, soit six relevés.
 MESURE = [560] * 6 + [548]
 
+#: CDG->LIM mesuré : quatre paliers, dont 701 EUR pendant 4,5 s (neuf relevés).
+CDG = [733] * 4 + [711] * 9 + [701] * 10 + [698]
+
 
 async def _sans_attente(_s):
     return None
@@ -87,8 +90,24 @@ def test_la_page_qui_baisse_une_fois_est_lue_apres_la_baisse():
 def test_le_palier_avant_la_baisse_est_plus_court_que_la_fenetre():
     """Le calibrage lui-même : une fenêtre de deux relevés (1 s) aurait rendu
     560 € ; la mesure veut une fenêtre qui enjambe le palier de 2,76 s."""
-    assert FENETRE_STABLE_S > 2.76
+    assert FENETRE_STABLE_S > 4.5   # palier de 701 EUR sur CDG->LIM
     assert FENETRE_STABLE_S >= 2 * INTERVALLE_PRIX_S
+
+
+def test_un_palier_de_quatre_secondes_et_demie_ne_conclut_pas():
+    """CDG->LIM : la fenêtre de 4 s s'arrêtait sur 701 au lieu de 698."""
+    page = _PageFactice(CDG)
+    assert asyncio.run(attendre_prix_stables(
+        page, plafond_s=30.0, pause=_sans_attente)) is True
+    assert page.minimum_courant() == 698
+
+
+def test_le_nombre_de_prix_peut_diminuer_sans_perturber_la_lecture():
+    """La page REMPLACE son contenu (14 vols -> 10) : seul le minimum compte."""
+    page = _PageFactice([571], autres=[])
+    lire = page.lire
+    page.lire = lambda: lire()[:1] if page.lectures > 3 else lire() + ["€999"] * 5
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
 
 
 def test_une_baisse_en_cours_de_fenetre_remet_la_fenetre_a_zero():
@@ -264,3 +283,10 @@ def test_la_recherche_ne_sonde_pas_les_prix_avant_le_marqueur(
     _fetch_sur(monkeypatch, tmp_path, page)
     assert page.selecteurs and ".eQ35Ce" not in page.selecteurs
     assert page.evenements[0] == "marqueur"
+
+
+def test_les_seuils_sont_ceux_des_quatre_mesures():
+    """6 s > le plus long palier observé (4,5 s) ; 15 s de plafond. Les
+    changer demande de relire le commentaire des mesures."""
+    assert (FENETRE_STABLE_S, PLAFOND_PRIX_S) == (6.0, 15.0)
+    assert P.__dict__["attendre_prix_stables"].__kwdefaults__["plafond_s"] == 15.0

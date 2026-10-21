@@ -252,14 +252,23 @@ async def controler_session(phase: str) -> str:
 #: Les prix d'une page de résultats.
 SELECTEUR_PRIX = ".YMlIz.FpEdX"
 
-#: Mesuré (MAD→LIM A/R, session vivante, jeton OTA) : le marqueur `.eQ35Ce`
-#: paraît à t+1,24 s avec un minimum de 560 €, qui descend UNE fois à 548 € à
-#: t+4,0 s puis reste stable 25,7 s. Le palier de 560 € dure donc 2,76 s :
-#: pour ne pas le prendre pour la fin, la stabilité se juge sur une FENÊTRE
-#: plus longue que ce palier, pas sur deux relevés consécutifs.
+#: Mesuré sur le réseau réel, même session, jeton OTA. Instants relatifs au
+#: marqueur `.eQ35Ce` (t+1,1 à 1,3 s) ; paliers du minimum en euros :
+#:   MAD->LIM a/r    stable à +4,0 s    560 -> 548
+#:   BCN->LIM a/r    stable à +2,0 s    748 -> 661
+#:   MAD->LIM simple stable à +4,0 s    518 -> 485 -> 471 -> 459
+#:   CDG->LIM a/r    stable à +11,6 s   733 -> 711 -> 701 -> 698
+#: Le minimum descend en PLUSIEURS paliers : la fenêtre repart à chaque
+#: changement. Le plus long palier observé est 4,5 s (701 EUR, de +6,6 à
+#: +11,1 s sur CDG->LIM) : la fenêtre doit le dépasser, d'où 6 s (4 s s'y
+#: arrêtait et rendait 701 au lieu de 698). Arbitrage assumé : tous les gros
+#: gains (87, 59 EUR, 32 des 35 EUR de CDG->LIM) sont acquis à +6,6 s ; on
+#: renonce aux derniers 3 EUR de CDG->LIM plutôt que d'allonger le plafond.
+#: Coût : fenêtre x 136 recherches ~ 14 min de plus par run, sur une session
+#: dont la durée de vie n'est pas mesurée.
 INTERVALLE_PRIX_S = 0.5
-FENETRE_STABLE_S = 4.0
-PLAFOND_PRIX_S = 12.0
+FENETRE_STABLE_S = 6.0
+PLAFOND_PRIX_S = 15.0
 
 #: Pause de l'attente ; `None` = `asyncio.sleep`. La suite la neutralise
 #: (conftest), comme `_PAUSE_REPRISE_BASE` pour le panneau.
