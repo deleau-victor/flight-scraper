@@ -31,6 +31,12 @@ def _rapporter_regime() -> None:
     """Dit en fin de run sous quel régime de prix il s'est terminé — y compris
     quand il n'y a eu AUCUNE bascule, cas où les alertes de transition n'ont
     rien dit."""
+    # Sonde de CLÔTURE : sans elle le régime affiché serait celui du dernier
+    # contrôle, et une session morte pendant les tronçons ou la lecture des
+    # panneaux (aucune frontière derrière) se clôturerait sur « agence sur
+    # tout le run » — un certificat de conformité faux. Jamais de rapport
+    # « agence » sans ce contrôle.
+    _controler_session("la fin du run")
     ligne = fast_flights_patch.rapport_regime()
     if ligne:
         print(ligne)

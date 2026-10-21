@@ -443,7 +443,8 @@ def test_main_controle_avant_google_puis_avant_les_troncons(evenements):
     main.main(requete_aller_retour())
     assert evenements == [
         ("controle", "la recherche Google"), ("travail", "google"),
-        ("controle", "les tronçons"), ("travail", "troncons")]
+        ("controle", "les tronçons"), ("travail", "troncons"),
+        ("controle", "la fin du run")]
 
 
 def test_main_legacy_controle_avant_google_puis_avant_les_troncons(
@@ -453,7 +454,8 @@ def test_main_legacy_controle_avant_google_puis_avant_les_troncons(
     main.main_legacy(requete_aller_retour())
     assert evenements == [
         ("controle", "la recherche Google"), ("travail", "google"),
-        ("controle", "les tronçons"), ("travail", "troncons")]
+        ("controle", "les tronçons"), ("travail", "troncons"),
+        ("controle", "la fin du run")]
 
 
 def test_main_google_only_controle_avant_google(evenements, monkeypatch):
@@ -462,7 +464,8 @@ def test_main_google_only_controle_avant_google(evenements, monkeypatch):
     monkeypatch.setattr(main, "load_flights_from_csv", lambda *a, **k: [])
     main.main_google_only(requete_aller_retour())
     assert evenements == [
-        ("controle", "la recherche Google"), ("travail", "google")]
+        ("controle", "la recherche Google"), ("travail", "google"),
+        ("controle", "la fin du run")]
 
 
 def test_main_self_transfer_only_controle_avant_les_troncons(
@@ -474,7 +477,8 @@ def test_main_self_transfer_only_controle_avant_les_troncons(
     monkeypatch.setattr(main, "filter_offers", lambda f, _r: f)
     main.main_self_transfer_only(requete_aller_retour())
     assert evenements == [
-        ("controle", "les tronçons"), ("travail", "troncons")]
+        ("controle", "les tronçons"), ("travail", "troncons"),
+        ("controle", "la fin du run")]
 
 
 def test_la_phase_calendaire_controle_avant_chaque_etape(
@@ -633,3 +637,38 @@ def test_chaque_mode_reseau_rapporte_le_regime_en_fin_de_run(
     getattr(main, mode)(requete_aller_retour())
     assert "Régime de prix en fin de run : compagnie" in (
         capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("mode", ["main", "main_legacy", "main_google_only",
+                                  "main_self_transfer_only"])
+def test_jamais_agence_sans_controle_de_cloture(
+        monkeypatch, capsys, evenements, mode):
+    """La session meurt pendant la DERNIÈRE phase (tronçons) ou la lecture
+    des panneaux : aucune frontière derrière. Sans sonde de clôture le run se
+    clorait sur « agence sur tout le run », certificat faux. Les contrôles de
+    phase voient une session vivante ; seul celui de clôture la voit morte."""
+    import main
+
+    monkeypatch.setattr(ffp, "controler_session", controler_session)
+    monkeypatch.setattr(main, "load_flights_from_csv",
+                        lambda *a, **k: ["un résultat"])
+    monkeypatch.setattr(main, "filter_offers", lambda f, _r: f)
+    avant = {"main": 2, "main_legacy": 2, "main_google_only": 1,
+             "main_self_transfer_only": 1}[mode]
+    _sonde(monkeypatch, *([VIVANTE] * avant), MORTE)
+    getattr(main, mode)(requete_aller_retour())
+    sortie = capsys.readouterr().out
+    assert "agence sur tout le run" not in sortie
+    assert "avant la fin du run" in sortie
+    assert basculements() == 1
+    assert regime_courant() == "compagnie"
+
+
+def test_un_run_dont_la_cloture_est_vivante_dit_agence(
+        monkeypatch, capsys, evenements):
+    import main
+
+    monkeypatch.setattr(ffp, "controler_session", controler_session)
+    _sonde(monkeypatch, VIVANTE)
+    main.main_legacy(requete_aller_retour())
+    assert "agence sur tout le run" in capsys.readouterr().out
