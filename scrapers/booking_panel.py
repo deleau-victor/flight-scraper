@@ -1902,7 +1902,7 @@ def _warn_return_rows_dropped(
     filtres, on épingle un retour PLUS CHER en croyant épingler le moins cher,
     et rien ne le disait.
 
-    Le symptôme en aval est `price-above-displayed`, et il est contre-intuitif :
+    Le symptôme en aval est `price-equivalence`, et il est contre-intuitif :
     le prix que Google affiche sur une ligne aller est le meilleur total TOUS
     RETOURS CONFONDUS. Épingler un autre retour que celui-là fait donc remonter
     le panneau au-dessus du titre — même quand la remise d'agence est bien

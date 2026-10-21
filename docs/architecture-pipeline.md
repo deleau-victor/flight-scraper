@@ -591,8 +591,7 @@ un message.
 | `offer:exception:<Type>`   | **bug de code**                            | à remonter au développeur            |
 | `partial:k/n`              | billets partiellement lus                  | prix affiché conservé, honnête       |
 | `baggage-unknown`          | formulation de bagage inconnue             | aucune pénalité appliquée            |
-| `price-above-displayed`    | réservable > affiché                       | autre itinéraire, ou CSV périmé      |
-| `price-implausible`        | remise > 40 %                              | itinéraire douteux, ou CSV périmé    |
+| `price-equivalence`        | minimum du panneau s'écarte du prix de recherche au-delà de la tolérance, dans un sens ou l'autre | autre itinéraire, jeton d'URL inopérant, ou prix issu d'un CSV |
 | `chaine:ambigue`           | deux chaînes partagent leur premier segment| escales illisibles : on refuse de deviner |
 | `panneau:appauvri`         | gabarit à 4 vendeurs après N tentatives    | tirage à ~20 % ; ne soupçonner la session que si le compte approche les lectures demandées |
 | `lien:irrecuperable`       | aucun lien vendeur capturé pour cette offre| l'offre garde prix et classement : un lien est additif |

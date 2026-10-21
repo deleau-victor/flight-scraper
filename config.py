@@ -93,7 +93,10 @@ BOOKING_PANEL_LOCALE = "en-US"    # figée : les parseurs ne gèrent que l'en-US
 # recherche et le minimum du panneau avant de douter. Deux itinéraires mesurés
 # (2026-10-21) donnent un écart nul au centime ; cette valeur n'est PAS une
 # mesure, c'est une marge pour laisser vivre un écart faible (arrondi, quelques
-# euros) sans crier. À resserrer ou élargir selon le taux que rapporte le run.
+# euros) sans crier. NE PAS DÉPASSER ~5 % : le seul défaut d'identité jamais
+# mesuré (CDG→LIM, mauvais retour épinglé) valait 945 € au panneau contre 898 €
+# de recherche, soit 5,2 % — élargir la tolérance ferait taire exactement le
+# défaut que ce garde-fou existe pour attraper. À resserrer ou élargir selon le taux que rapporte le run.
 BOOKING_PANEL_EQUIVALENCE_TOLERANCE = 0.05
 
 # ============ FICHIERS ============

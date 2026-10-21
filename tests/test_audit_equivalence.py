@@ -153,3 +153,20 @@ def test_le_run_equivalent_le_dit_aussi(monkeypatch, capsys):
 def test_le_run_sans_offre_auditee_ne_dit_rien_d_equivalence(monkeypatch, capsys):
     _passe_enrichissement(monkeypatch, [_offre(571.0, 571.0, vendeur="", stage="")])
     assert "équivalence" not in capsys.readouterr().out
+
+
+def test_le_seul_defaut_d_identite_mesure_reste_signale():
+    """CDG→LIM, mauvais retour épinglé : 945 € au panneau contre 898 € de
+    recherche, 5,2 %. Une tolérance portée à 10 % « parce que 5 % crie trop »
+    ferait taire exactement le défaut que ce garde-fou existe pour attraper."""
+    assert ecart_equivalence(_offre(898.0, 945.0)) > 0.05
+    assert price_divergence_warning(_offre(898.0, 945.0)) is not None
+    assert audit_equivalence([_offre(898.0, 945.0)]) == (1, 1)
+
+
+def test_le_registre_de_diagnostic_nomme_l_avertissement_d_equivalence():
+    from pathlib import Path
+    doc = (Path(__file__).parent.parent / "docs" / "architecture-pipeline.md"
+           ).read_text(encoding="utf-8")
+    assert "`price-equivalence`" in doc
+    assert "price-above-displayed" not in doc and "price-implausible" not in doc
