@@ -244,3 +244,34 @@ def test_la_cloture_du_run_rapporte_la_charge(capsys):
     compter_chargement()
     main._rapporter_regime()
     assert "1 chargements" in capsys.readouterr().out
+
+
+# --- le consentement : les DEUX voies posent les mêmes cookies ---------------
+
+
+def _cookies_poses(faux_firefox):
+    vus = []
+
+    async def ajoute(c):
+        vus.extend(c)
+
+    faux_firefox.add_cookies = ajoute
+    return vus
+
+
+def test_le_panneau_pose_les_cookies_de_consentement(faux_firefox):
+    """Sans eux /booking part sur consent.google.com et le panneau n'existe
+    jamais (0 ligne vendeur)."""
+    from scrapers.transport_connecte import CONSENTEMENT
+
+    vus = _cookies_poses(faux_firefox)
+    asyncio.run(booking_panel.fetch_html_async("https://x/booking", ".prete"))
+    assert vus == list(CONSENTEMENT)
+
+
+def test_la_recherche_pose_les_memes_cookies_de_consentement(faux_firefox):
+    from scrapers.transport_connecte import CONSENTEMENT
+
+    vus = _cookies_poses(faux_firefox)
+    asyncio.run(P.fl_pw.fetch_with_playwright("https://x/search?tfs=A"))
+    assert vus == list(CONSENTEMENT)

@@ -25,7 +25,7 @@ import fast_flights.flights_impl as fl_impl
 
 from scrapers import prix
 from scrapers.transport_connecte import (
-    NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
+    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
     raison_profil_inutilisable,
 )
 
@@ -269,20 +269,7 @@ def patch_fast_flights_timeout(
             # tous les cas : un profil incomplet partirait sinon sur
             # consent.google.com. Réécrire un consentement déjà accordé est
             # sans effet.
-            await context.add_cookies([
-                {
-                    "name": "CONSENT",
-                    "value": "YES+cb.20210720-07-p0.en+FX+410",
-                    "domain": ".google.com",
-                    "path": "/",
-                },
-                {
-                    "name": "SOCS",
-                    "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
-                    "domain": ".google.com",
-                    "path": "/",
-                },
-            ])
+            await context.add_cookies(list(CONSENTEMENT))
 
             page = await context.new_page()
             await page.goto(url, timeout=goto_timeout_ms)

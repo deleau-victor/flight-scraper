@@ -47,6 +47,20 @@ def raison_profil_inutilisable() -> str | None:
                 f"un répertoire.")
     return None
 
+#: Les cookies de consentement RGPD de Google, posés dans TOUS les contextes
+#: connectés — panneau de réservation ET recherches, même domaine, même
+#: transport. Une seule définition : deux copies finiraient par diverger, et
+#: l'une des deux voies repartirait sur consent.google.com. Sans eux,
+#: /booking redirige vers consent.google.com et le panneau n'existe jamais
+#: (mesuré : 0 ligne vendeur) ; une recherche y perd ses résultats (la page
+#: RGPD était la cause de 99 % des timeouts de recherche en France).
+CONSENTEMENT = (
+    {"name": "CONSENT", "value": "YES+cb.20210720-07-p0.en+FX+410",
+     "domain": ".google.com", "path": "/"},
+    {"name": "SOCS", "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
+     "domain": ".google.com", "path": "/"},
+)
+
 #: Délai de navigation (`goto`, `reload`) de tout ce qui charge une page
 #: Google dans ce transport : le panneau ET les recherches. Une seule valeur,
 #: parce que les deux tournent sur le même Firefox à copie de profil, et que
@@ -132,7 +146,19 @@ def _copie_de_travail(profil: str, cible: str) -> str:
 
 
 async def _lancer(p, travail: str):
-    """Lance Firefox sur le répertoire `travail` (indirection de test)."""
+    """Lance Firefox sur le répertoire `travail` (indirection de test).
+
+    `locale="en-US"` est OBLIGATOIRE, pas cosmétique : `parse_booking_options`
+    ne comprend que la virgule des milliers et les ordinaux anglais (cf.
+    `config.BOOKING_PANEL_LOCALE`). Une autre locale ferait lire « 1.234 »
+    pour 1,234 € sans que rien ne lève.
+
+    `timezone_id="Europe/Paris"` est le fuseau du PANNEAU, repris tel quel. Il
+    a CHANGÉ pour les recherches, qui tournaient sous `America/New_York`. Si
+    Google adapte son affichage au fuseau (NON MESURÉ), des heures lues avant
+    et après cette bascule ne se comparent pas à l'heure près : le savoir
+    avant de chercher un « bug » dans un écart avec d'anciens CSV.
+    """
     return await p.firefox.launch_persistent_context(
         travail, headless=True,
         locale="en-US", timezone_id="Europe/Paris",

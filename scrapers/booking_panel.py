@@ -37,6 +37,7 @@ from scrapers.charge import compter_chargement
 from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
     _HORS_SESSION,
     _VERROUS,
+    CONSENTEMENT,
     NAVIGATION_FIREFOX_MS,
     PROFIL_ENV,
     _copie_de_travail,
@@ -1607,16 +1608,6 @@ async def _await_panel(
     await reload_page()
     await wait(budget_ms)
 
-
-#: Les cookies de consentement RGPD. Sans eux, /booking redirige vers
-#: consent.google.com et le panneau n'existe jamais — mesuré : 0 ligne
-#: vendeur, et l'URL finale part sur consent.google.com/m.
-CONSENTEMENT = (
-    {"name": "CONSENT", "value": "YES+cb.20210720-07-p0.en+FX+410",
-     "domain": ".google.com", "path": "/"},
-    {"name": "SOCS", "value": "CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg",
-     "domain": ".google.com", "path": "/"},
-)
 
 _profil_non_configure_warned = False
 _profil_introuvable_warned = False
