@@ -57,7 +57,8 @@ def _compteurs_globaux_propres(monkeypatch):
     from scrapers import booking_enrichment
     monkeypatch.setattr(booking_enrichment, "_lectures_evitees", 0)
     from scrapers import charge
-    monkeypatch.setattr(charge, "_chargements", 0)
+    monkeypatch.setattr(charge, "_compteur", charge._nouveau_compteur())
+    monkeypatch.setattr(charge, "_froid_annonce", 0)
 
 
 @pytest.fixture(autouse=True)
@@ -83,3 +84,39 @@ def _regime_sans_navigateur(monkeypatch, tmp_path):
     monkeypatch.setattr(fast_flights_patch, "_regime", None)
     monkeypatch.setattr(fast_flights_patch, "_basculements", 0)
     monkeypatch.setattr(prix, "_origine_courante", prix.COMPAGNIE)
+
+
+@pytest.fixture(autouse=True)
+def _caches_de_donnees_isoles(monkeypatch, tmp_path):
+    """Aucun test ne lit les caches réels de `data/`.
+
+    L'annonce de charge d'avant-run (`main._annoncer_charge`) interroge le
+    cache de validité des routes et celui des hubs pour savoir s'ils sont
+    chauds. Sans cette isolation, ce que `main` imprime dépendrait du dernier
+    run du développeur — verte chez l'un, rouge chez l'autre.
+    """
+    import prefilter
+    from scrapers import hub_discovery
+
+    monkeypatch.setattr(prefilter, "ROUTE_VALIDITY_FILE",
+                        str(tmp_path / "route_validity.json"))
+    monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE",
+                        str(tmp_path / "hub_discovery.json"))
+
+
+@pytest.fixture(autouse=True)
+def _prefiltre_sans_reseau(monkeypatch):
+    """Le préfiltrage ne sonde jamais Google en test.
+
+    Il lisait le cache REEL de `data/` : un test qui traversait `main()` ne
+    sondait rien tant que ce cache était chaud (ou empoisonné par un profil
+    absent, cf. test_profil_absent). Dès que le cache est isolé, le même test
+    lancerait de vraies sondes — sur un compte déjà bridé une fois. Ce garde
+    transforme ce faux pas en échec immédiat et sans réseau.
+    """
+    import prefilter
+
+    def interdit(*_a, **_k):
+        raise AssertionError("get_flights appelé en test : réseau interdit")
+
+    monkeypatch.setattr(prefilter, "get_flights", interdit)

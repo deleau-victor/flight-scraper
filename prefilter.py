@@ -330,6 +330,37 @@ async def _test_route_async(
     return (from_ap, to_ap, valid_dates, erreurs)
 
 
+def _partager_routes(request, validity: dict, force_refresh: bool):
+    """`(à tester, en cache)` : le partage que fait le préfiltrage.
+
+    Une seule source, lue aussi par `chargements_a_prevoir` : l'estimation
+    annoncée avant la dépense ne doit pas pouvoir diverger de la dépense.
+    """
+    routes_to_test = []
+    cached_routes = {}
+    for dep in request.legs[0].origins:
+        for arrival in request.legs[0].destinations:
+            existing = validity.get(f"{dep}->{arrival}")
+            if not force_refresh and existing and _is_entry_usable(existing):
+                cached_routes[(dep, arrival)] = {
+                    "is_valid": existing.get("is_valid", False),
+                    "hot_zones": _hot_zones_from_json(
+                        existing.get("hot_zones", [])),
+                }
+                continue
+            routes_to_test.append((dep, arrival))
+    return routes_to_test, cached_routes
+
+
+def chargements_a_prevoir(request, *, force_refresh: bool = False) -> int:
+    """Pages que le préfiltrage va charger : une par sonde, 12 par route
+    à retester. Zéro quand le cache de routes (7 jours) est chaud. Ne touche
+    ni le réseau ni le cache."""
+    a_tester, _ = _partager_routes(request, _load_validity(), force_refresh)
+    return len(a_tester) * len(_generate_test_dates(
+        request.departure_from, request.departure_to))
+
+
 async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dict:
     """Returns: {(dep, arr): {"is_valid": bool, "hot_zones": [(date, date), ...]}}"""
     print("\n" + "═" * 80)
@@ -337,26 +368,10 @@ async def prefilter_routes_async(request, *, force_refresh: bool = False) -> dic
     print("═" * 80 + "\n")
 
     validity = _load_validity()
-
-    routes_to_test = []
-    cached_routes = {}
-
+    routes_to_test, cached_routes = _partager_routes(
+        request, validity, force_refresh)
     departs = list(request.legs[0].origins)
     arrivees = list(request.legs[0].destinations)
-
-    for dep in departs:
-        for arrival in arrivees:
-            route_key = f"{dep}->{arrival}"
-            existing = validity.get(route_key)
-
-            if not force_refresh and existing and _is_entry_usable(existing):
-                cached_routes[(dep, arrival)] = {
-                    "is_valid": existing.get("is_valid", False),
-                    "hot_zones": _hot_zones_from_json(existing.get("hot_zones", [])),
-                }
-                continue
-
-            routes_to_test.append((dep, arrival))
 
     console = Console()
 

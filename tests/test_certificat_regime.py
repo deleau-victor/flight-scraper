@@ -117,6 +117,7 @@ def run_vivant(monkeypatch):
 
 
 def _termine(monkeypatch, final, mode="main_legacy"):
+    monkeypatch.setattr(main, "USE_CALENDAR_PHASE", False)
     monkeypatch.setattr(main, "run_google_flights_scraper", lambda *a, **k: [])
     monkeypatch.setattr(main, "run_self_transfer_builder", lambda *a, **k: [])
     monkeypatch.setattr(main, "resolve_hubs", lambda _r: [])

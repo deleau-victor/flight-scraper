@@ -427,6 +427,36 @@ def _load_discovery(
     return hubs if isinstance(hubs, list) else None
 
 
+def _cle_de_cache(request) -> tuple[list[str], dict]:
+    """`(arrivées, clé du cache)` de la découverte, lus de la REQUÊTE.
+
+    Date témoin au milieu de la fenêtre de voyage, jamais à son bord (cf.
+    commentaire de config.py). La fenêtre et les aéroports viennent de la
+    requête : la découverte lit les origines du premier tronçon pour ses
+    passerelles, et la fenêtre dont elle tire sa date témoin.
+
+    Partagée avec `hubs_en_cache` : l'annonce de charge d'avant-run doit
+    interroger le cache avec EXACTEMENT la clé que le run utilisera.
+    """
+    from config import HUB_MAX_LEG1_PRICE, MAX_DISCOVERED_HUBS
+
+    probe_date = request.departure_from + (
+        request.departure_to - request.departure_from) // 2
+    return list(request.legs[0].destinations), dict(
+        departure_airports=list(request.legs[0].origins),
+        max_leg1_price=HUB_MAX_LEG1_PRICE,
+        max_hubs=MAX_DISCOVERED_HUBS,
+        probe_date=probe_date,
+    )
+
+
+def hubs_en_cache(request) -> bool:
+    """Vrai si la découverte répondra depuis son cache (zéro sonde). Ne touche
+    pas le réseau."""
+    arrivees, cle = _cle_de_cache(request)
+    return _load_discovery(arrivees, **cle) is not None
+
+
 def _save_discovery(
     hubs: list[str],
     arrival_airports: list[str],
@@ -516,16 +546,9 @@ async def discover_hubs_async(
     # prend l'objet entier et non une liste d'arrivées, parce qu'il lit deux
     # choses — les origines du premier tronçon pour ses passerelles, et la
     # fenêtre dont il tire sa date témoin.
-    arrival_airports = list(request.legs[0].destinations)
-    probe_date = request.departure_from + (
-        request.departure_to - request.departure_from) // 2
-    departures = list(request.legs[0].origins)
-    cache_key = dict(
-        departure_airports=departures,
-        max_leg1_price=HUB_MAX_LEG1_PRICE,
-        max_hubs=MAX_DISCOVERED_HUBS,
-        probe_date=probe_date,
-    )
+    arrival_airports, cache_key = _cle_de_cache(request)
+    departures = cache_key["departure_airports"]
+    probe_date = cache_key["probe_date"]
 
     if not force_refresh:
         cached = _load_discovery(arrival_airports, **cache_key)

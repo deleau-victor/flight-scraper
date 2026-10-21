@@ -109,6 +109,10 @@ def _rapporter_regime(final=None) -> None:
     _rapporter_charge()
 
 
+#: Les phases d'un run complet à phase calendaire (cf. `scrapers.charge`).
+_PHASES_COMPLET = ("calendrier", "phase2", "troncons", "panneaux")
+
+
 class _Bilan:
     """Ce que le run sait de lui-même au moment de se rapporter."""
 
@@ -153,20 +157,54 @@ def _bilan_de_run(avec_regime: bool = True):
 def _rapporter_charge() -> None:
     """Dit en fin de run ce qu'il a coûté au compte Google en chargements.
 
-    Le nombre porte son repère : « 166 » seul ne dit rien, « 166 sur un budget
-    de 250 » dit qu'il reste de la marge. Muet sans réseau (zéro chargement).
+    Le nombre porte son repère : « 213 » seul ne dit rien, « 213 sur un budget
+    de 250 » dit qu'il reste de la marge. Les repères sont ceux de
+    `scrapers.charge` : ~166 à caches chauds, ~213 en régime stable (le
+    préfiltrage et les hubs passent eux aussi par le compte connecté).
+    Muet sans réseau (zéro chargement).
     """
     n = charge.chargements()
     if not n:
         return
+    reperes = (f"~{charge.RUN_CHAUD} à caches chauds, "
+               f"~{charge.RUN_STABLE} en régime stable")
     if charge.depassement():
         print(f"🚨 {n} chargements de page sur le compte Google, au-delà du "
-              f"budget de {charge.BUDGET_PAR_RUN} (un run normal ~166) : "
+              f"budget de {charge.budget()} ({reperes}) : "
               f"laisse le compte se reposer avant de relancer — 4 runs de "
               f"suite l'ont déjà fait brider 3 h.")
     else:
         print(f"🌐 {n} chargements de page sur le compte Google "
-              f"(budget {charge.BUDGET_PAR_RUN}, run normal ~166).")
+              f"(budget {charge.budget()} ; {reperes}).")
+
+
+def _annoncer_charge(request, phases, *, prefiltre: bool = False,
+                     hubs: bool = False, forcer_prefiltre: bool = False,
+                     forcer_hubs: bool = False,
+                     incomplet: bool = False) -> None:
+    """Dit AVANT toute dépense ce que ce run va charger sur le compte.
+
+    `main` sait si le préfiltre et les hubs sont chauds : il interroge leurs
+    caches avec les clés mêmes que le run utilisera, sans réseau. Un run à
+    préfiltre froid coûte ~192 pages de plus que le repère, et mieux vaut le
+    savoir avant de le lancer que dans le rapport de fin.
+    """
+    import config
+
+    pages_prefiltre = 0
+    if prefiltre or forcer_prefiltre:
+        from prefilter import chargements_a_prevoir
+
+        pages_prefiltre = chargements_a_prevoir(
+            request, force_refresh=forcer_prefiltre)
+    hubs_froids = False
+    if ((hubs or forcer_hubs) and not config.SELF_TRANSFER_HUBS
+            and config.USE_HUB_DISCOVERY):
+        from scrapers import hub_discovery
+
+        hubs_froids = forcer_hubs or not hub_discovery.hubs_en_cache(request)
+    charge.annoncer(phases, prefiltre=pages_prefiltre,
+                    hubs_froids=hubs_froids, incomplet=incomplet)
 
 
 def _run_self_transfer(google_results, request):
@@ -450,6 +488,10 @@ def main(request):
     """Run complet : Phase 1 calendar → Phase 2 fast-flights → self-transfer → ranking"""
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
+    _annoncer_charge(request, _PHASES_COMPLET if USE_CALENDAR_PHASE
+                     else ("troncons", "panneaux"),
+                     prefiltre=USE_CALENDAR_PHASE, hubs=True,
+                     incomplet=not USE_CALENDAR_PHASE)
 
     with _bilan_de_run() as bilan:
         if USE_CALENDAR_PHASE:
@@ -481,6 +523,8 @@ def main_legacy(request):
     """Pipeline legacy : skip Phase 1, fast-flights sur toutes les combinaisons."""
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
+    _annoncer_charge(request, ("troncons", "panneaux"), hubs=True,
+                     incomplet=True)
     with _bilan_de_run() as bilan:
         _controler_session("la recherche Google")
         google_results = run_google_flights_scraper(request)
@@ -506,6 +550,7 @@ def main_calendar_only(request):
     from scrapers.calendar_picker_scraper import run_calendar_picker_scraper_async
 
     os.makedirs(DATA_DIR, exist_ok=True)
+    _annoncer_charge(request, ("calendrier",), prefiltre=True)
 
     async def _go():
         await fast_flights_patch.controler_session("le préfiltrage")
@@ -536,6 +581,10 @@ def main_calendar_only(request):
 def main_google_only(request):
     _exiger_profil()
     os.makedirs(DATA_DIR, exist_ok=True)
+    _annoncer_charge(request, ("calendrier", "phase2", "panneaux")
+                     if USE_CALENDAR_PHASE else ("panneaux",),
+                     prefiltre=USE_CALENDAR_PHASE,
+                     incomplet=not USE_CALENDAR_PHASE)
 
     with _bilan_de_run() as bilan:
         if USE_CALENDAR_PHASE:
@@ -583,6 +632,7 @@ def main_self_transfer_only(request):
         msg += f" ({dropped} filtrés hors requête)"
     print(msg)
 
+    _annoncer_charge(request, ("troncons", "panneaux"), hubs=True)
     with _bilan_de_run() as bilan:
         self_transfer_results = _run_self_transfer(google_results, request)
         save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
@@ -636,6 +686,7 @@ def main_clear_cache():
 def main_force_prefilter(request):
     _exiger_profil()
     from prefilter import prefilter_routes
+    _annoncer_charge(request, (), forcer_prefiltre=True)
     with _bilan_de_run(avec_regime=False):
         _controler_session("le préfiltrage")
         prefilter_routes(request, force_refresh=True)
@@ -645,6 +696,7 @@ def main_discover_hubs(request):
     """Phase 0 seule : affiche les hubs calculés et ce qui les motive."""
     _exiger_profil()
     from scrapers.hub_discovery import discover_hubs
+    _annoncer_charge(request, (), hubs=True)
     with _bilan_de_run(avec_regime=False):
         _controler_session("la découverte de hubs")
         discover_hubs(request)
@@ -654,6 +706,7 @@ def main_force_hubs(request):
     """Recalcule les hubs en ignorant le cache."""
     _exiger_profil()
     from scrapers.hub_discovery import discover_hubs
+    _annoncer_charge(request, (), forcer_hubs=True)
     with _bilan_de_run(avec_regime=False):
         _controler_session("la découverte de hubs")
         discover_hubs(request, force_refresh=True)

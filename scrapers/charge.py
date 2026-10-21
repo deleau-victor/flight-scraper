@@ -3,10 +3,20 @@
 Chaque chargement de page depuis le profil connecté coûte au compte. Le
 2026-10-18, environ 2 500 chargements en une journée l'ont fait brider
 pendant trois heures : plus aucun prix d'agence, ni ici ni dans le navigateur
-personnel du propriétaire. Un run normal en coûte environ 166, soit une
-quinzaine de runs de marge ; un run pathologique en a coûté 636, et quatre de
+personnel du propriétaire. Un run pathologique en a coûté 636, et quatre de
 suite ont suffi. Ce module rend la dérive visible AVANT qu'elle coûte trois
 heures.
+
+Les REPÈRES, tous mesurés ou dérivés de TTL du dépôt :
+
+  * ~166 : le run à préfiltre ET hubs chauds (2 calendrier, 29 phase 2,
+    105 tronçons, ~30 panneaux) ;
+  * ~213 : le run en régime STABLE, moyenne lissée. Le préfiltrage (192
+    pages tous les 7 jours) et les sondes de hubs (~315 à l'expiration du
+    cache) passent eux aussi par le compte connecté ; les oublier faisait
+    sous-estimer le coût réel de plus d'un quart ;
+  * 192 + 166 = 358 un jour de préfiltre froid, 673 si les hubs expirent le
+    même jour. Ces jours-là sont ANNONCÉS avant la dépense (`annoncer`).
 
 Le budget AVERTIT, il n'INTERROMPT jamais : un run coupé au milieu laisse un
 cache à moitié écrit et des offres sans prix, ce qui coûte plus cher que de
@@ -18,36 +28,115 @@ ici.
 
 from __future__ import annotations
 
-#: Au-delà, le run est anormalement lourd pour le compte. Entre le run normal
-#: (~166) et le run pathologique mesuré (636), avec de la marge pour un
-#: voyage plus large que d'ordinaire.
+import itertools
+
+#: Pages chargées par phase, run à caches chauds (total : 166).
+PAGES_PAR_PHASE = {
+    "calendrier": 2,
+    "phase2": 29,
+    "troncons": 105,
+    "panneaux": 30,
+}
+#: Le run à préfiltre et hubs chauds : la somme des phases.
+RUN_CHAUD = sum(PAGES_PAR_PHASE.values())
+#: Sondes de découverte de hubs quand leur cache (30 j) a expiré. Estimation
+#: d'ordre de grandeur : le compte exact dépend des passerelles trouvées.
+SONDES_HUBS = 315
+#: Le run en régime stable, caches rechargés à leur cadence (7 j / 30 j).
+RUN_STABLE = 213
+
+#: Au-delà, le run est anormalement lourd pour le compte. Entre le run stable
+#: (~213) et le run pathologique mesuré (636), avec de la marge pour un
+#: voyage plus large que d'ordinaire. Un préfiltre ou des hubs froids,
+#: annoncés avant la dépense, RELÈVENT ce budget (cf. `budget`) : ils ne sont
+#: pas une dérive.
 BUDGET_PAR_RUN = 250
 
-_chargements = 0
+# `itertools.count().__next__` est UNE opération C, donc atomique sous le GIL :
+# avec 5 workers, `n += 1` perdait des mises à jour, et un compteur
+# anti-bridage se trompe toujours du mauvais côté, en sous-estimant.
+def _nouveau_compteur():
+    return itertools.count(1)
 
 
-def compter_chargement() -> None:
-    """Enregistre un chargement de page sur le compte connecté.
+_compteur = _nouveau_compteur()
+#: Pages d'un démarrage à froid, déjà ANNONCÉES avant la dépense.
+_froid_annonce = 0
+
+
+def budget() -> int:
+    """Le budget de CE run : le repère, plus le froid qu'on a annoncé."""
+    return BUDGET_PAR_RUN + _froid_annonce
+
+
+def compter_chargement() -> int:
+    """Enregistre un chargement de page sur le compte connecté et rend son
+    rang (1 pour le premier) : chaque appel reçoit un rang DISTINCT, ce qui
+    est la forme testable de l'atomicité.
 
     Annonce le dépassement UNE fois, à l'instant où il survient — pas à
     chaque chargement suivant, ce qui noierait le journal.
     """
-    global _chargements
-    _chargements += 1
-    if _chargements == BUDGET_PAR_RUN + 1:
+    n = next(_compteur)
+    if n == budget() + 1:
         print(
-            f"⚠️  Budget de chargements dépassé : plus de {BUDGET_PAR_RUN} "
-            f"pages chargées sur le compte Google dans ce run (un run normal "
-            f"en coûte ~166). Le run continue, mais un run à 636 suivi de "
+            f"⚠️  Budget de chargements dépassé : plus de {budget()} "
+            f"pages chargées sur le compte Google dans ce run (repères : "
+            f"~{RUN_CHAUD} à caches chauds, ~{RUN_STABLE} en régime stable). "
+            f"Le run continue, mais un run à 636 suivi de "
             f"trois autres a déjà fait brider le compte pendant 3 h : ne "
             f"relance pas tout de suite, et réduis la fenêtre ou les "
             f"aéroports."
         )
+    return n
 
 
 def chargements() -> int:
-    return _chargements
+    # Lire SANS incrémenter. `copy.copy` d'un `itertools.count` est retiré
+    # depuis Python 3.14 (TypeError), reste son `repr`, documenté : « count(N) »
+    # avec N la prochaine valeur. `test_charge` épingle ce format.
+    return int(repr(_compteur).removeprefix("count(").removesuffix(")")) - 1
 
 
 def depassement() -> bool:
-    return _chargements > BUDGET_PAR_RUN
+    return chargements() > budget()
+
+
+def estimer(phases, *, prefiltre: int = 0, hubs_froids: bool = False) -> int:
+    """Pages que le run va charger, d'après les phases qu'il exécute et l'état
+    de ses caches. Pure : ne touche ni réseau ni état."""
+    return (sum(PAGES_PAR_PHASE[p] for p in phases) + prefiltre
+            + (SONDES_HUBS if hubs_froids else 0))
+
+
+def annoncer(phases, *, prefiltre: int = 0, hubs_froids: bool = False,
+             incomplet: bool = False) -> int:
+    """Dit AVANT la dépense ce que le run va coûter au compte, et relève le
+    budget du froid annoncé.
+
+    `prefiltre` : pages de préfiltrage (0 si le cache de routes est chaud).
+    `incomplet` : le mode a des recherches dont le nombre n'est pas connu
+    d'avance (legacy : une par combinaison) ; l'estimation est un plancher.
+    """
+    global _froid_annonce
+    total = estimer(phases, prefiltre=prefiltre, hubs_froids=hubs_froids)
+    _froid_annonce = prefiltre + (SONDES_HUBS if hubs_froids else 0)
+    if not total:
+        return 0
+    froids = []
+    if prefiltre:
+        froids.append(f"préfiltre froid : {prefiltre}")
+    if hubs_froids:
+        froids.append(f"hubs froids : ~{SONDES_HUBS}")
+    detail = f" ({', '.join(froids)})" if froids else ""
+    plancher = "au moins " if incomplet else ""
+    note = (" Recherches Google de ce mode non comptées (une par "
+            "combinaison)." if incomplet else "")
+    conseil = (" Un démarrage à froid arrive après l'expiration d'un cache "
+               "(7 j le préfiltre, 30 j les hubs) : ne pas en enchaîner un "
+               "second avant que le compte se repose."
+               if froids else "")
+    print(f"📏 Ce run va charger {plancher}~{total} pages sur le compte "
+          f"Google{detail} ; repères : ~{RUN_CHAUD} à caches chauds, "
+          f"~{RUN_STABLE} en régime stable, budget {budget()}.{note}{conseil}")
+    return total
