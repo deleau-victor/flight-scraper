@@ -200,15 +200,22 @@ async def search_with_retry_async(
         if cached is not None:
             return cached, True
 
+    # L'origine se lit AVANT la requête, jamais à l'écriture : si le régime
+    # bascule pendant l'appel, la réponse obtenue ici serait étiquetée d'après
+    # le régime d'APRÈS — un prix compagnie se faisant passer pour un prix
+    # d'agence. La réponse la porte ensuite jusqu'à l'offre.
+    origine = origine_courante()
     last_error = None
     for attempt in range(max_retries + 1):
         try:
             result = await asyncio.to_thread(
                 search_flights_sync, date_aller, date_retour, dep_airport, arrival_airport
             )
+            for f in getattr(result, "flights", None) or []:
+                f.origine_prix = origine
             if USE_CACHE and result:
                 save_round_trip_cache(date_aller, date_retour, dep_airport, arrival_airport, result,
-                                      origine=origine_courante())
+                                      origine=origine)
             return result, False
         except Exception as e:
             last_error = e

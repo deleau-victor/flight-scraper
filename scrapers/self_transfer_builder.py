@@ -150,6 +150,8 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                     # planter coûte l'offre.
                     pass
 
+        # AVANT la requête, jamais à l'écriture : voir `search_with_retry_async`.
+        origine = origine_courante()
         legs = [
             sonde,
             TfsLeg(date=query_.retour.isoformat(),
@@ -163,7 +165,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                   if r.depart_date_heure and r.arrivee_date_heure]
         if not lignes:
             if USE_CACHE:
-                save_return_cache(cle, {}, origine=origine_courante())
+                save_return_cache(cle, {}, origine=origine)
             return None
         # Le moins cher LISIBLE, et jamais une donnée absente déguisée en
         # donnée favorable. Traiter `price=None` comme 0 € faisait gagner
@@ -178,7 +180,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
             tarifees = [r for r in lignes if r.price is not None]
             if not tarifees:
                 if USE_CACHE:
-                    save_return_cache(cle, {}, origine=origine_courante())
+                    save_return_cache(cle, {}, origine=origine)
                 return None
             meilleure = min(tarifees, key=lambda r: r.price)
         # Les SEGMENTS voyagent aussi, et ce n'est pas optionnel : sans
@@ -196,7 +198,7 @@ async def _resoudre_long_courrier(query, options, *, k, fetch=None):
                        for g in (meilleure.segments or ())
                    ]}
         if USE_CACHE:
-            save_return_cache(cle, donnees, origine=origine_courante())
+            save_return_cache(cle, donnees, origine=origine)
         return _ligne_depuis(donnees)
 
     return await resolve_long_haul_async(
@@ -365,6 +367,8 @@ def search_leg(query: LegQuery, max_results: int) -> list:
                                   from_airport=query.destination,
                                   to_airport=query.origine))
 
+    # AVANT la requête, jamais à l'écriture : voir `search_with_retry_async`.
+    origine = origine_courante()
     try:
         result = get_flights(
             flight_data=trajets,
@@ -375,7 +379,7 @@ def search_leg(query: LegQuery, max_results: int) -> list:
         )
         if not result.flights:
             if USE_CACHE:
-                save_leg_cache(query, [], origine=origine_courante())
+                save_leg_cache(query, [], origine=origine)
             return []
 
         # Plafond de BRUIT et non critère utilisateur : il écarte les
@@ -385,11 +389,13 @@ def search_leg(query: LegQuery, max_results: int) -> list:
             f for f in result.flights
             if 30 < parse_price(f.price) < SELF_TRANSFER_LEG_PRICE_CEILING
         ]
+        for f in valid:
+            f.origine_prix = origine
         valid.sort(key=lambda f: parse_price(f.price))
         result_list = valid[:max_results * 2]   # cache un peu plus
 
         if USE_CACHE:
-            save_leg_cache(query, result_list, origine=origine_courante())
+            save_leg_cache(query, result_list, origine=origine)
         return result_list[:max_results]
     except Exception as e:
         sens = "⇄" if query.est_aller_retour else "→"

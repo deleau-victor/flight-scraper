@@ -56,3 +56,28 @@ def _compteurs_globaux_propres(monkeypatch):
     monkeypatch.setattr(fast_flights_patch, "_chaines_sans_appariement", {})
     from scrapers import booking_enrichment
     monkeypatch.setattr(booking_enrichment, "_lectures_evitees", 0)
+
+
+@pytest.fixture(autouse=True)
+def _regime_sans_navigateur(monkeypatch, tmp_path):
+    """Aucun test ne lance Firefox pour constater la session Google.
+
+    `controler_session` est appelé à chaque frontière de phase de `main.py` ;
+    sans cette doublure, tout test qui traverse `main.main*` ouvrirait un vrai
+    navigateur. La doublure rend « session vivante » (sortie silencieuse) ;
+    les tests du régime posent la leur. L'état de régime et l'origine déclarée
+    sont des états de PROCESS : ils sont remis à zéro à chaque test.
+    """
+    import fast_flights_patch
+    from scrapers import prix
+
+    async def vivante(_profil):
+        return "https://myaccount.google.com/"
+
+    from scrapers.transport_connecte import PROFIL_ENV
+
+    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+    monkeypatch.setattr(fast_flights_patch, "_sonder_session", vivante)
+    monkeypatch.setattr(fast_flights_patch, "_regime", None)
+    monkeypatch.setattr(fast_flights_patch, "_basculements", 0)
+    monkeypatch.setattr(prix, "_origine_courante", prix.COMPAGNIE)

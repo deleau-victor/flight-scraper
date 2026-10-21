@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 import fast_flights.local_playwright as fl_pw
 import fast_flights.flights_impl as fl_impl
 
+from scrapers import prix
 from scrapers.transport_connecte import (
     NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
 )
@@ -69,6 +70,144 @@ def url_avec_jeton(url: str) -> str:
     q = parse_qs(p.query, keep_blank_values=True)
     q["tfu"] = [JETON_PRIX_OTA]
     return urlunparse(p._replace(query=urlencode(q, doseq=True)))
+
+
+# ============ Régime de prix : la session vit-elle encore ? ============
+#
+# Avec une session Google vivante le scraper lit des prix d'AGENCE ; sans elle,
+# des prix COMPAGNIE, jusqu'à 37 % plus chers. Si la session meurt au milieu
+# d'un run, rien ne casse : les prix montent, et une hausse de 100 € par ligne
+# ressemble à une hausse du marché. Ce bloc est le garde-fou.
+#
+# Il constate la MORT DE SESSION (une navigation vers myaccount.google.com), il
+# n'infère pas le régime d'après les prix : le jeton d'URL est le nôtre et ne
+# bouge pas, la session est donc la seule variable, et elle se constate.
+#
+# Le contrôle a lieu aux FRONTIÈRES DE PHASE (cf. `main.py`), jamais en cours de
+# phase : le dommage d'une session morte reste borné à une phase, et le coût
+# est de quelques pages par run. Chaque phase écrit donc avec l'origine
+# déclarée à SA frontière ; les écrivains la lisent AVANT leur appel réseau
+# (jamais à l'écriture, où une bascule survenue pendant la requête étiquetterait
+# « ota » un prix compagnie).
+
+_PAGE_SESSION = "https://myaccount.google.com/"
+
+_regime: str | None = None
+_basculements = 0
+
+
+def regime_courant() -> str:
+    """Le régime de la dernière vérification ; `compagnie` tant qu'aucune n'a
+    prouvé la session vivante (même défaut que `prix.origine_courante`)."""
+    return _regime or prix.COMPAGNIE
+
+
+def basculements() -> int:
+    """Nombre de changements de régime constatés dans ce run."""
+    return _basculements
+
+
+def _remede() -> str:
+    # Une seule source du remède : celui de `check_profil`, que le propriétaire
+    # connaît déjà.
+    from check_profil import _REMEDE
+
+    return _REMEDE
+
+
+def _noter_regime(regime: str, *, phase: str = "", detail: str = "") -> None:
+    """Enregistre le régime constaté, le DÉCLARE aux écrivains de cache, et
+    l'annonce — une fois par bascule, et une fois si le run commence pauvre.
+
+    Un run ENTIÈREMENT en régime pauvre ne produit aucune bascule : un
+    détecteur de transitions resterait muet au pire moment, d'où l'annonce
+    dès la première observation. Un run qui commence riche est silencieux.
+    """
+    global _regime, _basculements
+    prix.declarer_origine(regime)          # lève sur une origine inconnue
+    precedent, _regime = _regime, regime
+    if regime == precedent:
+        return
+    avant = f" avant {phase}" if phase else ""
+    if precedent is not None:
+        _basculements += 1
+    if regime == prix.COMPAGNIE:
+        if precedent is None:
+            print(f"⚠️  PRIX COMPAGNIE{avant} : le run démarre sans session "
+                  f"Google vivante — tous les prix sont des prix compagnie, "
+                  f"jusqu'à 37 % plus chers que ceux d'agence.")
+        else:
+            print(f"⚠️  La session Google est morte{avant} : bascule de "
+                  f"régime vers les prix COMPAGNIE (jusqu'à 37 % plus chers). "
+                  f"Les prix d'avant et d'après ne se comparent pas ; une "
+                  f"hausse n'est pas celle du marché. Les prix de la phase "
+                  f"précédente, vérifiée vivante à son début, peuvent "
+                  f"contenir des prix compagnie étiquetés d'agence.")
+        if detail:
+            print(f"  {detail}")
+        print(f"  → {_remede()}")
+    elif precedent is not None:
+        print(f"✅ Session Google rétablie{avant} : retour au prix d'agence. "
+              f"Les phases faites sans session restent au prix compagnie.")
+
+
+def rapport_regime() -> str:
+    """Une ligne de fin de run : le régime sous lequel il s'est terminé.
+
+    Vide si le run n'a jamais constaté de régime (modes sans réseau)."""
+    if _regime is None:
+        return ""
+    if _regime == prix.OTA and not _basculements:
+        return "💳 Régime de prix : agence sur tout le run."
+    return (f"💳 Régime de prix en fin de run : {_regime}, "
+            f"{_basculements} bascule(s) — voir les alertes ci-dessus.")
+
+
+async def _sonder_session(profil: str) -> str:
+    """URL finale d'une navigation vers myaccount.google.com (indirection de
+    test : c'est la SEULE fonction du contrôle qui touche le réseau)."""
+    async with contexte_connecte(profil) as context:
+        page = await context.new_page()
+        await page.goto(_PAGE_SESSION, wait_until="domcontentloaded",
+                        timeout=NAVIGATION_FIREFOX_MS)
+        # Même attente que `check_profil` : la redirection vers
+        # accounts.google.com peut arriver après le premier chargement.
+        await page.wait_for_timeout(3000)
+        return page.url
+
+
+async def controler_session(phase: str) -> str:
+    """Constate la session, déclare l'origine des prix à venir, rend le régime.
+
+    Appelé à chaque frontière de phase. Tout ce qui n'est pas la preuve d'une
+    session vivante (profil absent, navigation en échec, redirection
+    imprévue) donne `compagnie` : affirmer « ota » sans l'avoir constaté est
+    la direction dangereuse, un prix compagnie se faisant passer pour un prix
+    d'agence.
+    """
+    profil = os.environ.get(PROFIL_ENV)
+    if not profil or not os.path.isdir(profil):
+        _noter_regime(prix.COMPAGNIE, phase=phase,
+                      detail=f"{PROFIL_ENV} absent ou invalide : aucune "
+                             f"session à constater.")
+        return regime_courant()
+    try:
+        url = await _sonder_session(profil)
+    except Exception as exc:
+        _noter_regime(prix.COMPAGNIE, phase=phase,
+                      detail=f"session indéterminée, la navigation de "
+                             f"contrôle a échoué ({type(exc).__name__}).")
+        return regime_courant()
+
+    from check_profil import juger
+
+    verdict = juger(url, webdriver=False)
+    if verdict.session_vivante:
+        _noter_regime(prix.OTA, phase=phase)
+    else:
+        _noter_regime(prix.COMPAGNIE, phase=phase,
+                      detail=f"session EXPIRÉE : redirigé vers {url[:60]}")
+    return regime_courant()
 
 
 def patch_fast_flights_timeout(

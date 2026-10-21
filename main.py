@@ -16,6 +16,33 @@ from aggregator import aggregate_and_rank, filter_offers
 from reporting import print_final_report
 
 
+def _controler_session(phase: str) -> None:
+    """Constate la session Google avant `phase` et déclare l'origine des prix.
+
+    À chaque frontière de phase, jamais en cours : le dommage d'une session
+    morte reste borné à une phase. Sans cette déclaration tout le cache est
+    étiqueté « compagnie » (défaut de `prix`), même obtenu en session vivante.
+    Synchrone : à n'appeler que HORS d'une boucle d'événements.
+    """
+    asyncio.run(fast_flights_patch.controler_session(phase))
+
+
+def _rapporter_regime() -> None:
+    """Dit en fin de run sous quel régime de prix il s'est terminé — y compris
+    quand il n'y a eu AUCUNE bascule, cas où les alertes de transition n'ont
+    rien dit."""
+    ligne = fast_flights_patch.rapport_regime()
+    if ligne:
+        print(ligne)
+
+
+def _run_self_transfer(google_results, request):
+    """Hubs (découverte), puis tronçons : deux frontières, deux contrôles."""
+    hubs = resolve_hubs(request)
+    _controler_session("les tronçons")
+    return run_self_transfer_builder(google_results, request, hubs=hubs)
+
+
 def resolve_hubs(request) -> list[str]:
     """Hubs self-transfer : override explicite de config, sinon Phase 0.
 
@@ -32,6 +59,7 @@ def resolve_hubs(request) -> list[str]:
               "→ self-transfer sauté")
         return []
     from scrapers.hub_discovery import discover_hubs
+    _controler_session("la découverte de hubs")
     return discover_hubs(request)
 
 
@@ -158,7 +186,9 @@ def _run_phase1_then_phase2(request) -> list:
     )
 
     async def _phase1():
+        await fast_flights_patch.controler_session("le préfiltrage")
         valid_routes = await prefilter_routes_async(request)
+        await fast_flights_patch.controler_session("le calendrier")
         cells = await run_calendar_picker_scraper_async(
             valid_routes, request)
         return cells
@@ -182,6 +212,7 @@ def _run_phase1_then_phase2(request) -> list:
               "et la fenêtre departure_from/departure_to.")
         return []
 
+    _controler_session("la phase 2 Google")
     return run_google_flights_scraper(request, combos_override=combos)
 
 
@@ -192,13 +223,13 @@ def main(request):
     if USE_CALENDAR_PHASE:
         google_results = _run_phase1_then_phase2(request)
     else:
+        _controler_session("la recherche Google")
         google_results = run_google_flights_scraper(request)
 
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
     print(f"💾 Google Flights sauvé : {GOOGLE_FLIGHTS_CSV}")
 
-    self_transfer_results = run_self_transfer_builder(
-        google_results, request, hubs=resolve_hubs(request))
+    self_transfer_results = _run_self_transfer(google_results, request)
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
     print(f"💾 Self-transfer sauvé : {SELF_TRANSFER_CSV}")
 
@@ -209,17 +240,18 @@ def main(request):
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
     print_final_report(final)
+    _rapporter_regime()
     print(f"\n\n✅ Terminé. CSVs disponibles dans {DATA_DIR}/")
 
 
 def main_legacy(request):
     """Pipeline legacy : skip Phase 1, fast-flights sur toutes les combinaisons."""
     os.makedirs(DATA_DIR, exist_ok=True)
+    _controler_session("la recherche Google")
     google_results = run_google_flights_scraper(request)
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
 
-    self_transfer_results = run_self_transfer_builder(
-        google_results, request, hubs=resolve_hubs(request))
+    self_transfer_results = _run_self_transfer(google_results, request)
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(
@@ -227,6 +259,7 @@ def main_legacy(request):
     final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
+    _rapporter_regime()
 
 
 def main_calendar_only(request):
@@ -238,7 +271,9 @@ def main_calendar_only(request):
     os.makedirs(DATA_DIR, exist_ok=True)
 
     async def _go():
+        await fast_flights_patch.controler_session("le préfiltrage")
         valid_routes = await prefilter_routes_async(request)
+        await fast_flights_patch.controler_session("le calendrier")
         return await run_calendar_picker_scraper_async(
             valid_routes, request)
 
@@ -266,6 +301,7 @@ def main_google_only(request):
     if USE_CALENDAR_PHASE:
         google_results = _run_phase1_then_phase2(request)
     else:
+        _controler_session("la recherche Google")
         google_results = run_google_flights_scraper(request)
 
     save_flights_to_csv(google_results, GOOGLE_FLIGHTS_CSV)
@@ -289,6 +325,7 @@ def main_google_only(request):
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
     print_final_report(final)
+    _rapporter_regime()
 
 
 def main_self_transfer_only(request):
@@ -304,8 +341,7 @@ def main_self_transfer_only(request):
         msg += f" ({dropped} filtrés hors requête)"
     print(msg)
 
-    self_transfer_results = run_self_transfer_builder(
-        google_results, request, hubs=resolve_hubs(request))
+    self_transfer_results = _run_self_transfer(google_results, request)
     save_flights_to_csv(self_transfer_results, SELF_TRANSFER_CSV)
 
     final = aggregate_and_rank(
@@ -313,6 +349,7 @@ def main_self_transfer_only(request):
     final = enrich_with_booking_panels(final, request)
     save_flights_to_csv(final, FINAL_RANKING_CSV)
     print_final_report(final)
+    _rapporter_regime()
 
 
 def main_from_csv(request):
@@ -351,18 +388,21 @@ def main_clear_cache():
 
 def main_force_prefilter(request):
     from prefilter import prefilter_routes
+    _controler_session("le préfiltrage")
     prefilter_routes(request, force_refresh=True)
 
 
 def main_discover_hubs(request):
     """Phase 0 seule : affiche les hubs calculés et ce qui les motive."""
     from scrapers.hub_discovery import discover_hubs
+    _controler_session("la découverte de hubs")
     discover_hubs(request)
 
 
 def main_force_hubs(request):
     """Recalcule les hubs en ignorant le cache."""
     from scrapers.hub_discovery import discover_hubs
+    _controler_session("la découverte de hubs")
     discover_hubs(request, force_refresh=True)
 
 
