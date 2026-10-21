@@ -6,6 +6,7 @@ la session seule rend 676 € là où les deux réunis rendent 571 €.
 """
 
 import asyncio
+import inspect
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlparse
 
@@ -13,6 +14,7 @@ import pytest
 
 import fast_flights_patch as P
 from fast_flights_patch import JETON_PRIX_OTA, url_avec_jeton
+from scrapers import transport_connecte
 from scrapers.transport_connecte import PROFIL_ENV
 
 URL = "https://x/search?tfs=ABC&hl=en&tfu=EgQIABABIgA&curr=EUR"
@@ -149,10 +151,11 @@ def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
     assert {c["name"] for c in ctx.cookies} == {"CONSENT", "SOCS"}
 
 
-def test_le_delai_de_navigation_suit_le_transport_firefox(monkeypatch, tmp_path):
-    """C'est le transport qui a changé, pas le réseau : le panneau charge avec
-    45 s sur ce même Firefox à copie de profil. Les 12 s de l'ancien Chromium
-    anonyme feraient expirer des recherches qui aboutissent."""
+def test_le_delai_de_navigation_est_celui_du_transport_partage(
+        monkeypatch, tmp_path):
+    """La recherche et le panneau tournent sur le même Firefox à copie de
+    profil : un seul délai, défini dans `transport_connecte`. Deux littéraux
+    divergeraient sans bruit."""
     monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
     ctx = _Ctx()
 
@@ -163,5 +166,16 @@ def test_le_delai_de_navigation_suit_le_transport_firefox(monkeypatch, tmp_path)
     monkeypatch.setattr(P, "contexte_connecte", faux)
     asyncio.run(_fetch()(URL))
     (delai,) = ctx.page.delais
-    assert delai == P.GOTO_TIMEOUT_MS
-    assert delai >= 45000
+    assert delai == transport_connecte.NAVIGATION_FIREFOX_MS
+
+
+def test_le_panneau_consomme_la_meme_constante():
+    """Le panneau ne doit plus coder le délai en dur : ni `goto`, ni `reload`."""
+    import re
+    from scrapers import booking_panel
+
+    assert booking_panel.NAVIGATION_FIREFOX_MS is \
+        transport_connecte.NAVIGATION_FIREFOX_MS
+    src = inspect.getsource(booking_panel)
+    assert not re.search(r"(goto|reload)\([^)]*timeout=\d+", src)
+    assert src.count("timeout=NAVIGATION_FIREFOX_MS") == 2

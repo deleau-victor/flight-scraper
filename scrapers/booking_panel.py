@@ -36,6 +36,7 @@ from selectolax.lexbor import LexborHTMLParser
 from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
     _HORS_SESSION,
     _VERROUS,
+    NAVIGATION_FIREFOX_MS,
     PROFIL_ENV,
     _copie_de_travail,
     contexte_connecte,
@@ -1840,12 +1841,12 @@ async def fetch_html_async(url: str, ready: str) -> str:
         # équivalente est sans effet.
         await context.add_cookies(list(CONSENTEMENT))
         page = await context.new_page()
-        await page.goto(url, timeout=45000)
+        await page.goto(url, timeout=NAVIGATION_FIREFOX_MS)
         try:
             await _await_panel(
                 wait=lambda ms: page.locator(ready).first.wait_for(
                     timeout=ms),
-                reload_page=lambda: page.reload(timeout=45000),
+                reload_page=lambda: page.reload(timeout=NAVIGATION_FIREFOX_MS),
             )
         except PlaywrightTimeoutError as e:
             # Même tag `panel:exception:TimeoutError` pour trois pannes

@@ -22,18 +22,19 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import fast_flights.local_playwright as fl_pw
 import fast_flights.flights_impl as fl_impl
-from playwright_stealth import Stealth
 
-from scrapers.transport_connecte import PROFIL_ENV, contexte_connecte
+from scrapers.transport_connecte import (
+    NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
+)
 
 
-#: Navigation : 45 s, comme le panneau (`booking_panel`, `page.goto(..., 45000)`).
-#: C'est le TRANSPORT qui a changé, pas le réseau : l'ancien délai de 12 s
-#: était réglé pour un Chromium anonyme sans profil ; le transport actuel est
-#: un Firefox qui démarre sur une copie de profil connecté, nettement plus
-#: lent à charger. Ramener cette valeur à 12 s ferait expirer des recherches
-#: qui aboutissent — voir `test_le_delai_de_navigation_suit_le_transport_firefox`.
-GOTO_TIMEOUT_MS = 45000
+#: Navigation : la valeur du transport Firefox, partagée avec le panneau
+#: (`NAVIGATION_FIREFOX_MS`). C'est le transport qui a changé, pas le réseau :
+#: les 12 s d'avant étaient réglées pour un Chromium anonyme. Que Firefox sur
+#: copie de profil soit plus lent à charger est une CONJECTURE, non mesurée
+#: (voir `transport_connecte`) ; ramener ce délai à 12 s sans l'avoir
+#: mesuré risque de faire expirer des recherches qui aboutissent.
+GOTO_TIMEOUT_MS = NAVIGATION_FIREFOX_MS
 WAIT_FOR_TIMEOUT_MS = 12000    # sélecteur de résultats : pages chargent en 3-5s
                                # quand stealth marche, et timeout = CAPTCHA quand
                                # stealth échoue (rallonger ne sauve rien).
@@ -41,22 +42,13 @@ WAIT_FOR_TIMEOUT_MS = 12000    # sélecteur de résultats : pages chargent en 3-
 # User-Agent Chrome récent réaliste (Windows 10 x64, le plus banal possible).
 # N'est PLUS utilisé par le transport des recherches (Firefox/Gecko : un UA
 # Chrome y serait incohérent). Reste exporté pour `google_session.py`, qui
-# lance encore un Chromium. Stealth lit cet UA depuis le context et patche
+# lance encore un Chromium. Le furtif, lui, est désormais appliqué par `contexte_connecte`,
+# pas ici. Stealth lit un UA depuis le context et patche
 # `navigator.userAgent`, `navigator.userAgentData`, `Sec-CH-UA` en cohérence.
 REALISTIC_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-
-# N'est PLUS appliqué par `fetch_with_playwright_patched` : `contexte_connecte`
-# applique son propre `Stealth()` au contexte Firefox. Conservé pour le reste
-# du module. Configuration historique (Chromium) de playwright-stealth : tous les patches activés par défaut sauf
-# chrome_runtime (peut planter sur certains sites). Couvre :
-# navigator.{webdriver,plugins,languages,permissions,platform,userAgent,
-# userAgentData,vendor,hardwareConcurrency}, chrome.{app,csi,loadTimes},
-# WebGL vendor/renderer, Sec-CH-UA, hairline detection, iframe.contentWindow,
-# Error.prototype.toString, media codecs.
-_stealth = Stealth()
 
 #: Le jeton `tfu` sans lequel Google Flights n'affiche pas les prix des
 #: agences. Mesuré, même itinéraire, même minute : anonyme, les deux jetons

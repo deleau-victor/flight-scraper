@@ -26,6 +26,15 @@ from contextlib import asynccontextmanager
 #: au scraper de le faire à chaque passe.
 PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
 
+#: Délai de navigation (`goto`, `reload`) de tout ce qui charge une page
+#: Google dans ce transport : le panneau ET les recherches. Une seule valeur,
+#: parce que les deux tournent sur le même Firefox à copie de profil, et que
+#: deux littéraux finiraient par diverger sans que personne ne le remarque.
+#: Conjecture, non mesurée : ce démarrage est plus lent que celui de l'ancien
+#: Chromium anonyme des recherches (qui tenait 12 s). À confirmer au premier
+#: vrai run ; la valeur vient du panneau, qui l'a déjà éprouvée.
+NAVIGATION_FIREFOX_MS = 45000
+
 #: Ce que la copie de travail NE reprend PAS, mesuré sur le profil réel du
 #: 2026-10-17 (41,5 Mo au total) et non deviné :
 #:
