@@ -1,173 +1,208 @@
 # Le prix OTA dès la recherche
 
-## Ce qu'on a découvert
+> **Cette spec a d'abord conclu l'inverse.** Sa première version
+> affirmait qu'un simple paramètre d'URL suffisait. C'était faux, et le
+> contrôle de constructibilité l'a établi avant toute ligne de code. La
+> réfutation est conservée en bas : une erreur de méthode se réapprend
+> moins vite quand on l'efface.
+
+## Ce qui est établi
 
 Le scraper lit le **prix compagnie** sur chaque ligne de chaque
-recherche, depuis le début du projet. Pas le prix réservable.
+recherche. Pour Plus Ultra MAD↔LIM, il lit 676 € là où le prix
+réservable est 571 €.
 
-La cause tient en un paramètre d'URL. Google Flights accepte un jeton
-`tfu` qui encode l'onglet, le tri et les filtres. Nos URL de recherche
-n'en portent aucun, donc Google sert l'onglet par défaut — celui des
-prix compagnie. Avec le jeton `EgYIACACKAkiAA`, la même URL rend les
-prix des agences.
+La cause n'est **pas** un paramètre manquant. C'est une **interaction**
+entre deux facteurs, de la même forme que celle découverte le
+2026-10-10 pour le panneau (« loggé × non-automatisé »).
 
-Mesuré le 2026-10-21, trois itinéraires, avec et sans le jeton :
+Mesuré le 2026-10-21, même itinéraire, même minute :
 
-| Itinéraire | sans `tfu` | avec `tfu` | écart |
+| Client | jeton `EgQIABABIgA` (production) | jeton `EgYIACACKAkiAA` |
+|---|---|---|
+| **Chromium anonyme** (transport des recherches) | 676 € | **676 €** |
+| **Firefox + profil connecté** (transport du panneau) | 676 € | **571 €** |
+
+Les deux facteurs sont nécessaires. Le jeton seul ne fait rien — pire,
+en anonyme il ramène le nombre de vols de 157 à 11 sans améliorer un
+seul prix. La session seule ne fait rien non plus : sept cycles avec
+session vérifiée vivante, 14 pages, prix inchangé.
+
+### Le prix ainsi obtenu est le meilleur prix réservable
+
+Vérifié contre le panneau, au centime :
+
+| Itinéraire | recherche (connecté + jeton) | minimum du panneau | gabarit |
 |---|---|---|---|
-| MAD→LIM 06/05–28/05 | 560 € | **548 €** | −2 % |
-| CDG→LIM 29/04–21/05 | 733 € | **701 €** | −4,4 % |
-| ORY→LIM 28/04–22/05 | 1108 € | **701 €** | **−37 %** |
+| MAD→LIM PU301/302 | 571 € | 571 € (11 vendeurs) | riche (`AnvSgb`+`VUq8W`) |
+| CDG→LIM AC871/88 | 701 € | 701 € (12 vendeurs) | riche |
 
-Et sur Plus Ultra, le cas qui a motivé tout le travail OTA de ce
-projet : **676 € sans le jeton, 571 € avec**.
+Le panneau à 11 vendeurs porte eDreams à 573 € et lastminute à 571 € :
+le minimum du gabarit **riche** est bien 571 €. Les 471 € consignés le
+2026-10-10 concernent un autre couple de dates (30/04–21/05), pas une
+strate inatteignable.
 
-### Le fait qui décide de tout
+### Portée
 
-Le prix affiché avec le jeton **est** le minimum du panneau de
-réservation. Vérifié sur deux itinéraires, au centime :
+Le jeton est portable d'une recherche à l'autre — vérifié sur trois
+itinéraires différents de celui qui l'a produit. Dans le client
+connecté, son effet sur le prix le plus bas : MAD→LIM 560 → 548 €,
+CDG→LIM 733 → 701 €, ORY→LIM 1108 → **701 €** (−37 %).
 
-| Itinéraire | recherche avec `tfu` | minimum du panneau | écart |
-|---|---|---|---|
-| MAD→LIM Plus Ultra PU301/302 | 571 € | 571 € (6 vendeurs) | **0** |
-| CDG→LIM Air Canada AC871/88 | 701 € | 701 € (12 vendeurs) | **0** |
-
-La page de recherche connaît donc déjà le meilleur prix réservable. La
-passe d'enrichissement par panneau — construite précisément pour aller
-le chercher — répète un travail que la recherche avait déjà fait.
-
-### Ce qui a été réfuté en chemin
-
-Trois hypothèses plausibles, chacune éliminée par la mesure. Elles sont
-consignées pour que personne ne les réexplore :
-
-- **« Deux variantes tirées au hasard »**, comme les deux gabarits du
-  panneau. Faux : sans `tfu`, le prix ne descend jamais, même après 12
-  secondes et sur 13 chargements.
-- **« Les prix descendent pendant le chargement »** (hypothèse du
-  propriétaire, la plus proche du vrai). Partiellement vrai, mais
-  seulement AVEC le jeton : sans lui, aucune attente ne fait descendre
-  le prix. L'attente est nécessaire au premier chargement, pas aux
-  suivants.
-- **« La session Google en est la cause »**, comme pour le gabarit
-  riche. Faux : sept cycles avec session vérifiée vivante, 14 pages, le
-  prix reste à 676 € sans jeton.
-
-### Un marqueur de fin de chargement, et sa limite
-
-`.IrPQJb` est présent pendant le chargement et disparaît ensuite, à
-t+1,5 s, sur 6 chargements et 2 itinéraires sans exception. Le
-sélecteur d'attente actuel (`.eQ35Ce`) apparaît à t+0,8–1,1 s : le
-scraper capture donc **avant** cette bascule.
-
-Mais le marqueur ne suffit pas : il bascule à 1,5 s alors que les prix
-OTA arrivent parfois à t+4–6 s. **Il marque la fin du chargement, pas
-l'arrivée des offres.** Toute attente fondée sur lui seul capturerait
-encore trop tôt.
+Sur ORY→LIM, le moins cher devient une offre « Correspondance
+autonome » : un self-transfer que **Google construit lui-même** et que
+nous ne voyons jamais.
 
 ## Intention
 
-Que `prix_billet` porte le **meilleur prix réservable** dès la phase de
-recherche, au lieu du prix compagnie. Tout le reste en découle : les
-coupes trieront sur le bon nombre, le classement sera honnête sans
-enrichissement, et la charge de panneau — qui a fait brider le compte
-pendant trois heures le 2026-10-18 — s'effondre.
+Que `prix_billet` porte le **meilleur prix réservable** dès la
+recherche. Le classement devient honnête sans enrichissement, les
+coupes trient sur le bon nombre, et les offres aujourd'hui écartées sur
+un prix compagnie — Plus Ultra en tête — reviennent dans la course.
+
+**Le propriétaire a tranché l'arbitrage** : si c'est ce qui donne les
+meilleurs prix, on le prend, et on travaille à ne pas atteindre le
+bridage plutôt qu'à l'éviter en renonçant.
+
+## Le budget de charge, chiffré
+
+C'est la contrainte structurante, elle a donc sa place ici et non en
+annexe.
+
+| | chargements sur le compte connecté, par run |
+|---|---|
+| aujourd'hui (panneaux seuls, avec mémo) | **93** |
+| après bascule (136 recherches + ~30 panneaux) | **166** |
+| seuil de bridage observé le 2026-10-18 | ≈ 2 500 / jour |
+| marge | **≈ 15 runs complets par jour** |
+
+Les 2 500 du 2026-10-18 venaient de quatre runs **avec reprises à trois
+tentatives** — 636 chargements chacun — plus une campagne de sondes.
+Pas d'un usage normal.
+
+Détail des 136 recherches : 2 calendrier, 29 phase 2 Google, 105
+tronçons self-transfer.
 
 ## Objectifs
 
-1. **Les URL de recherche portent le jeton**, et le prix lu est le prix
-   OTA.
-2. **L'équivalence est vérifiée en continu**, pas supposée. Les
-   panneaux qu'on lit encore servent d'échantillon d'audit : si le prix
-   de recherche et le minimum du panneau divergent, le run le dit.
-3. **La lecture de panneau se réduit aux offres affichées** — pour le
-   nom du vendeur, la franchise bagage et les liens. Décision du
-   propriétaire.
-4. **Les offres à billets séparés que Google construit lui-même**
-   (« Correspondance autonome », apparues avec le jeton) sont capturées
-   comme une source d'offres à part entière, comparable à notre
-   constructeur. Décision du propriétaire.
+1. **Les recherches passent par le transport connecté, avec le jeton**,
+   et le prix lu est le prix réservable.
+2. **Chaque prix sait d'où il vient.** Une entrée de cache porte la
+   sorte de prix qu'elle contient. Sans ce marqueur, un run dégradé
+   remplit le cache de prix compagnie indiscernables des autres.
+3. **Le run surveille sa propre charge** et la rapporte, avec un budget
+   explicite.
+4. **La lecture de panneau se réduit aux offres affichées** — vendeur,
+   franchise bagage, liens. Décision du propriétaire.
+5. **Les offres « Correspondance autonome »** deviennent une source à
+   part entière. Décision du propriétaire.
 
 ## Non-objectifs
 
 - Le **filet de résolution** des chaînes tronquées : sous-projet
-  suivant, décidé avec le propriétaire.
-- Le **rangement des fichiers de cache** (les aller-retour de tronçon
-  vivent dans un dossier `one_way`) : sous-projet d'après.
-- **Décoder** le jeton `tfu`. On connaît son effet, pas sa grammaire, et
-  l'effet suffit.
+  suivant.
+- Le **rangement du cache** (`rt_` dans un dossier `one_way`) : après.
+- **Décoder** le jeton. On connaît son effet, pas sa grammaire.
 - Retirer les coupes de `search_leg`. Une fois l'entrée corrigée, elles
-  trient sur le bon nombre ; leur largeur est une question distincte.
+  trient sur le bon nombre.
+- La capture des **liens OTA** : sa couture est incohérente et son coût
+  réel (un chargement par offre) demande une décision distincte, déjà
+  consignée en mémoire projet.
 
 ## Anti-objectifs
 
-Ce qui ferait échouer le projet même s'il fonctionne :
-
 - **Remélanger deux sortes de prix dans la même colonne.** Le cache
-  actuel contient des prix compagnie et des prix OTA sans marqueur. Si
-  le nouveau code en ajoute une troisième sorte sans le dire, on aura
-  aggravé le mal qu'on soigne.
-- **Faire confiance au jeton sans détecteur.** Il est opaque et
-  appartient à Google. Le jour où il cesse d'agir, le scraper doit le
-  DIRE — pas revenir silencieusement aux prix compagnie, ce qui
-  ressemblerait à une hausse des tarifs.
-- **Supprimer la passe panneau avant d'avoir chiffré l'équivalence.**
-  Deux itinéraires ne font pas une loi.
+  actuel en contient déjà deux sans marqueur. En ajouter une troisième
+  en silence aggraverait le mal qu'on soigne.
+- **Dégrader en silence.** Si la session meurt en cours de run, les
+  prix redeviennent des prix compagnie **sans rien casser**. Une hausse
+  silencieuse de 100 € sur chaque ligne ressemble à une hausse du
+  marché. C'est le risque principal de ce projet.
+- **Faire exploser la charge sans le voir.** 166 chargements par run
+  sont tenables ; 636 l'étaient aussi jusqu'à ce que quatre runs se
+  suivent.
 
 ## Contraintes
 
-- **Volume.** ≈ 2 500 chargements de panneau en une journée ont bridé le
-  compte pendant trois heures le 2026-10-18. Toute conception qui
-  augmente la charge est à rejeter ; celle-ci doit la réduire.
-- **Fraîcheur de session.** Une copie de profil meurt en ~30 minutes
-  d'usage. Les mesures longues doivent la vérifier en cours de route —
-  `check_profil.py --panneau`.
-- **Verrou de locale.** `parse_booking_options` n'accepte que `en-US` :
-  `_VENDOR_LABEL_RE` attend « Book with » et `_PRICE_RE` le `€` devant.
-  Une page en `hl=fr` rend zéro option. Les URL de recherche, elles,
-  tolèrent `hl=fr`.
-- **Empreinte de cache.** Changer le SENS de `prix_billet` change le
-  sens des entrées : `CACHE_VERSION` doit être incrémentée, sinon les
-  entrées existantes se reliront comme si elles portaient un prix OTA.
-- **Le cache actuel est à jeter** pour la même raison.
-
-## Ce qui est décidé
-
-- Le jeton employé est `EgYIACACKAkiAA`, **portable** : vérifié sur
-  trois itinéraires différents de celui qui l'a produit.
-- Le classement se fait sur le prix de recherche. Le panneau ne sert
-  plus à classer.
-- Les offres « Correspondance autonome » de Google deviennent une
-  source, à côté de `self_transfer_built`.
-- L'audit d'équivalence est **permanent**, pas une campagne de mesure :
-  chaque panneau lu compare son minimum au prix de recherche et le run
-  rapporte l'écart. C'est gratuit — ces panneaux sont lus de toute
-  façon.
+- **Durée de vie de la session : ~30 minutes d'usage observées.** Un run
+  complet dure autant ou plus. **C'est l'inconnue critique de ce
+  projet** : si la session meurt au milieu, la moitié des prix bascule
+  sans avertissement. À mesurer avant de concevoir le reste.
+- **Verrou de locale du panneau** : `parse_booking_options` n'accepte
+  que `en-US`. Les recherches tolèrent `hl=fr`.
+- **Deux transports distincts** aujourd'hui : Chromium anonyme pour les
+  recherches (`fast_flights_patch`), Firefox à profil pour le panneau
+  (`booking_panel.fetch_html_async`). Les réunir est le cœur du
+  travail — et `launch_persistent_context` prend un **verrou exclusif**
+  sur le profil, d'où la copie privée par contexte déjà en place.
+- **`CACHE_VERSION` passe à 2.** Le sens de `prix_billet` change ; les
+  entrées actuelles se reliraient comme des prix OTA. Le propriétaire a
+  explicitement accepté de perdre le cache.
+- **Le jeton de production est `EgQIABABIgA`**, déjà présent dans
+  `fast_flights/core.py:30`. Il s'agit de le **remplacer**, pas
+  d'ajouter un paramètre.
 
 ## Ce qui est laissé au constructeur
 
-- **Où poser le jeton.** Les URL de recherche naissent dans
-  `fast_flights`, patché par `fast_flights_patch.py`. Le jeton peut
-  s'ajouter au patch de transport ou à la construction d'URL ; à voir
-  sur le code.
-- **Comment attendre.** Le marqueur `.IrPQJb` ne suffit pas. Une piste :
-  attendre que le prix minimum cesse de descendre, avec un plafond de
-  temps. Le mécanisme est à concevoir et à mesurer.
-- **Comment détecter la panne du jeton.** L'audit d'équivalence en est
-  la matière première ; le seuil et la forme de l'alerte restent à
-  définir.
-- **Comment représenter une offre « Correspondance autonome »** : elle a
-  les garanties de correspondance de Google, différentes des nôtres, et
-  `BookingOption` ne les distingue pas encore — un avertissement du run
-  le signale déjà.
+- **Comment réunir les deux transports** sans perdre ce que chacun
+  porte : consentement RGPD, furtif, copie de profil, verrou exclusif.
+- **Comment attendre** que les prix OTA soient arrivés. `.IrPQJb`
+  bascule à t+1,5 s mais les prix arrivent parfois à t+4–6 s : le
+  marqueur ne suffit pas. Scruter la stabilité du prix minimum est une
+  piste, avec un plafond.
+- **Comment détecter la bascule de régime en cours de run** et quoi en
+  faire : avertir, interrompre, ou marquer les lignes concernées.
+- **La forme du marqueur de sorte de prix** dans les entrées de cache.
+- **Le traitement du risque des offres « Correspondance autonome »** :
+  elles arrivent par `flight_to_offer` avec `self_transfer=False`, donc
+  sans la pénalité de 80 €, sans les planchers d'escale et absentes du
+  panneau self-transfer. Laisser cela tel quel les ferait devancer nos
+  propres constructions équivalentes sans que l'utilisateur sache que
+  les billets sont séparés.
+
+## Ce qu'il faut mesurer avant de planifier
+
+1. **La durée de vie réelle de la session** sous charge de run : est-ce
+   le temps ou le nombre de chargements qui l'use ?
+2. **Une capture HTML d'une page de recherche au régime riche**,
+   committée en fixture. Aucune n'existe : toutes les fixtures datent
+   du 2026-10-08/09, avant cette découverte. Sans elle, le mécanisme
+   d'attente et le parsing ne peuvent se développer que contre le site
+   vivant — ce que la contrainte de charge interdit.
 
 ## Comment on saura que c'est réussi
 
-1. Sur la fenêtre de recherche habituelle, le `prix_billet` de Plus
-   Ultra MAD→LIM vaut **571 €** et non 676 €.
-2. Le classement final change : des offres aujourd'hui coupées
-   apparaissent, et le meilleur prix baisse.
-3. Les lectures de panneau par run passent d'environ 93 à quelques
-   dizaines.
-4. Le run rapporte un taux d'équivalence entre prix de recherche et
-   minimum de panneau, et ce taux est élevé.
+1. `prix_billet` de Plus Ultra MAD→LIM vaut **571 €**, pas 676 €.
+2. Le meilleur prix du classement baisse, et des offres aujourd'hui
+   coupées apparaissent.
+3. Le run rapporte sa charge et la sorte de prix de chaque ligne.
+4. Une session qui meurt en cours de run **le dit** au lieu de laisser
+   les prix remonter.
+
+---
+
+## La réfutation, conservée
+
+La première version de cette spec affirmait : « Nos URL de recherche ne
+portent aucun `tfu`, donc Google sert l'onglet des prix compagnie. Avec
+le jeton, la même URL rend les prix des agences. »
+
+Trois prémisses fausses, toutes trouvées par le contrôle :
+
+1. **Les recherches de production portent déjà un jeton** —
+   `tfu=EgQIABABIgA`, dans `fast_flights/core.py:30`. La colonne « sans
+   tfu » de la première version décrivait une URL nue que la production
+   n'émet jamais.
+2. **Les mesures ont été prises dans le mauvais client.** Les
+   recherches passent par Chromium anonyme ; toutes mes sondes
+   utilisaient Firefox + profil connecté, le transport du *panneau*.
+3. **Le jeton seul ne fait rien.** Dans le transport de production, les
+   deux jetons rendent 676 €. Le mien y est même nuisible : 157 vols
+   deviennent 11, sans un prix de mieux. Il aurait été déployé.
+
+La leçon est celle que le registre du 2026-10-10 énonce déjà, et que
+j'ai enfreinte une troisième fois cette semaine : **on ne peut pas
+éliminer un facteur en le testant dans un régime où la sortie est
+saturée par un autre.** Ici deux variables avaient bougé entre la
+mesure et la réalité — le jeton et le client — et une seule était
+regardée.
