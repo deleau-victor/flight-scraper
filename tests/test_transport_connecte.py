@@ -95,6 +95,19 @@ async def test_le_contexte_est_ferme_meme_si_le_corps_leve(monkeypatch):
 
 
 def test_une_seule_definition_de_la_variable_d_environnement():
+    """Pas d'`is` : Python interne les littéraux, il rendrait True même
+    avec deux définitions. On interdit l'affectation dans `booking_panel`."""
+    import ast
+    import inspect
+
     from scrapers import booking_panel
     assert transport_connecte.PROFIL_ENV == "FLIGHT_SCRAPER_FIREFOX_PROFILE"
-    assert booking_panel.PROFIL_ENV is transport_connecte.PROFIL_ENV
+    assert booking_panel.PROFIL_ENV == transport_connecte.PROFIL_ENV
+    affectations = [
+        n for n in ast.walk(ast.parse(inspect.getsource(booking_panel)))
+        if isinstance(n, (ast.Assign, ast.AnnAssign))
+        and any(isinstance(c, ast.Name) and c.id == "PROFIL_ENV"
+                for c in (n.targets if isinstance(n, ast.Assign)
+                          else [n.target]))
+    ]
+    assert not affectations, "PROFIL_ENV ne se définit que dans transport_connecte"
