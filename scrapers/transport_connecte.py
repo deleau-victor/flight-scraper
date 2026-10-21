@@ -18,6 +18,8 @@ import shutil
 import tempfile
 from contextlib import asynccontextmanager
 
+from scrapers.charge import compter_chargement
+
 
 #: Chemin d'un profil Firefox portant une session Google. Une variable
 #: d'environnement, pas une constante du dépôt : ce profil porte une session
@@ -156,6 +158,11 @@ async def contexte_connecte(profil: str | None):
             context = await _lancer(p, travail)
             try:
                 await _appliquer_furtif(context)
+                # Un contexte = une page chargée sur le compte, pour les
+                # recherches comme pour le panneau et les sondes. Compté ICI,
+                # en un seul point : compter aussi dans l'appelant ferait
+                # double compte.
+                compter_chargement()
                 yield context
             finally:
                 await context.close()

@@ -14,6 +14,7 @@ from scrapers.fast_flights_scraper import run_google_flights_scraper
 from scrapers.self_transfer_builder import run_self_transfer_builder
 from aggregator import aggregate_and_rank, filter_offers
 from reporting import print_final_report
+from scrapers import charge
 
 
 def _controler_session(phase: str) -> None:
@@ -40,6 +41,26 @@ def _rapporter_regime() -> None:
     ligne = fast_flights_patch.rapport_regime()
     if ligne:
         print(ligne)
+    _rapporter_charge()
+
+
+def _rapporter_charge() -> None:
+    """Dit en fin de run ce qu'il a coûté au compte Google en chargements.
+
+    Le nombre porte son repère : « 166 » seul ne dit rien, « 166 sur un budget
+    de 250 » dit qu'il reste de la marge. Muet sans réseau (zéro chargement).
+    """
+    n = charge.chargements()
+    if not n:
+        return
+    if charge.depassement():
+        print(f"🚨 {n} chargements de page sur le compte Google, au-delà du "
+              f"budget de {charge.BUDGET_PAR_RUN} (un run normal ~166) : "
+              f"laisse le compte se reposer avant de relancer — 4 runs de "
+              f"suite l'ont déjà fait brider 3 h.")
+    else:
+        print(f"🌐 {n} chargements de page sur le compte Google "
+              f"(budget {charge.BUDGET_PAR_RUN}, run normal ~166).")
 
 
 def _run_self_transfer(google_results, request):

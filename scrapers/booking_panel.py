@@ -33,6 +33,7 @@ from dataclasses import dataclass
 
 from selectolax.lexbor import LexborHTMLParser
 
+from scrapers.charge import compter_chargement
 from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
     _HORS_SESSION,
     _VERROUS,
@@ -1807,6 +1808,13 @@ def _cause_courte(message: str) -> str:
     return "(sans message)"
 
 
+async def _recharger(page) -> None:
+    """Recharge la page du panneau — un second chargement sur le compte, que
+    `contexte_connecte` n'a pas vu (il ne compte qu'à l'ouverture)."""
+    compter_chargement()
+    await page.reload(timeout=NAVIGATION_FIREFOX_MS)
+
+
 async def fetch_html_async(url: str, ready: str) -> str:
     """Transport réel : charge `url` et rend le HTML dès que `ready` apparaît.
 
@@ -1846,7 +1854,7 @@ async def fetch_html_async(url: str, ready: str) -> str:
             await _await_panel(
                 wait=lambda ms: page.locator(ready).first.wait_for(
                     timeout=ms),
-                reload_page=lambda: page.reload(timeout=NAVIGATION_FIREFOX_MS),
+                reload_page=lambda: _recharger(page),
             )
         except PlaywrightTimeoutError as e:
             # Même tag `panel:exception:TimeoutError` pour trois pannes

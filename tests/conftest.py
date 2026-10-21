@@ -56,6 +56,8 @@ def _compteurs_globaux_propres(monkeypatch):
     monkeypatch.setattr(fast_flights_patch, "_chaines_sans_appariement", {})
     from scrapers import booking_enrichment
     monkeypatch.setattr(booking_enrichment, "_lectures_evitees", 0)
+    from scrapers import charge
+    monkeypatch.setattr(charge, "_chargements", 0)
 
 
 @pytest.fixture(autouse=True)
