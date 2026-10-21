@@ -76,7 +76,7 @@ class _Locator:
         return 0
 
     async def all_text_contents(self):
-        return []
+        return ["€571"]
 
     async def wait_for(self, **kw):
         if self.page is not None and self.page.attentes_qui_echouent > 0:

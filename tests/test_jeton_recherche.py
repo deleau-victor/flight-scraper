@@ -97,7 +97,7 @@ class _Loc:
         return 0
 
     async def all_text_contents(self):
-        return []
+        return ["€571"]
 
     @property
     def first(self):

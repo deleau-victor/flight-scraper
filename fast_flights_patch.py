@@ -262,8 +262,11 @@ SELECTEUR_PRIX = ".YMlIz.FpEdX"
 #: changement. Le plus long palier observé est 4,5 s (701 EUR, de +6,6 à
 #: +11,1 s sur CDG->LIM) : la fenêtre doit le dépasser, d'où 6 s (4 s s'y
 #: arrêtait et rendait 701 au lieu de 698).
-#: Coût : fenêtre x 136 recherches ~ 14 min de plus par run (le plancher, le
-#: coût réel), sur une session dont la durée de vie n'est pas mesurée.
+#: Coût, trois nombres distincts : PLANCHER 6 s x 136 ~ 14 min (jamais moins) ;
+#: ATTENDU ~ 20 min (stabilisation + 6 s : pages à 8-10 s, CDG à 17,6 s) ;
+#: BORNE pathologique 18 s x 136 ~ 41 min (une borne, pas une prévision, et
+#: l'horloge est virtuelle : le temps réel la dépasse un peu). La durée de vie
+#: de la session n'est pas mesurée.
 INTERVALLE_PRIX_S = 0.5
 FENETRE_STABLE_S = 6.0
 #: Plafond = la fenêtre (6 s) + la stabilisation la plus profonde mesurée
@@ -303,6 +306,13 @@ async def _prix_minimum(page) -> int | None:
     return min(prix_lus) if prix_lus else None
 
 
+def _abandonner(constat: str, remede: str) -> None:
+    global _attentes_abandonnees
+    _attentes_abandonnees += 1
+    print(f"⚠️  {constat}")
+    print(f"  → {remede}")
+
+
 async def attendre_prix_stables(page, *, plafond_s: float = PLAFOND_PRIX_S,
                                 pause=None) -> bool:
     """Scrute le prix minimum de la page jusqu'à ce qu'il cesse de bouger.
@@ -311,25 +321,37 @@ async def attendre_prix_stables(page, *, plafond_s: float = PLAFOND_PRIX_S,
     d'agence : le minimum baisse après lui (560 € -> 548 € mesuré). Rend
     `True` quand le minimum est resté inchangé pendant `FENETRE_STABLE_S`,
     `False` si `plafond_s` est atteint avant — et le DIT : un minimum encore
-    en mouvement est peut-être un prix compagnie.
+    en mouvement est peut-être un prix compagnie. Aucun prix lisible de toute
+    la fenêtre est aussi un abandon (sélecteur dérivé), jamais une stabilité.
 
     Le temps est celui des pauses (`INTERVALLE_PRIX_S` chacune), pas l'horloge
-    murale : la suite, qui injecte une pause nulle, voit le même plafond.
+    murale : la suite, qui injecte une pause nulle, voit le même plafond. En
+    réel le temps de lecture s'ajoute : l'attente dépasse un peu le plafond.
     """
-    global _attentes_abandonnees
     dormir = pause or _pause_prix or asyncio.sleep
     ecoule = 0.0
     dernier = await _prix_minimum(page)
     depuis = 0.0
     while True:
         if ecoule - depuis >= FENETRE_STABLE_S:
+            if dernier is None:
+                # Aucun prix lisible pendant toute la fenêtre : un `None`
+                # constant n'est pas une stabilité. `.YMlIz.FpEdX` est une
+                # classe obfusquée de Google qui dérivera ; sans ceci, la
+                # fonction deviendrait un sleep qui se déclare satisfait.
+                _abandonner(
+                    "AUCUN PRIX LU : la page a été rendue sans qu'un seul "
+                    "prix soit lisible — le sélecteur des prix a sans doute "
+                    "dérivé, et le prix lu n'est pas fiable.",
+                    f"Inspecte un prix dans Firefox et corrige SELECTEUR_PRIX "
+                    f"({SELECTEUR_PRIX}) dans fast_flights_patch.py.")
+                return False
             return True
         if ecoule >= plafond_s:
-            _attentes_abandonnees += 1
-            print("⚠️  PRIX NON STABILISÉS : la page a été rendue avant que "
-                  "le prix minimum cesse de bouger — il peut être un prix "
-                  "compagnie, plus cher que celui d'agence.")
-            print(f"  → {_remede()}")
+            _abandonner(
+                "PRIX NON STABILISÉS : la page a été rendue avant que le prix "
+                "minimum cesse de bouger — il peut être un prix compagnie, "
+                "plus cher que celui d'agence.", _remede())
             return False
         await dormir(INTERVALLE_PRIX_S)
         ecoule += INTERVALLE_PRIX_S

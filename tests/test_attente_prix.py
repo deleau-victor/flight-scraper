@@ -87,11 +87,11 @@ def test_la_page_qui_baisse_une_fois_est_lue_apres_la_baisse():
     assert page.lectures == len(MESURE) - 1 + RELEVES_FENETRE
 
 
-def test_le_palier_avant_la_baisse_est_plus_court_que_la_fenetre():
-    """Le calibrage lui-même : une fenêtre de deux relevés (1 s) aurait rendu
-    560 € ; la mesure veut une fenêtre qui enjambe le palier de 2,76 s."""
-    assert FENETRE_STABLE_S > 4.5   # palier de 701 EUR sur CDG->LIM
-    assert FENETRE_STABLE_S >= 2 * INTERVALLE_PRIX_S
+def test_la_fenetre_depasse_le_plus_long_palier_mesure():
+    """Un calibrage, pas un comportement : la fenêtre doit enjamber le plus
+    long palier observé (701 EUR pendant 4,5 s sur CDG->LIM) ; le comportement
+    est prouvé par `test_un_palier_de_quatre_secondes_et_demie_ne_conclut_pas`."""
+    assert FENETRE_STABLE_S > 4.5
 
 
 def test_un_palier_de_quatre_secondes_et_demie_ne_conclut_pas():
@@ -113,12 +113,28 @@ def test_cdg_lim_aboutit_normalement_par_true_et_sans_avertissement(capsys):
     assert P.attentes_abandonnees() == 0
 
 
-def test_le_nombre_de_prix_peut_diminuer_sans_perturber_la_lecture():
-    """La page REMPLACE son contenu (14 vols -> 10) : seul le minimum compte."""
-    page = _PageFactice([571], autres=[])
-    lire = page.lire
-    page.lire = lambda: lire()[:1] if page.lectures > 3 else lire() + ["€999"] * 5
+def test_le_nombre_de_prix_diminue_et_le_minimum_remonte():
+    """La page REMPLACE son contenu (14 vols -> 10) : le moins cher a disparu,
+    le minimum passe de 560 à 571 ; la fenêtre repart et l'on rend 571."""
+    class Remplacee(_PageFactice):
+        def lire(self):
+            self.lectures += 1
+            if self.lectures <= 4:
+                return ["€560"] + ["€999"] * 13
+            return ["€571"] + ["€999"] * 9
+
+    page = Remplacee([0])
     assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
+    assert page.lectures == 4 + RELEVES_FENETRE
+
+
+def test_un_minimum_qui_monte_remet_la_fenetre_a_zero():
+    """560 -> 548 -> 570 : un `<` au lieu de `!=` ignorerait la remontée et
+    conclurait trop tôt, sur un prix qui n'est plus celui de la page."""
+    page = _PageFactice([560] * 3 + [548] * 3 + [570])
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
+    assert page.minimum_courant() == 570
+    assert page.lectures == 6 + RELEVES_FENETRE
 
 
 def test_une_baisse_en_cours_de_fenetre_remet_la_fenetre_a_zero():
@@ -192,15 +208,46 @@ def test_les_milliers_ne_se_lisent_pas_comme_des_centaines():
     assert asyncio.run(P._prix_minimum(Seul())) == 1234
 
 
+class _SansPrix:
+    """Le sélecteur a dérivé : la page est là, aucun prix n'est lisible."""
+
+    lectures = 0
+
+    def locator(self, _):
+        return self
+
+    async def all_text_contents(self):
+        self.lectures += 1
+        return ["", "n/a"]
+
+
 def test_sans_aucun_prix_la_page_n_est_pas_un_minimum_fantome():
-    class Vide:
-        def locator(self, _):
-            return self
+    assert asyncio.run(P._prix_minimum(_SansPrix())) is None
 
-        async def all_text_contents(self):
-            return ["", "n/a"]
 
-    assert asyncio.run(P._prix_minimum(Vide())) is None
+def test_aucun_prix_lisible_est_un_abandon_et_nomme_le_selecteur(capsys):
+    """`None == None` pendant la fenêtre ne doit JAMAIS se déclarer stable :
+    c'est la classe obfusquée qui a dérivé, et la fonction ne serait plus
+    qu'un sleep satisfait."""
+    page = _SansPrix()
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is False
+    out = capsys.readouterr().out
+    assert P.attentes_abandonnees() == 1
+    assert P.SELECTEUR_PRIX in out and "AUCUN PRIX LU" in out
+    (constat,) = [l for l in out.splitlines() if "AUCUN PRIX LU" in l]
+    assert not any(c.isdigit() for c in constat)
+    assert page.lectures == RELEVES_FENETRE
+
+
+def test_des_prix_qui_arrivent_apres_un_debut_vide_sont_une_stabilite():
+    class Tardive(_PageFactice):
+        def lire(self):
+            self.lectures += 1
+            return [] if self.lectures <= 3 else ["€571"]
+
+    page = Tardive([0])
+    assert asyncio.run(attendre_prix_stables(page, pause=_sans_attente)) is True
+    assert page.lectures == 3 + RELEVES_FENETRE
 
 
 def test_la_pause_par_defaut_est_un_vrai_sommeil_de_l_intervalle(monkeypatch):
@@ -236,6 +283,12 @@ class _PageDeRecherche(_PageFactice):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self.evenements = []
+
+    def lire(self):
+        # Chaque relevé de prix entre dans la MÊME liste que le marqueur et
+        # `content()` : l'ordre complet est observable.
+        self.evenements.append("releve")
+        return super().lire()
 
     async def goto(self, url, timeout=None):
         pass
@@ -274,7 +327,8 @@ def test_la_recherche_reelle_rend_la_page_apres_la_baisse(monkeypatch, tmp_path)
     page = _PageDeRecherche(MESURE)
     html = _fetch_sur(monkeypatch, tmp_path, page)
     assert html == "<html>minimum 548</html>"
-    assert page.evenements == ["marqueur", "content"]
+    assert page.evenements == (
+        ["marqueur"] + ["releve"] * page.lectures + ["content"])
     assert page.lectures > len(MESURE)
 
 
@@ -288,12 +342,21 @@ def test_la_recherche_reelle_rend_la_main_et_le_dit_au_plafond(
     assert P.attentes_abandonnees() == 1
 
 
-def test_la_recherche_ne_sonde_pas_les_prix_avant_le_marqueur(
-        monkeypatch, tmp_path):
+def test_la_recherche_ne_lit_aucun_prix_avant_le_marqueur(monkeypatch, tmp_path):
     page = _PageDeRecherche([571])
     _fetch_sur(monkeypatch, tmp_path, page)
-    assert page.selecteurs and ".eQ35Ce" not in page.selecteurs
     assert page.evenements[0] == "marqueur"
+    assert page.evenements[-1] == "content"
+    assert page.evenements.count("marqueur") == 1
+
+
+def test_la_recherche_reelle_rend_la_main_et_dit_l_absence_de_prix(
+        monkeypatch, tmp_path, capsys):
+    page = _PageDeRecherche([0])
+    page.lire = lambda: (page.evenements.append("releve"), [""])[1]
+    _fetch_sur(monkeypatch, tmp_path, page)
+    assert "AUCUN PRIX LU" in capsys.readouterr().out
+    assert P.attentes_abandonnees() == 1
 
 
 def test_les_seuils_sont_ceux_des_quatre_mesures():
