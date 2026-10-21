@@ -33,4 +33,4 @@ Les cinq mutations sont attrapées ; aucun test manquant à ajouter. Les garanti
 ## Question d'interface : refus du repli anonyme
 Le refus doit vivre chez l'appelant : `None` reste un mode légitime du panneau (anonyme voulu, `_choisir_profil` annonce déjà l'absence), et c'est l'appelant seul qui sait si l'anonymat est acceptable dans son contexte. Aucune raison de le mettre ici.
 
-- Correction de revue : le test `is` ne pouvait pas échouer (internement des littéraux); réécrit par AST (aucune affectation `PROFIL_ENV` dans booking_panel). Mutation : affectation ajoutée à booking_panel -> le test tombe; restauré (cmp -s), 22 verts.
+- Correction de revue : le test `is` ne pouvait pas échouer (internement des littéraux); réécrit par AST (aucune affectation `PROFIL_ENV` dans booking_panel). Mutation : affectation ajoutée à booking_panel -> le test tombe; restauré (cmp -s), 18 verts.
