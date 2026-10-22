@@ -48,7 +48,7 @@ def _sonde(monkeypatch, *urls):
     suite = list(urls)
     appels = []
 
-    async def faux(profil):
+    async def faux(profil, **_):      # `gardien=` ignoré : rien n'est ouvert
         appels.append(profil)
         url = suite.pop(0) if len(suite) > 1 else suite[0]
         if isinstance(url, Exception):
@@ -248,7 +248,7 @@ def test_la_sonde_vise_myaccount_avec_le_transport_connecte(monkeypatch):
 
     monkeypatch.undo()           # retire la doublure autouse de conftest
     monkeypatch.setattr(ffp, "contexte_connecte", Contexte)
-    assert asyncio.run(ffp._sonder_session("/p")) == VIVANTE
+    assert asyncio.run(ffp._sonder_session("/p", gardien=False)) == VIVANTE
     assert vues == {"profil": "/p", "goto": "https://myaccount.google.com/",
                     "timeout": ffp.NAVIGATION_FIREFOX_MS}
 

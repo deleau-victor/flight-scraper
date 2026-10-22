@@ -88,7 +88,11 @@ def _regime_sans_navigateur(monkeypatch, tmp_path):
     import fast_flights_patch
     from scrapers import prix
 
-    async def vivante(_profil):
+    # `**_` : la sonde reçoit `gardien=` (le mot-clé est obligatoire en
+    # production, pour qu'aucun site d'appel n'obtienne en silence le chemin
+    # qui jette le renouvellement). La doublure ne choisit pas de chemin, elle
+    # n'ouvre rien.
+    async def vivante(_profil, **_):
         return "https://myaccount.google.com/"
 
     from scrapers.transport_connecte import PROFIL_ENV

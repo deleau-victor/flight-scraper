@@ -136,7 +136,7 @@ def test_les_deux_motifs_se_cumulent(session_vivante):
 @pytest.fixture
 def run_vivant(monkeypatch):
     """Vrais contrôles de session, sonde « vivante », reste du pipeline doublé."""
-    async def vivante(_profil):
+    async def vivante(_profil, **_):      # `gardien=` ignoré : rien n'est ouvert
         return VIVANTE
 
     monkeypatch.setattr(ffp, "_sonder_session", vivante)

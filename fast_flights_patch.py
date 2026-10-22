@@ -27,7 +27,7 @@ import fast_flights.flights_impl as fl_impl
 from scrapers import prix
 from scrapers.transport_connecte import (
     CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
-    raison_profil_inutilisable,
+    contexte_vivant, raison_profil_inutilisable,
 )
 
 
@@ -202,10 +202,26 @@ def rapport_regime(*, lignes_hors_agence: int | None = 0,
             f"{_basculements} bascule(s) — voir les alertes ci-dessus.")
 
 
-async def _sonder_session(profil: str) -> str:
+async def _sonder_session(profil: str, *, gardien: bool) -> str:
     """URL finale d'une navigation vers myaccount.google.com (indirection de
-    test : c'est la SEULE fonction du contrôle qui touche le réseau)."""
-    async with contexte_connecte(profil) as context:
+    test : c'est la SEULE fonction du contrôle qui touche le réseau).
+
+    `gardien=True` ouvre le profil VIVANT lui-même (`contexte_vivant`, verrou
+    exclusif, aucune copie) : ce que Google écrit pendant ce chargement reste
+    sur le disque, au lieu de mourir avec un répertoire temporaire. Le
+    diagnostic et l'entretien deviennent le même geste, et c'est pourquoi le
+    gardien ne coûte aucun chargement de page de plus.
+
+    `gardien=False` garde le chemin d'hier, une copie privée de `profil`
+    supprimée à la sortie : c'est le repli de l'appelant quand le verrou
+    exclusif n'est pas prenable, et le verdict ne concerne alors que la graine.
+
+    PAS de défaut pour `gardien` : un défaut laisserait un appelant obtenir en
+    silence le chemin qui jette le renouvellement, c'est-à-dire la panne même
+    qu'on corrige. Le mot-clé oblige chaque site d'appel à dire lequel il veut.
+    """
+    ouverture = contexte_vivant() if gardien else contexte_connecte(profil)
+    async with ouverture as context:
         page = await context.new_page()
         await page.goto(_PAGE_SESSION, wait_until="domcontentloaded",
                         timeout=NAVIGATION_FIREFOX_MS)
@@ -231,7 +247,10 @@ async def controler_session(phase: str) -> str:
         return regime_courant()
     profil = os.environ[PROFIL_ENV]
     try:
-        url = await _sonder_session(profil)
+        # `gardien=False` : la bascule vers le gardien vient avec le repli sur
+        # copie et le ressemis qu'il exige (tâche 5). L'introduire sans eux
+        # ferait d'un verrou tenu une session déclarée `compagnie`.
+        url = await _sonder_session(profil, gardien=False)
     except Exception as exc:
         _noter_regime(prix.COMPAGNIE, phase=phase,
                       detail=f"session indéterminée, la navigation de "

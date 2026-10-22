@@ -14,6 +14,12 @@ Y vivent aussi `PROFIL_VIVANT_ENV` et les deux verrous du profil vivant,
 `verrou_profil` (synchrone) et `verrou_profil_async` (depuis une boucle en
 cours) : la surface que les sondes de session et le gardien appellent.
 
+DEUX transports, et le choix n'est pas cosmétique : `contexte_connecte` COPIE
+le profil et jette la copie (les workers, qui tournent à plusieurs), tandis que
+`contexte_vivant` ouvre le profil vivant LUI-MÊME sous verrou exclusif (les
+sondes de frontière, seules à ce moment-là) pour que ce que Google écrit pendant
+le chargement reste sur le disque.
+
 Trois rôles de profil, à ne pas confondre : la GRAINE (`PROFIL_ENV`, préparée
 à la main, strictement en lecture seule), le profil VIVANT (dérivé de la graine
 une fois, puis entretenu — son cycle de vie est ici) et les copies de travail
@@ -212,6 +218,24 @@ _HORS_SESSION = (
 _VERROUS = ("lock", ".parentlock", "parent.lock")
 
 
+def _retirer_verrous(repertoire: str) -> None:
+    """Retire de `repertoire` les `_VERROUS` que Firefox y aurait laissés.
+
+    Deux appelants, une seule implémentation : la copie de travail (où les
+    recopier reproduirait dans chaque exemplaire le blocage qu'on cherche
+    justement à lever) et le gardien, où c'est le `.parentlock` d'une passe
+    dont Firefox est mort qui arrêterait toutes les suivantes sur « Firefox is
+    already running » — un profil vivant garde ce qu'on y laisse.
+    """
+    for nom in _VERROUS:
+        chemin = os.path.join(repertoire, nom)
+        # `islink` d'ABORD, et non `exists` seul : un lien pendant est
+        # bien présent alors qu'`exists` rend False. Ne tester qu'`exists`
+        # laisserait passer exactement le verrou qu'on a mesuré.
+        if os.path.islink(chemin) or os.path.exists(chemin):
+            os.unlink(chemin)
+
+
 def _copie_de_travail(profil: str, cible: str) -> str:
     """Sème en `cible` une copie privée et inscriptible de `profil`.
 
@@ -235,13 +259,7 @@ def _copie_de_travail(profil: str, cible: str) -> str:
         profil, cible, symlinks=True, dirs_exist_ok=True,
         ignore=shutil.ignore_patterns(*_HORS_SESSION),
     )
-    for nom in _VERROUS:
-        chemin = os.path.join(cible, nom)
-        # `islink` d'ABORD, et non `exists` seul : un lien pendant est
-        # bien présent alors qu'`exists` rend False. Ne tester qu'`exists`
-        # laisserait passer exactement le verrou qu'on a mesuré.
-        if os.path.islink(chemin) or os.path.exists(chemin):
-            os.unlink(chemin)
+    _retirer_verrous(cible)
     return cible
 
 
@@ -588,3 +606,103 @@ async def contexte_connecte(profil: str | None):
                 yield context
             finally:
                 await context.close()
+
+
+class VerrouIndisponible(RuntimeError):
+    """Le verrou exclusif du profil vivant n'est ni prenable ni créable.
+
+    Un refus qui DIT, pour que l'appelant se rabatte sur une copie de la
+    graine — et surtout pas une session déclarée `compagnie`, qu'on n'aurait
+    pas constatée : ce verdict est lu par les écrivains de cache
+    (`prix.declarer_origine`, TTL de 7 et 30 jours), donc une fausse alarme
+    coûte une semaine de cache étiqueté au prix compagnie.
+    """
+
+
+@asynccontextmanager
+async def contexte_vivant():
+    """Rend un contexte Playwright Firefox ouvert SUR le profil vivant.
+
+    Aucune copie, et c'est tout le propos. Mesuré le 2026-10-21 : Firefox écrit
+    557 Ko dans le journal de son magasin de cookies pendant UN chargement de
+    page, et `contexte_connecte` travaille sur une copie supprimée à la sortie
+    — ces 557 Ko partaient donc intégralement à la poubelle. Ici le profil
+    reste. Ce gestionnaire n'affirme PAS pour autant que la session soit
+    renouvelée : les 557 Ko prouvent que Firefox ÉCRIT, pas que ces écritures
+    PROLONGENT quoi que ce soit. C'est le journal de frontière, sur de vrais
+    runs, qui répondra.
+
+    Ne prend aucun argument : le chemin vient de `profil_de_travail`, comme
+    partout ailleurs, et un paramètre inviterait un appelant à ouvrir un autre
+    répertoire que le vivant — donc à élaguer ailleurs.
+
+    SÉQUENCE DE VERROU, dans cet ordre et pas un autre : `profil_de_travail`
+    HORS de tout verrou (il prend le sien pour semer), PUIS le verrou
+    exclusif, PUIS `elaguer` SOUS ce verrou (il l'EXIGE, et il exige aussi la
+    marque de semence que seul `profil_de_travail` a pu poser). Intervertir les
+    deux premiers gèlerait sans message ni trace : deux `open()` du même
+    fichier dans un même processus s'excluent.
+
+    Le verrou est pris NON BLOQUANT. À une frontière de phase aucun worker ne
+    tourne, donc un verrou tenu l'est par un AUTRE processus (un `check_profil`
+    lancé à la main) : l'attendre garerait le run entier derrière lui, et
+    rendrait le repli de l'appelant inatteignable.
+    """
+    vivant = profil_de_travail()
+    if vivant is None:
+        # Pas `VerrouIndisponible` : celle-ci invite l'appelant à copier la
+        # graine, et c'est précisément la graine qui manque — le repli serait
+        # mort-né. Le remède vient du juge unique.
+        raise RuntimeError(f"profil vivant impossible : "
+                           f"{raison_profil_inutilisable()}")
+    acquis = False
+    try:
+        async with verrou_profil_async(vivant, exclusif=True,
+                                       bloquant=False) as pris:
+            # Posé APRÈS l'acquisition : il distingue une `OSError` du verrou
+            # (traduite ci-dessous) d'une `OSError` du corps, qui doit sortir
+            # telle quelle. Les confondre ferait d'un disque plein pendant
+            # l'élagage un « verrou indisponible », donc un faux repli.
+            acquis = True
+            if not pris:
+                raise VerrouIndisponible(
+                    f"verrou exclusif du profil vivant « {vivant} » déjà tenu, "
+                    f"donc ouverture refusée. → attends la fin de l'autre "
+                    f"processus (un `check_profil` lancé à la main, ou un "
+                    f"second run) ; cette passe se rabat sur une copie de la "
+                    f"graine, dont le verdict ne concerne que la graine.")
+            # Le `.parentlock` d'une passe dont Firefox est mort : sur une
+            # copie jetée la question ne se posait pas, sur un profil qui
+            # reste il arrêterait toutes les passes suivantes.
+            _retirer_verrous(vivant)
+            from playwright.async_api import async_playwright
+
+            async with async_playwright() as p:
+                context = await _lancer(p, vivant)
+                try:
+                    await _appliquer_furtif(context)
+                    # Même point de comptage que `contexte_connecte`, que le
+                    # gardien n'emprunte plus : sans cet appel le run perd dix
+                    # à quatorze unités au compteur anti-bridage, le seul
+                    # dispositif qui ait vu venir le bridage du 2026-10-18.
+                    compter_chargement()
+                    yield context
+                finally:
+                    await context.close()
+                # APRÈS la fermeture : élaguer pendant que Firefox tourne lui
+                # retirerait ses fichiers sous les pieds. Hors du `finally`,
+                # délibérément : une passe qui a levé laisse ses caches à la
+                # suivante (qui élague sans condition), alors qu'un élagage qui
+                # lèverait dans un `finally` remplacerait la cause réelle de la
+                # panne — et c'est ce nom d'exception que `controler_session`
+                # rapporte.
+                elaguer(vivant)
+    except OSError as erreur:
+        if acquis:
+            raise
+        raise VerrouIndisponible(
+            f"verrou exclusif du profil vivant « {vivant} » impossible à "
+            f"créer ({erreur}) : rien ne garantirait qu'un autre processus "
+            f"n'écrive dans le profil pendant que Firefox y écrit. → vérifie "
+            f"que « {os.path.dirname(os.path.normpath(vivant))} » existe et "
+            f"t'appartient, ou pointe {PROFIL_VIVANT_ENV} ailleurs.") from erreur

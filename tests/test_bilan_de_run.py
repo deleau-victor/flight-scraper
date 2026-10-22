@@ -30,7 +30,7 @@ class _Panne(Exception):
 @pytest.fixture
 def pipeline(monkeypatch):
     """Vrais contrôles de session (sonde vivante), travail doublé."""
-    async def vivante(_profil):
+    async def vivante(_profil, **_):      # `gardien=` ignoré : rien n'est ouvert
         return "https://myaccount.google.com/"
 
     monkeypatch.setattr(ffp, "_sonder_session", vivante)

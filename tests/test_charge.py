@@ -212,7 +212,10 @@ def test_le_panneau_qui_se_recharge_compte_ses_deux_chargements(faux_firefox):
 
 def test_la_sonde_de_session_compte_un_chargement(faux_firefox, tmp_path):
     """Le vrai chemin de `_sonder_session` : les tests du régime la doublent."""
-    asyncio.run(_SONDE_REELLE(str(tmp_path)))
+    # `gardien=False` : c'est le chemin par COPIE qui compte dans
+    # `contexte_connecte` ; le gardien compte son chargement lui-même, et
+    # `test_gardien` l'épingle de son côté.
+    asyncio.run(_SONDE_REELLE(str(tmp_path), gardien=False))
     assert chargements() == 1
 
 
