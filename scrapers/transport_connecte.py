@@ -9,6 +9,10 @@ en silence — d'où cette extraction.
 `_copie_de_travail`, `_HORS_SESSION`, `_VERROUS` et `PROFIL_ENV` vivent ici
 et non dans `booking_panel` : celui-ci importe ce module, et l'inverse
 formerait un cycle. `booking_panel` les ré-exporte.
+
+Y vivent aussi `PROFIL_VIVANT_ENV` et les deux verrous du profil vivant,
+`verrou_profil` (synchrone) et `verrou_profil_async` (depuis une boucle en
+cours) : la surface que les sondes de session et le gardien appellent.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import fcntl
 import os
 import shutil
 import tempfile
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 
 from scrapers.charge import compter_chargement
@@ -51,7 +56,12 @@ def _prendre_verrou(chemin: str, exclusif: bool, bloquant: bool) -> int | None:
     second Firefox, il ne dit rien à un lecteur qui copie pendant que Firefox
     écrit — la faute qui a falsifié trois diagnostics le 2026-10-18.
     """
-    fd = os.open(chemin + ".verrou", os.O_RDWR | os.O_CREAT, 0o600)
+    # `normpath` : `chemin` vient d'une variable d'environnement posée à la
+    # main, et la complétion du shell y ajoute un `/` final. Sans lui,
+    # `"/p/profil/" + ".verrou"` tombe DANS le profil (là où l'élagage le
+    # supprime), et `"/p/profil"` et `"/p/profil/"` verrouilleraient deux
+    # fichiers différents, donc ne s'exclueraient plus.
+    fd = os.open(os.path.normpath(chemin) + ".verrou", os.O_RDWR | os.O_CREAT, 0o600)
     mode = fcntl.LOCK_EX if exclusif else fcntl.LOCK_SH
     if not bloquant:
         mode |= fcntl.LOCK_NB
@@ -67,7 +77,8 @@ def _prendre_verrou(chemin: str, exclusif: bool, bloquant: bool) -> int | None:
 
 
 @contextmanager
-def verrou_profil(chemin: str, *, exclusif: bool, bloquant: bool = True):
+def verrou_profil(chemin: str, *, exclusif: bool,
+                  bloquant: bool = True) -> Iterator[bool]:
     """Verrou partagé ou exclusif sur le profil `chemin` ; rend s'il est tenu.
 
     Rend `True` si on tient le verrou, `False` sinon — ce qui n'arrive qu'avec
@@ -84,7 +95,7 @@ def verrou_profil(chemin: str, *, exclusif: bool, bloquant: bool = True):
 
 @asynccontextmanager
 async def verrou_profil_async(chemin: str, *, exclusif: bool,
-                              bloquant: bool = True):
+                              bloquant: bool = True) -> AsyncIterator[bool]:
     """Même contrat que `verrou_profil`, pour une boucle déjà en marche.
 
     Quatre sondes de session `await` dans une boucle en cours : un `flock`
@@ -98,7 +109,9 @@ async def verrou_profil_async(chemin: str, *, exclusif: bool,
     except asyncio.CancelledError:
         # Le thread ne s'interrompt pas : il finira par prendre le verrou, et
         # sans cette relève personne ne fermerait le descripteur — le verrou
-        # resterait tenu jusqu'à la fin du processus.
+        # resterait tenu jusqu'à la fin du processus. Meilleur effort : le
+        # rappel passe par la boucle (`call_soon`), donc si elle meurt avant
+        # le thread, le descripteur fuit quand même.
         acquisition.add_done_callback(
             lambda f: (not f.cancelled() and f.exception() is None
                        and f.result() is not None and os.close(f.result())))
