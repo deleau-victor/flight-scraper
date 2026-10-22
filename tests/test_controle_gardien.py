@@ -461,9 +461,9 @@ async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(
 
 
 def _frontiere_dans_un_fil(phase: str):
-    """Lance `controler_session(phase)` dans un FIL, et rend (fini, résultat).
+    """Lance `controler_session(phase)` dans un FIL, et rend (fil, fini, résultat).
 
-    Dans un fil, parce que ce test tient le verrou de façon synchrone : une
+    Dans un fil, parce que ces tests tiennent le verrou de façon synchrone : une
     frontière qui attend l'exclusif depuis le fil du test figerait le test au
     lieu de le faire échouer. L'exception est CAPTURÉE et non masquée — le test
     la lit comme un résultat.
@@ -479,8 +479,9 @@ def _frontiere_dans_un_fil(phase: str):
         finally:
             fini.set()
 
-    threading.Thread(target=frontiere, daemon=True).start()
-    return fini, resultat
+    fil = threading.Thread(target=frontiere, daemon=True)
+    fil.start()
+    return fil, fini, resultat
 
 
 def _frontiere_sous_verrou_tenu(vivant: str, phase: str = "les tronçons"):
@@ -492,14 +493,33 @@ def _frontiere_sous_verrou_tenu(vivant: str, phase: str = "les tronçons"):
     frontière qui n'a pas rendu au bout de 0,5 s attend. Une assertion d'ORDRE
     pure ne suffirait pas : essayée ailleurs sur cette branche, la course entre
     fils y laissait survivre la mutation.
+
+    Le fil démarre SOUS le verrou déjà tenu : démarré avant, il sèmerait sans
+    contention et le test ne mesurerait plus rien.
+
+    LE FIL EST JOINT DANS UN `finally`, et ce n'est pas du zèle : `monkeypatch`
+    défait TOUTES les doublures à la fin du test, celles du navigateur
+    comprises, donc un fil encore vivant à ce moment-là atteindrait le VRAI
+    Playwright (le trou N2 de la tâche 7). Le verrou étant relâché à la sortie
+    du `with`, le fil ne peut plus y être bloqué ; s'il survit quand même, cette
+    assertion remplace celle qui l'a précédée — un échec pour un autre, et
+    celui-ci est le plus urgent.
     """
-    with tc.verrou_profil(vivant, exclusif=True, bloquant=False) as pris:
-        assert pris, "le test doit tenir le verrou, sinon il ne teste rien"
-        fini, resultat = _frontiere_dans_un_fil(phase)
-        attend_encore = not fini.wait(timeout=0.5)
-    assert fini.wait(timeout=15), (
-        "la frontière n'a pas abouti après le relâchement du verrou")
-    return attend_encore, resultat
+    fil = None
+    try:
+        with tc.verrou_profil(vivant, exclusif=True, bloquant=False) as pris:
+            assert pris, "le test doit tenir le verrou, sinon il ne teste rien"
+            fil, fini, resultat = _frontiere_dans_un_fil(phase)
+            attend_encore = not fini.wait(timeout=0.5)
+        assert fini.wait(timeout=15), (
+            "la frontière n'a pas abouti après le relâchement du verrou")
+        return attend_encore, resultat
+    finally:
+        if fil is not None:
+            fil.join(timeout=30)
+            assert not fil.is_alive(), (
+                "le fil de la frontière survit au test : les doublures du "
+                "navigateur vont être défaites sous lui")
 
 
 @pytest.mark.timeout(20)
