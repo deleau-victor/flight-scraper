@@ -16,7 +16,8 @@ import pytest
 
 import main
 import prefilter
-from scrapers.transport_connecte import PROFIL_ENV
+import cli
+from scrapers.transport_connecte import PROFIL_ENV, PROFIL_VIVANT_ENV
 from tests.test_search_request import requete_aller_retour
 
 MODES_RESEAU = ["main", "main_legacy", "main_calendar_only",
@@ -51,6 +52,62 @@ def test_un_profil_qui_n_est_pas_un_repertoire_refuse_aussi(
     with pytest.raises(SystemExit):
         main.main_force_prefilter(requete_aller_retour())
     assert "n'est pas un répertoire" in capsys.readouterr().err
+
+
+def test_un_profil_vivant_inutilisable_refuse_sans_trace_d_exception(
+        monkeypatch, tmp_path, capsys):
+    """Le refus de tête de run juge AUSSI le profil vivant.
+
+    `raison_vivant_inutilisable` nomme son remède, `profil_de_travail` lève
+    avec, et `check_profil` l'imprime proprement — mais dans un RUN ce
+    `RuntimeError` nu traverse `controler_session` et les quatorze sites d'appel
+    sans rattrapage (`main` n'a pas de garde de tête, `cli.main` n'attrape que
+    ses deux exceptions). Le propriétaire qui pointe
+    `FLIGHT_SCRAPER_LIVE_PROFILE` sur un fichier obtenait donc une TRACE là où
+    le plan demandait « un refus qui nomme le remède, pas une trace
+    d'exception ».
+
+    La phrase du plan « les huit modes réseau appellent `_exiger_profil()` en
+    première instruction : ce comportement ne change pas » a été écrite AVANT
+    que `raison_vivant_inutilisable` existe : elle visait la STRUCTURE, pas le
+    refus d'un contrôle neuf. Rien n'est dépensé sur le réseau avant ce point,
+    et ce contrôle ne lit que l'environnement et le disque.
+    """
+    fichier = tmp_path / "pas-un-repertoire"
+    fichier.write_text("x")
+    monkeypatch.setenv(PROFIL_VIVANT_ENV, str(fichier))
+    travail = []
+    monkeypatch.setattr(prefilter, "prefilter_routes",
+                        lambda *a, **k: travail.append("prefiltrage"))
+    monkeypatch.setattr(main, "_controler_session",
+                        lambda *a, **k: travail.append("sonde"))
+
+    with pytest.raises(SystemExit) as sortie:
+        main.main_force_prefilter(requete_aller_retour())
+
+    assert sortie.value.code == cli.EXIT_PROFIL
+    assert travail == [], "une dépense réseau a eu lieu avant le refus"
+    erreur = capsys.readouterr().err
+    assert PROFIL_VIVANT_ENV in erreur, "le refus ne nomme pas la variable"
+    assert "→" in erreur, "un refus sans remède renvoie à l'enquête"
+    assert "Traceback" not in erreur
+
+
+def test_la_graine_est_jugee_avant_le_vivant(monkeypatch, tmp_path, capsys):
+    """Deux juges, un ordre : `raison_profil_inutilisable` reste la source du
+    diagnostic de précondition, parce que la graine est ce que le propriétaire
+    prépare et ce que le remède nomme. Les deux cassés, c'est elle qui parle."""
+    fichier = tmp_path / "pas-un-repertoire"
+    fichier.write_text("x")
+    monkeypatch.setenv(PROFIL_VIVANT_ENV, str(fichier))
+    monkeypatch.delenv(PROFIL_ENV, raising=False)
+
+    with pytest.raises(SystemExit):
+        main.main_force_prefilter(requete_aller_retour())
+
+    erreur = capsys.readouterr().err
+    assert PROFIL_ENV in erreur
+    assert "copier_profil" in erreur, "le remède de la graine a disparu"
 
 
 def test_un_profil_present_laisse_partir_le_run(monkeypatch):

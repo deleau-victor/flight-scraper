@@ -27,15 +27,40 @@ def _exiger_profil() -> None:
     mortes dans un cache de sept jours que les runs suivants, profil
     correctement posé, subissaient. `controler_session` diagnostique la même
     chose mais se contente de le dire : ici on refuse.
+
+    DEUX JUGES, DANS CET ORDRE. La GRAINE d'abord
+    (`raison_profil_inutilisable`), qui reste la source unique du diagnostic de
+    précondition : c'est elle que le propriétaire prépare et ce que le remède
+    nomme. Le profil VIVANT ensuite, et c'est neuf : son chemin inutilisable
+    (un fichier, un parent qui refuse l'écriture) fait lever `profil_de_travail`
+    avec un `RuntimeError` NU qui traverse `controler_session` et les quatorze
+    sites d'appel sans rattrapage — `main` n'a pas de garde de tête et
+    `cli.main` n'attrape que ses deux exceptions. Le propriétaire obtenait donc
+    une TRACE là où le plan exigeait « un refus qui nomme le remède, pas une
+    trace d'exception ».
+
+    La phrase du plan « les huit modes réseau appellent `_exiger_profil()` en
+    première instruction : ce comportement ne change pas » a été écrite AVANT
+    que `raison_vivant_inutilisable` existe : elle visait la STRUCTURE des modes
+    réseau, pas le refus d'un contrôle neuf. Rien n'est dépensé sur le réseau
+    avant ce point, et les deux juges ne lisent que l'environnement et le
+    disque.
     """
-    from scrapers.transport_connecte import raison_profil_inutilisable
+    from scrapers.transport_connecte import (
+        raison_profil_inutilisable, raison_vivant_inutilisable)
 
     raison = raison_profil_inutilisable()
+    # Le remède de la graine, et seulement pour elle : celui du vivant est déjà
+    # DANS sa raison (« → supprime ce fichier, ou pointe … »), et lui coller
+    # « prépare le profil » enverrait le propriétaire recopier une session qui
+    # n'est pas en cause.
+    remede = " Préparer le profil (copier_profil.py, puis check_profil.py)."
+    if raison is None:
+        raison, remede = raison_vivant_inutilisable(), ""
     if raison:
         import cli
 
-        print(f"❌ Run refusé avant toute dépense réseau : {raison} "
-              f"Préparer le profil (copier_profil.py, puis check_profil.py).",
+        print(f"❌ Run refusé avant toute dépense réseau : {raison}{remede}",
               file=sys.stderr)
         sys.exit(cli.EXIT_PROFIL)
 
