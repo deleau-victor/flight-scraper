@@ -707,8 +707,22 @@ async def test_un_ressemis_en_panne_de_disque_note_le_mort_sans_tuer_le_run(
     gardien) : le remède manque, le CONSTAT reste vrai, donc on note le
     constat. Le mot de l'ancien code était `except Exception` ; ne rattraper
     que `VerrouIndisponible` serait une régression de robustesse.
+
+    ET L'ALARME DOIT PARLER À CHAQUE FRONTIÈRE, parce qu'elle passait par
+    `detail`, que `_noter_regime` JETTE quand le régime n'a pas changé : le
+    propriétaire la lisait à la frontière 1 et plus jamais ensuite, et la ligne
+    de journal était indistinguable de « ressemé, toujours mort ». Ce test
+    n'exerçait que la PREMIÈRE frontière, donc il n'épinglait que la moitié du
+    comportement. Même classe que la panne d'élagage, qui a reçu un `print`
+    INCONDITIONNEL pour exactement cette raison : une panne d'entretien n'est
+    pas une observation de régime, et la discipline de silence — juste pour le
+    régime — l'étouffe.
+
+    La sonde rend MORTE à chaque appel (et non MORTE puis VIVANTE) : le ressemis
+    échouant, la seconde URL n'était de toute façon jamais consommée, et il faut
+    deux frontières mortes pour exercer la seconde.
     """
-    modes = _sondes(monkeypatch, MORTE, VIVANTE)
+    modes = _sondes(monkeypatch, MORTE)
     _mouchard_semis(monkeypatch, refus=OSError("No space left on device"))
 
     assert await ffp.controler_session("les tronçons") == prix.COMPAGNIE
@@ -719,6 +733,14 @@ async def test_un_ressemis_en_panne_de_disque_note_le_mort_sans_tuer_le_run(
     sortie = capsys.readouterr().out
     assert "No space left on device" in sortie, "la panne du remède est muette"
     assert "→" in sortie, "l'alarme nomme son remède"
+
+    assert await ffp.controler_session("la recherche Google") == prix.COMPAGNIE
+
+    seconde = capsys.readouterr().out
+    assert "No space left on device" in seconde, (
+        "l'alarme est avalée dès la deuxième frontière : le régime n'a pas "
+        "changé, donc `_noter_regime` jette son détail")
+    assert "→" in seconde, "l'alarme nomme son remède à chaque frontière"
 
 
 async def test_un_ressemis_sur_un_profil_etranger_leve_au_lieu_de_noter(

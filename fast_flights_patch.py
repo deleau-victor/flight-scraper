@@ -437,9 +437,23 @@ async def _passe_de_frontiere(phase: str, graine: str) -> str:
             # On n'élargit PAS à `Exception` : le `RuntimeError` nu de
             # `_refuser_un_profil_etranger` doit continuer de remonter, une
             # erreur de propriété n'étant pas une panne de disque.
-            return _noter_frontiere(
-                phase, issue, f"{detail} ; ressemis impossible : {refus}",
-                profil_juge="vivant")
+            #
+            # IMPRIMÉ ICI, ET INCONDITIONNELLEMENT. Cette alarme passait par
+            # `detail`, que `_noter_regime` JETTE quand le régime n'a pas
+            # changé : le propriétaire la lisait à la première frontière et plus
+            # jamais ensuite, et la ligne de journal devenait indistinguable de
+            # « ressemé, toujours mort ». Même classe que la panne d'élagage, et
+            # même remède qu'elle : une panne d'ENTRETIEN n'est pas une
+            # observation de RÉGIME, et la discipline de silence — juste pour le
+            # régime — l'étouffe.
+            print(f"⚠️  Ressemis du profil vivant impossible ({refus}) : la "
+                  f"session constatée morte n'a pas pu être soignée, donc "
+                  f"« {phase} » part au prix compagnie (jusqu'à 37 % plus "
+                  f"chers). → libère de l'espace et vérifie les droits de "
+                  f"« {os.path.dirname(os.path.normpath(chemin_profil_vivant()))} »,"
+                  f" ou laisse finir le processus qui tient le verrou ; la "
+                  f"frontière suivante réessaiera.")
+            return _noter_frontiere(phase, issue, detail, profil_juge="vivant")
         issue, detail = await _constater_session(graine, gardien=True)
         # APRÈS la re-sonde, et jamais avant : ce qu'on retient est le RÉSULTAT
         # du ressemis, pas le fait de l'avoir tenté. Un ressemis qui n'a pas eu
