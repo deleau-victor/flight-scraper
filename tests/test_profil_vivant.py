@@ -638,3 +638,32 @@ def test_un_ressemis_interrompu_apres_le_vidage_est_rattrape(graine):
     assert tc.profil_de_travail() == str(vivant)
     assert (vivant / copier_profil.FICHIERS[0]).exists(), (
         "le run suivant n'a pas ressemé le vivant vidé")
+
+
+def test_un_repertoire_sans_marque_est_copie_par_dessus_et_non_vide(
+        graine, tmp_path, monkeypatch):
+    """Le vidage exige la MARQUE, parce que la preuve n'a pas suivi la casse.
+
+    `_refuser_un_profil_etranger` est une empreinte de *profil Firefox* — pas
+    une preuve d'authorship. Un répertoire qui n'est ni un profil Firefox ni le
+    nôtre (aucune marque, aucune entrée de `_HORS_SESSION`) la passe : un
+    `PROFIL_VIVANT_ENV` pointé par erreur sur un répertoire de travail, par
+    exemple. Avant le correctif C1 cela coûtait sept fichiers en trop ; depuis,
+    le vidage le DÉTRUIRAIT. La destructivité a changé d'ordre de grandeur, la
+    preuve non — relevé à la re-revue de la passe finale.
+
+    Donc : on ne vide que ce qu'on a semé, et la marque est cette preuve. Sans
+    marque, on copie par-dessus comme avant C1 — sept fichiers en trop, jamais
+    une perte. Le ressemis d'un vivant À NOUS, lui, porte sa marque et se vide
+    bien : c'est le cas de C1, épinglé juste au-dessus.
+    """
+    etranger = tmp_path / "pas-un-profil"
+    etranger.mkdir()
+    (etranger / "mon-travail.txt").write_bytes(b"precieux")
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(etranger))
+
+    tc.semer(str(graine), str(etranger))
+
+    assert (etranger / "mon-travail.txt").read_bytes() == b"precieux", (
+        "un répertoire sans marque n'est pas à nous : on ne le vide pas")
+    assert (etranger / "prefs.js").exists(), "la graine est copiée par-dessus"

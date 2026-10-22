@@ -198,9 +198,20 @@ du 2026-10-18. `_copie_de_travail` reste **générique** (« copie ce
 répertoire ») ; c'est l'appelant qui, lorsque la source est le profil vivant,
 le fait sous verrou partagé.
 
-**Repli quand le verrou est pris.** Le gardien sonde alors sur une copie
-jetable, comme aujourd'hui : le verdict reste **vrai**, seul le renouvellement
-est perdu, et une ligne le dit. Renoncer en déclarant `compagnie` serait une
+**Repli quand le verrou est pris — et seulement si le vivant est À JOUR.**
+CORRECTION DU 2026-10-22, après la revue de branche : ce paragraphe disait, sans
+condition, « le gardien sonde alors sur une copie jetable : le verdict reste
+**vrai**, seul le renouvellement est perdu ». C'était faux dans les deux cas où
+le vivant n'est pas à jour avec la graine (semis incomplet, ou graine plus
+fraîche) : le repli laissait alors un vivant non semé — donc une phase entière
+sans résultat, chaque recherche levant — et pouvait étiqueter `ota`
+DÉFINITIVEMENT dans les CSV sur la foi d'une graine fraîche, pendant que les
+workers copieraient un vivant plus ancien. Mesuré, les deux.
+Donc : si le vivant est à jour, le gardien sonde sur une copie jetable, le
+verdict reste vrai, seul le renouvellement est perdu, et une ligne le dit. S'il
+ne l'est pas, la frontière **attend** l'exclusif — borné par la passe de l'autre
+processus, ~48 s pour une sonde et jusqu'à ~78 s pour un `check_profil
+--panneau`. Renoncer en déclarant `compagnie` serait une
 fausse alarme — voir l'anti-objectif correspondant : des CSV étiquetés
 « compagnie » pour toujours parce qu'un verrou était pris. `_sonder_session` conserve donc **deux chemins**, et
 reste la couture de test que `test_bascule_regime`, `test_bilan_de_run` et
@@ -214,8 +225,11 @@ sonder le vivant ─ vivant ─> noter ota
                  └─ mort ──> ressemer depuis la graine ─> re-sonder ─> noter le verdict final
 ```
 
-Coût : une sonde de plus par graine NOUVELLE dont la session est morte — et
-non une par frontière : ressemer depuis une graine inchangée qui vient de
+Coût : une sonde de plus par graine nouvelle dont la session est morte, **ou
+par retour à la vie** — un verdict vivant rouvre le droit au ressemis, de sorte
+qu'une base déchirée plus tard dans le run se soigne encore (deux ressemis
+depuis la même graine inchangée sont donc possibles, et épinglés). Et non une
+par frontière : ressemer depuis une graine inchangée qui vient de
 rendre un verdict mort ne peut structurellement rien soigner, et la répétition
 coûterait jusqu'à quatorze chargements par run. Le prix de
 l'ordre inverse serait une phase entière étiquetée `compagnie` dans le cache

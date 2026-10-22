@@ -342,7 +342,7 @@ git commit -m "feat(gardien): un profil vivant durable, seme sur fraicheur et su
   - `noter(phase: str, *, verdict: str, profil_juge: str) -> None` — ajoute
     une ligne ; écrit l'en-tête si le fichier n'existe pas ; ne lève **jamais**
     (un journal en panne ne doit pas faire tomber un run).
-  - `profil_juge` ∈ `{"vivant", "copie-de-repli", "graine"}`.
+  - `profil_juge` ∈ `{"vivant", "graine", "graine"}`.
 
 Ce module calcule lui-même l'heure, les chargements cumulés et l'âge de la
 graine : l'appelant ne sait que ce que l'appelant sait.
@@ -526,7 +526,7 @@ Le flot, que les tests épinglent :
 
 ```
 profil_de_travail()  (sème si incomplet ou si la graine est plus fraîche)
-  ├─ VerrouIndisponible ─> sonde par copie, verdict vrai, journal « copie-de-repli »
+  ├─ VerrouIndisponible ─> sonde par copie, verdict vrai, journal « graine »
   └─ sonde gardien
        ├─ vivante ─> noter ota
        └─ morte ──> ressemer depuis la graine ─> RE-sonder ─> noter le verdict final
@@ -559,7 +559,7 @@ async def test_le_ressemis_coute_une_sonde_de_plus_et_elle_est_comptee(...):
 async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(...):
     """Une fausse alarme étiquette les CSV « compagnie » pour toujours."""
     assert prix.origine_courante() == prix.OTA
-    assert "copie-de-repli" in derniere_ligne_du_journal
+    assert "graine" in derniere_ligne_du_journal
 
 async def test_chaque_frontiere_ecrit_au_journal_meme_quand_rien_ne_change(...):
     """Deux frontières saines : la sortie standard reste muette, le journal a

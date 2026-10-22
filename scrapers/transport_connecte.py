@@ -493,7 +493,19 @@ def _vider_le_vivant(vivant: str) -> None:
     sous-répertoire part avec son contenu, sans quoi un fichier de la génération
     précédente survivrait sous un répertoire que la graine porte aussi. Un lien
     est délié sans être suivi : on ne détruit pas ce qu'il vise.
+
+    ET LA MARQUE EST EXIGÉE, car la preuve n'a pas suivi la casse. Relevé à la
+    re-revue de la passe finale : `_refuser_un_profil_etranger` est une
+    empreinte de *profil Firefox*, pas une preuve d'authorship. Un répertoire
+    qui n'est ni un profil Firefox ni le nôtre — aucune marque, aucune entrée
+    de `_HORS_SESSION`, un répertoire de travail sur lequel `PROFIL_VIVANT_ENV`
+    a été pointé par erreur — la passe. Avant ce correctif cela coûtait sept
+    fichiers en trop ; le vidage le DÉTRUIRAIT. Donc on ne vide que ce qu'on a
+    semé : sans marque, `semer` copie par-dessus comme avant, sept fichiers en
+    trop et jamais une perte. Un PREMIER semis n'a de toute façon rien à vider.
     """
+    if not os.path.isfile(_semence(vivant)):
+        return
     for nom in os.listdir(vivant):
         chemin = os.path.join(vivant, nom)
         if os.path.isdir(chemin) and not os.path.islink(chemin):
