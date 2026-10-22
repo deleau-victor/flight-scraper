@@ -1,0 +1,303 @@
+"""Le profil vivant : chemin, semis, fraîcheur, élagage.
+
+Aucun test ne nomme ni ne lit un fichier de cookie : la graine est bâtie avec
+`copier_profil.FICHIERS` (fichiers vides), et la fraîcheur se lit sur le
+`mtime` du RÉPERTOIRE.
+"""
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+import copier_profil
+from scrapers import transport_connecte as tc
+
+
+@pytest.fixture
+def graine(tmp_path, monkeypatch):
+    """Une graine : les sept fichiers de `copier_profil.FICHIERS`, des entrées
+    de session hors liste (`storage/`, un jeton de session), et des caches
+    (`cache2/`, `startupCache/`, `places.sqlite`) que l'élagage doit retirer."""
+    g = tmp_path / "graine"
+    g.mkdir()
+    for nom in copier_profil.FICHIERS:
+        (g / nom).write_bytes(b"")
+    (g / "storage").mkdir()
+    (g / "storage" / "etat").write_bytes(b"s")
+    (g / "sessionstore.jsonlz4").write_bytes(b"s")
+    (g / "cache2").mkdir()
+    (g / "cache2" / "entree").write_bytes(b"c" * 10)
+    (g / "startupCache").mkdir()
+    (g / "places.sqlite").write_bytes(b"p")
+    (g / "places.sqlite-wal").write_bytes(b"p")
+    monkeypatch.setenv(tc.PROFIL_ENV, str(g))
+    return g
+
+
+def _empreinte(racine: Path):
+    """Chemin, taille et mtime de chaque entrée, répertoires compris : un
+    fichier ajouté à la graine change le mtime du répertoire."""
+    out = []
+    for dossier, noms_d, noms_f in os.walk(racine):
+        for nom in sorted(noms_d + noms_f):
+            st = os.lstat(os.path.join(dossier, nom))
+            out.append((os.path.join(dossier, nom), st.st_size, st.st_mtime_ns))
+    st = os.stat(racine)
+    out.append((str(racine), st.st_size, st.st_mtime_ns))
+    return sorted(out)
+
+
+def test_le_defaut_est_a_cote_de_la_graine(monkeypatch):
+    monkeypatch.delenv(tc.PROFIL_VIVANT_ENV, raising=False)
+    assert tc.chemin_profil_vivant().endswith(
+        "/.config/flight-scraper/profil-vivant")
+
+
+def test_un_slash_final_ne_met_pas_la_marque_dans_le_profil(tmp_path, monkeypatch):
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(tmp_path / "v") + "/")
+    assert tc.chemin_profil_vivant() == str(tmp_path / "v")
+
+
+def test_un_chemin_pris_par_un_fichier_dit_le_remede(tmp_path, monkeypatch):
+    fichier = tmp_path / "pas-un-dossier"
+    fichier.write_text("x")
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(fichier))
+    motif = tc.raison_vivant_inutilisable()
+    assert motif and tc.PROFIL_VIVANT_ENV in motif and "→" in motif
+
+
+def test_un_parent_non_inscriptible_dit_le_remede(tmp_path, monkeypatch):
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(tmp_path / "a" / "b" / "v"))
+    monkeypatch.setattr(os, "access", lambda *_a, **_k: False)
+    motif = tc.raison_vivant_inutilisable()
+    assert motif and "inscriptible" in motif and "→" in motif
+
+
+def test_un_chemin_utilisable_n_a_pas_de_motif(tmp_path, monkeypatch):
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(tmp_path / "a" / "b" / "v"))
+    assert tc.raison_vivant_inutilisable() is None
+
+
+def test_un_semis_auquel_manque_une_entree_de_la_graine_est_incomplet(
+        graine, tmp_path):
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    (vivant / "storage" / "etat").unlink()
+    (vivant / "storage").rmdir()
+    assert tc.semis_incomplet(str(graine), str(vivant)) is True
+
+
+def test_un_vivant_absent_est_un_semis_incomplet(graine, tmp_path):
+    assert tc.semis_incomplet(str(graine), str(tmp_path / "rien")) is True
+
+
+def test_un_semis_complet_ne_l_est_pas(graine, tmp_path):
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    assert tc.semis_incomplet(str(graine), str(vivant)) is False
+
+
+def test_un_cache_absent_du_vivant_ne_rend_pas_le_semis_incomplet(
+        graine, tmp_path):
+    """`_HORS_SESSION` n'est jamais copié : le compter comme manquant
+    ferait ressemer à chaque run."""
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    assert not (vivant / "cache2").exists()
+    assert not (vivant / "places.sqlite").exists()
+    assert tc.semis_incomplet(str(graine), str(vivant)) is False
+
+
+def test_un_verrou_de_firefox_dans_la_graine_ne_rend_pas_le_semis_incomplet(
+        graine, tmp_path):
+    """`_copie_de_travail` retire `_VERROUS` de la copie : le graine qui en
+    porte un ne doit pas déclencher un ressemis perpétuel."""
+    (graine / "lock").write_bytes(b"")
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    assert tc.semis_incomplet(str(graine), str(vivant)) is False
+
+
+def test_le_semis_est_refait_quand_il_est_incomplet(graine, monkeypatch):
+    """Review Focus 2 : un semis interrompu ne se répare pas tout seul par la
+    règle de fraîcheur, puisque la graine n'a pas bougé."""
+    vivant = Path(tc.profil_de_travail())
+    manquant = vivant / copier_profil.FICHIERS[0]
+    manquant.unlink()
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is False
+    assert Path(tc.profil_de_travail()) == vivant
+    assert manquant.exists()
+
+
+def test_un_profil_a_jour_n_est_pas_ressemé(graine, monkeypatch):
+    appels = []
+    reel = tc._copie_de_travail
+    monkeypatch.setattr(tc, "_copie_de_travail",
+                        lambda a, b: appels.append(b) or reel(a, b))
+    tc.profil_de_travail()
+    tc.profil_de_travail()
+    assert len(appels) == 1
+
+
+def test_une_graine_plus_fraiche_est_ressemee(graine, monkeypatch):
+    """Le geste du propriétaire — se reconnecter, recopier — doit prendre
+    effet au run suivant, pas à la mort de la session."""
+    vivant = Path(tc.profil_de_travail())
+    neuf = copier_profil.FICHIERS[-1]
+    # Aucune entrée ajoutée : le vivant reste COMPLET, seule la fraîcheur
+    # peut déclencher le ressemis (sinon le test ne départage pas les deux
+    # causes de `profil_de_travail`).
+    (graine / neuf).write_bytes(b"recopie par le proprietaire")
+    st = os.stat(graine)
+    os.utime(graine, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    assert tc.semis_incomplet(str(graine), str(vivant)) is False
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is True
+    tc.profil_de_travail()
+    assert (vivant / neuf).read_bytes() == b"recopie par le proprietaire"
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is False
+
+
+def test_une_graine_plus_ancienne_que_la_marque_n_est_pas_plus_fraiche(
+        graine, tmp_path):
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    st = os.stat(graine)
+    os.utime(graine, ns=(st.st_atime_ns, st.st_mtime_ns - 5_000_000_000))
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is False
+
+
+def test_la_marque_absente_vaut_graine_plus_fraiche(tmp_path):
+    g = tmp_path / "g"
+    g.mkdir()
+    v = tmp_path / "v"
+    v.mkdir()
+    assert tc.graine_plus_fraiche(str(g), str(v)) is True
+
+
+def test_une_marque_illisible_vaut_graine_plus_fraiche(graine, tmp_path):
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    Path(str(vivant) + ".semence").write_text("pas un nombre")
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is True
+
+
+def test_la_marque_est_a_cote_du_vivant_et_porte_le_mtime_de_la_graine(
+        graine, tmp_path):
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    marque = Path(str(vivant) + ".semence")
+    assert marque.read_text() == str(os.stat(graine).st_mtime_ns)
+    assert not (vivant / "v.semence").exists()
+    assert not list(graine.glob("*.semence"))
+
+
+def test_le_vivant_est_cree_en_0700(graine, tmp_path):
+    """Il porte des cookies de session vivants. La graine est en 0755 et
+    l'umask permissif : `copytree` recopierait ces droits sans le `chmod`."""
+    os.chmod(graine, 0o755)
+    ancien = os.umask(0o000)
+    try:
+        vivant = tmp_path / "neuf" / "v"
+        tc.semer(str(graine), str(vivant))
+    finally:
+        os.umask(ancien)
+    assert stat.S_IMODE(os.stat(vivant).st_mode) == 0o700
+
+
+def test_semer_refuse_de_semer_sans_le_verrou(graine, tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def non_pris(*_a, **_k):
+        yield False
+
+    monkeypatch.setattr(tc, "verrou_profil", non_pris)
+    vivant = tmp_path / "v"
+    with pytest.raises(RuntimeError, match="→"):
+        tc.semer(str(graine), str(vivant))
+    assert not vivant.exists()
+
+
+def test_semer_prend_le_verrou_exclusif(graine, tmp_path, monkeypatch):
+    vus = []
+    reel = tc.verrou_profil
+
+    def espion(chemin, *, exclusif, bloquant=True):
+        vus.append(exclusif)
+        return reel(chemin, exclusif=exclusif, bloquant=bloquant)
+
+    monkeypatch.setattr(tc, "verrou_profil", espion)
+    tc.semer(str(graine), str(tmp_path / "v"))
+    assert vus == [True]
+
+
+def test_l_elagage_epargne_les_fichiers_de_session(graine, monkeypatch):
+    """Review Focus 1. `_HORS_SESSION` était une liste de refus de COPIE :
+    y oublier un fichier de session coûtait des octets. Devenue liste de
+    SUPPRESSION dans un profil qui reste, la même erreur coûte le login."""
+    vivant = tc.profil_de_travail()
+    # Ce que la graine porte de session, énuméré SANS passer par
+    # `_HORS_SESSION` : un test qui filtrerait par la liste testée serait
+    # tautologique.
+    session = set(copier_profil.FICHIERS) | {"storage", "sessionstore.jsonlz4"}
+    assert session <= {e.name for e in graine.iterdir()}
+    # Un fichier né dans le vivant (Firefox y écrit) doit survivre aussi.
+    (Path(vivant) / "extension-preferences.json").write_bytes(b"e")
+    tc.elaguer(vivant)
+    for nom in session | {"extension-preferences.json"}:
+        assert (Path(vivant) / nom).exists(), nom
+    assert (Path(vivant) / "storage" / "etat").exists()
+
+
+def test_l_elagage_supprime_les_caches(graine, monkeypatch):
+    vivant = Path(tc.profil_de_travail())
+    # Firefox en refabrique en tournant dans le vivant.
+    for nom in ("cache2", "startupCache"):
+        (vivant / nom).mkdir(exist_ok=True)
+        (vivant / nom / "x").write_bytes(b"x" * 100)
+    (vivant / "places.sqlite").write_bytes(b"p")
+    (vivant / "places.sqlite-wal").write_bytes(b"p")
+    assert tc.elaguer(str(vivant)) == 4
+    for nom in ("cache2", "startupCache", "places.sqlite", "places.sqlite-wal"):
+        assert not (vivant / nom).exists(), nom
+    assert tc.elaguer(str(vivant)) == 0
+
+
+def test_l_elagage_delie_un_lien_sans_le_suivre(graine, tmp_path):
+    vivant = Path(tc.profil_de_travail())
+    cible = tmp_path / "ailleurs"
+    cible.mkdir()
+    (cible / "precieux").write_bytes(b"p")
+    (vivant / "cache2").symlink_to(cible)
+    assert tc.elaguer(str(vivant)) == 1
+    assert (cible / "precieux").exists()
+    assert not os.path.lexists(vivant / "cache2")
+
+
+def test_l_elagage_epargne_le_verrou_a_cote_du_profil(graine, tmp_path):
+    vivant = tc.profil_de_travail()
+    with tc.verrou_profil(vivant, exclusif=True):
+        tc.elaguer(vivant)
+    assert os.path.exists(vivant + ".verrou")
+
+
+def test_la_graine_n_est_pas_touchee_par_un_semis(graine, monkeypatch):
+    """Objectif 3. Empreinte du répertoire avant/après : identique."""
+    avant = _empreinte(graine)
+    vivant = tc.profil_de_travail()
+    tc.elaguer(vivant)
+    assert _empreinte(graine) == avant
+
+
+def test_profil_de_travail_rend_none_quand_la_graine_est_inutilisable(
+        tmp_path, monkeypatch):
+    monkeypatch.delenv(tc.PROFIL_ENV, raising=False)
+    assert tc.raison_profil_inutilisable() is not None
+    assert tc.profil_de_travail() is None
+    assert not os.path.exists(tc.chemin_profil_vivant())
+
+
+def test_profil_de_travail_rend_le_chemin_du_vivant(graine):
+    assert tc.profil_de_travail() == tc.chemin_profil_vivant()

@@ -13,12 +13,18 @@ formerait un cycle. `booking_panel` les ré-exporte.
 Y vivent aussi `PROFIL_VIVANT_ENV` et les deux verrous du profil vivant,
 `verrou_profil` (synchrone) et `verrou_profil_async` (depuis une boucle en
 cours) : la surface que les sondes de session et le gardien appellent.
+
+Trois rôles de profil, à ne pas confondre : la GRAINE (`PROFIL_ENV`, préparée
+à la main, strictement en lecture seule), le profil VIVANT (dérivé de la graine
+une fois, puis entretenu — son cycle de vie est ici) et les copies de travail
+(`_copie_de_travail`, un répertoire temporaire par contexte).
 """
 
 from __future__ import annotations
 
 import asyncio
 import fcntl
+import fnmatch
 import os
 import shutil
 import tempfile
@@ -237,6 +243,177 @@ def _copie_de_travail(profil: str, cible: str) -> str:
         if os.path.islink(chemin) or os.path.exists(chemin):
             os.unlink(chemin)
     return cible
+
+
+#: Où vit le profil vivant quand `PROFIL_VIVANT_ENV` est absent : à côté de
+#: l'état Google du dépôt, hors du dépôt lui-même (il porte une session vivante).
+_VIVANT_DEFAUT = "~/.config/flight-scraper/profil-vivant"
+
+
+def chemin_profil_vivant() -> str:
+    """Le profil vivant : `PROFIL_VIVANT_ENV`, sinon `_VIVANT_DEFAUT`.
+
+    `normpath` pour la même raison que dans `_prendre_verrou` : la marque de
+    semence se construit par suffixe, et un `/` final la ferait tomber DANS le
+    profil, là où l'élagage et le ressemis passent.
+    """
+    brut = os.environ.get(PROFIL_VIVANT_ENV) or os.path.expanduser(_VIVANT_DEFAUT)
+    return os.path.normpath(brut)
+
+
+def raison_vivant_inutilisable() -> str | None:
+    """Pourquoi le profil vivant ne peut pas être créé ou ouvert, ou `None`.
+
+    Ne juge QUE le vivant. La graine reste jugée par
+    `raison_profil_inutilisable` : c'est elle que le propriétaire prépare, et
+    c'est elle que tous les remèdes nomment.
+    """
+    vivant = chemin_profil_vivant()
+    if os.path.lexists(vivant) and not os.path.isdir(vivant):
+        return (f"le profil vivant « {vivant} » ({PROFIL_VIVANT_ENV}) existe "
+                f"mais n'est pas un répertoire. → supprime ce fichier, ou "
+                f"pointe {PROFIL_VIVANT_ENV} vers un autre chemin.")
+    # Le plus proche ancêtre EXISTANT : `makedirs` créera le reste, donc c'est
+    # lui qui doit être inscriptible.
+    existant = (vivant if os.path.isdir(vivant)
+                else os.path.dirname(vivant) or ".")
+    while existant and not os.path.lexists(existant):
+        existant = os.path.dirname(existant)
+    if not os.path.isdir(existant) or not os.access(existant, os.W_OK | os.X_OK):
+        return (f"le profil vivant « {vivant} » ({PROFIL_VIVANT_ENV}) n'est "
+                f"pas inscriptible : « {existant} » refuse l'écriture. → "
+                f"corrige ses droits, ou pointe {PROFIL_VIVANT_ENV} vers un "
+                f"répertoire que tu possèdes.")
+    return None
+
+
+def _entrees_copiables(graine: str) -> list[str]:
+    """Les entrées de premier niveau que `_copie_de_travail` reprendrait.
+
+    Déduite de `_HORS_SESSION` et `_VERROUS` au lieu d'être listée : une liste
+    de plus se périmerait à côté de la première, et nommerait des fichiers que
+    ce module n'a aucune raison de connaître.
+    """
+    return [nom for nom in os.listdir(graine)
+            if nom not in _VERROUS
+            and not any(fnmatch.fnmatch(nom, m) for m in _HORS_SESSION)]
+
+
+def semis_incomplet(graine: str, vivant: str) -> bool:
+    """Vrai si le vivant n'existe pas, ou s'il lui manque une entrée copiable.
+
+    Un semis interrompu ne se répare pas par la règle de fraîcheur : la graine
+    n'a pas bougé. Seul ce constat de manque le rattrape. Les entrées de
+    `_HORS_SESSION` ne comptent PAS : jamais copiées, elles seraient « absentes »
+    à chaque run et le profil serait ressemé à chaque run. Premier niveau
+    seulement : un manque plus profond échappe à ce test.
+    """
+    if not os.path.isdir(vivant):
+        return True
+    return any(not os.path.lexists(os.path.join(vivant, nom))
+               for nom in _entrees_copiables(graine))
+
+
+def _semence(vivant: str) -> str:
+    """La marque de semence : À CÔTÉ du vivant, jamais dedans (l'élagage)."""
+    return os.path.normpath(vivant) + ".semence"
+
+
+def _fraicheur_graine(graine: str) -> int:
+    # Le `mtime` du RÉPERTOIRE : on ne lit le contenu d'aucun fichier de la
+    # graine pour savoir si elle a bougé.
+    return os.stat(graine).st_mtime_ns
+
+
+def semer(graine: str, vivant: str) -> None:
+    """Dérive le vivant de la graine, sous verrou exclusif, puis marque la date.
+
+    Le vivant est créé en `0700` : il porte des cookies de session vivants.
+    `chmod` APRÈS la copie, car `copytree` recopie les droits du répertoire
+    source sur la cible. Le verrou est pris BLOQUANT : une sonde qui copie
+    encore sous verrou partagé doit finir avant qu'on écrase. S'il n'était
+    pourtant pas tenu (`verrou_profil` rend `False` et exécute quand même son
+    corps), on lève au lieu de semer à découvert.
+
+    La marque est écrite en DERNIER : un semis interrompu n'en laisse pas, et
+    se refait. Elle porte la fraîcheur lue AVANT la copie : une graine
+    retouchée pendant le semis paraîtra plus fraîche au run suivant.
+    """
+    fraicheur = _fraicheur_graine(graine)
+    os.makedirs(os.path.dirname(os.path.normpath(vivant)), exist_ok=True)
+    with verrou_profil(vivant, exclusif=True) as pris:
+        if not pris:
+            raise RuntimeError(
+                f"verrou exclusif du profil vivant « {vivant} » non pris : "
+                f"semis refusé. → relance ; si cela persiste, cherche un "
+                f"processus qui tient « {os.path.normpath(vivant)}.verrou ».")
+        os.makedirs(vivant, mode=0o700, exist_ok=True)
+        _copie_de_travail(graine, vivant)
+        os.chmod(vivant, 0o700)
+        marque = _semence(vivant)
+        os.makedirs(os.path.dirname(marque), exist_ok=True)
+        tmp = marque + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(str(fraicheur))
+        os.replace(tmp, marque)
+
+
+def graine_plus_fraiche(graine: str, vivant: str) -> bool:
+    """Vrai si la graine a bougé depuis le dernier semis, ou si la marque manque.
+
+    C'est le geste du propriétaire — se reconnecter, recopier la graine — qui
+    doit prendre effet au run suivant, pas à la mort de la session. Une marque
+    illisible vaut une marque absente : on ressème, le coût d'une erreur.
+    """
+    try:
+        with open(_semence(vivant)) as f:
+            vu = int(f.read().strip())
+    except (OSError, ValueError):
+        return True
+    return _fraicheur_graine(graine) > vu
+
+
+def elaguer(vivant: str) -> int:
+    """Supprime du vivant les caches de `_HORS_SESSION` ; rend leur nombre.
+
+    DESTRUCTIF, contrairement à la copie : `_HORS_SESSION` était une liste de
+    refus de copie, où y oublier un fichier de session coûtait des octets. Ici
+    elle devient une liste de suppression dans un profil qui RESTE, et la même
+    erreur coûte le login. Même liste, jamais une seconde ; premier niveau
+    seulement, et un lien est délié sans être suivi.
+
+    Ne prend PAS le verrou : l'appelant (le gardien) tient déjà l'exclusif, et
+    un second `flock` sur un autre descripteur s'attendrait lui-même.
+    """
+    supprimes = 0
+    for nom in os.listdir(vivant):
+        if not any(fnmatch.fnmatch(nom, m) for m in _HORS_SESSION):
+            continue
+        chemin = os.path.join(vivant, nom)
+        if os.path.isdir(chemin) and not os.path.islink(chemin):
+            shutil.rmtree(chemin)
+        else:
+            os.unlink(chemin)
+        supprimes += 1
+    return supprimes
+
+
+def profil_de_travail() -> str | None:
+    """Le profil vivant, semé s'il le faut ; `None` si la graine est inutilisable.
+
+    Ressème si le semis est incomplet OU si la graine est plus fraîche : deux
+    causes indépendantes (un semis interrompu laisse une marque absente mais
+    une graine immobile ; une graine retouchée laisse un vivant complet).
+    `None` exactement quand `raison_profil_inutilisable` parle : un seul juge.
+    """
+    if raison_profil_inutilisable() is not None:
+        return None
+    graine = os.environ[PROFIL_ENV]
+    vivant = chemin_profil_vivant()
+    if semis_incomplet(graine, vivant) or graine_plus_fraiche(graine, vivant):
+        semer(graine, vivant)
+    return vivant
 
 
 async def _lancer(p, travail: str):
