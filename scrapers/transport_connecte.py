@@ -296,13 +296,30 @@ _VIVANT_DEFAUT = "~/.config/flight-scraper/profil-vivant"
 def chemin_profil_vivant() -> str:
     """Le profil vivant : `PROFIL_VIVANT_ENV`, sinon `_VIVANT_DEFAUT`.
 
-    Rendu par `abspath`, qui normalise aussi. Deux raisons : un chemin relatif
-    ferait lever `makedirs("")`, et la marque de semence se construit par
-    suffixe, donc un `/` final la ferait tomber DANS le profil, là où l'élagage
-    et le ressemis passent.
+    Rendu par `realpath`, qui absolutise, normalise ET résout les liens. Les
+    deux premiers d'abord : un chemin relatif ferait lever `makedirs("")`, et la
+    marque de semence comme le fichier de verrou se construisent par SUFFIXE de
+    ce chemin, donc un `/` final les ferait tomber DANS le profil, là où
+    l'élagage et le ressemis passent.
+
+    La résolution des liens ensuite, et c'est la raison la plus coûteuse à
+    oublier : UNE seule notion du vivant. Deux chemins pour un même répertoire
+    — un lien et sa cible — donneraient deux fichiers de verrou qui ne
+    s'excluent pas, et deux marques dont l'une manquerait toujours. Un worker
+    qui copie par l'un pendant que le gardien écrit par l'autre est exactement
+    l'instantané déchiré du 2026-10-18, en silence, puisque les deux `flock`
+    réussiraient. C'est pourquoi ce chemin reste la source UNIQUE : comparer un
+    chemin reçu au vivant se fait par `realpath` des deux côtés, jamais par
+    `abspath`.
+
+    `realpath` d'un chemin inexistant résout ce qui existe et normalise le
+    reste, donc le semis d'un vivant pas encore créé continue de marcher. Un
+    profil semé AVANT ce changement sous un `PROFIL_VIVANT_ENV` pointé sur un
+    lien porte sa marque à côté du lien : elle sera jugée illisible, donc le
+    profil ressemé une fois, puis tout s'aligne.
     """
     brut = os.environ.get(PROFIL_VIVANT_ENV) or os.path.expanduser(_VIVANT_DEFAUT)
-    return os.path.abspath(brut)
+    return os.path.realpath(brut)
 
 
 def raison_vivant_inutilisable() -> str | None:
@@ -538,6 +555,10 @@ def elaguer(vivant: str) -> int:
 def profil_de_travail() -> str | None:
     """Le profil vivant, semé s'il le faut ; `None` si la graine est inutilisable.
 
+    LA RÉSOLUTION DE LA SONDE DE FRONTIÈRE, et d'elle seule. Les workers
+    passent par `profil_de_travail_sans_semis`, qui ne sème jamais : voir
+    là-bas pourquoi le semis appartient à la frontière.
+
     Ressème si le semis est incomplet OU si la graine est plus fraîche : deux
     causes indépendantes (un semis interrompu laisse une marque absente mais
     une graine immobile ; une graine retouchée laisse un vivant complet).
@@ -565,6 +586,60 @@ def profil_de_travail() -> str | None:
     vivant = chemin_profil_vivant()
     if semis_incomplet(graine, vivant) or graine_plus_fraiche(graine, vivant):
         semer(graine, vivant)
+    return vivant
+
+
+def profil_de_travail_sans_semis() -> str | None:
+    """Le profil vivant pour un WORKER : jamais semé, aucun verrou pris.
+
+    UN WORKER NE SÈME JAMAIS, et ce n'est pas une prudence, c'est le découpage
+    même : le semis est le travail de la sonde de frontière, le seul moment où
+    aucun worker ne tourne et où l'exclusivité est donc gratuite. Semer au
+    milieu d'une phase, c'est muter le répertoire que trois autres workers
+    copient — précisément ce que ce découpage existe pour éviter.
+
+    Et il n'y a RIEN À GAGNER à le faire là. Si la graine devient plus fraîche
+    en cours de run (le propriétaire recopie son profil), le vivant reste
+    parfaitement utilisable : il porte une session, simplement un peu plus
+    ancienne, et la frontière suivante la rafraîchira. La ressemer ici prendrait
+    l'exclusif NON BLOQUANT de `semer` pendant que des workers tiennent leur
+    partagé, donc offrirait une `VerrouIndisponible` à une recherche — une offre
+    perdue pour un rafraîchissement sans urgence. La fraîcheur de la graine
+    n'est donc même pas consultée.
+
+    UNE FONCTION DISTINCTE et non un drapeau sur `profil_de_travail` : ce n'est
+    pas le même CONTRAT. L'autre sème et prend le verrou exclusif, celle-ci lève
+    et ne verrouille rien ; un drapeau rendrait conditionnelle la phrase
+    « `profil_de_travail` PREND le verrou », donc illisible au site d'appel, là
+    où le nom se lit sans ouvrir le module.
+
+    `None` exactement quand `raison_profil_inutilisable` parle — identique à
+    `profil_de_travail`, et c'est load-bearing : c'est ce `None` que
+    `_choisir_profil` tolère pour le repli anonyme DÉLIBÉRÉ du panneau.
+
+    Un vivant absent ou incomplet LÈVE, bruyamment. Le cas ne peut pas arriver
+    dans un run nominal, la sonde de frontière semant avant toute phase : s'il
+    arrive, c'est une anomalie qu'il faut dire, et la rattraper en silence
+    serait justement le semis qu'on vient d'interdire.
+    """
+    if raison_profil_inutilisable() is not None:
+        return None
+    # Même juge que `profil_de_travail`, pour la même raison : un chemin vivant
+    # inutilisable est une erreur de configuration, et son remède vaut mieux
+    # qu'une `OSError` nue — ici celle d'`os.open` sur le fichier de verrou,
+    # que la copie ouvrira juste après.
+    raison = raison_vivant_inutilisable()
+    if raison is not None:
+        raise RuntimeError(raison)
+    graine = os.environ[PROFIL_ENV]
+    vivant = chemin_profil_vivant()
+    if semis_incomplet(graine, vivant):
+        raise RuntimeError(
+            f"profil vivant « {vivant} » ({PROFIL_VIVANT_ENV}) absent ou "
+            f"incomplet au milieu d'une phase, et un worker ne sème jamais : "
+            f"le semis appartient à la sonde de frontière, seul moment où "
+            f"aucun worker ne copie. → relance un run, sa première frontière "
+            f"sèmera ; si cela persiste, `check_profil` dira ce qui manque.")
     return vivant
 
 
@@ -627,12 +702,15 @@ async def _copier_sous_verrou(profil: str, cible: str) -> str:
     `await` dans une boucle déjà en marche, et les recherches tournent sous
     `asyncio` ; un `flock` bloquant appelé là figerait la boucle entière.
     """
-    # `abspath` des deux côtés : `chemin_profil_vivant` normalise, et un `/`
-    # final (la complétion du shell en ajoute un) ferait croire à deux chemins
-    # différents, donc copier le vivant sans verrou.
-    if os.path.abspath(profil) != chemin_profil_vivant():
+    # `realpath` des DEUX côtés, et le verrou posé sur le chemin canonique et
+    # non sur celui reçu. Deux fautes distinctes, un seul symptôme : un vivant
+    # désigné par un lien ne serait pas reconnu (donc copié sans verrou), ou
+    # serait verrouillé sur « lien.verrou », un fichier que le gardien ne
+    # regarde pas — un `flock` qui réussit et n'exclut personne.
+    vivant = chemin_profil_vivant()
+    if os.path.realpath(profil) != vivant:
         return _copie_de_travail(profil, cible)
-    async with verrou_profil_async(profil, exclusif=False) as pris:
+    async with verrou_profil_async(vivant, exclusif=False) as pris:
         if not pris:
             # Inatteignable tant que le verrou est BLOQUANT ci-dessus : seul
             # `bloquant=False` rend `False`. Mais `verrou_profil_async` exécute
@@ -640,7 +718,7 @@ async def _copier_sous_verrou(profil: str, cible: str) -> str:
             # copier à découvert en silence le jour où quelqu'un le passerait
             # en non bloquant — une faute déjà commise sur cette branche.
             raise RuntimeError(
-                f"verrou partagé du profil vivant « {profil} » "
+                f"verrou partagé du profil vivant « {vivant} » "
                 f"({PROFIL_VIVANT_ENV}) non pris : copie refusée, car Firefox "
                 f"pourrait y écrire pendant la copie. → relance ; si cela "
                 f"persiste, le verrou de la copie a été passé en non bloquant, "

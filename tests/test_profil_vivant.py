@@ -427,6 +427,46 @@ def test_un_chemin_relatif_est_rendu_absolu(tmp_path, monkeypatch):
     assert tc.chemin_profil_vivant() == str(tmp_path / "vivant-relatif")
 
 
+def test_un_lien_sur_le_vivant_est_resolu_et_la_marque_suit(
+        graine, tmp_path, monkeypatch):
+    """UNE seule notion du vivant, et elle résout les liens.
+
+    Deux chemins pour un même répertoire donneraient deux fichiers de verrou
+    qui ne s'excluent pas, et deux marques de semence dont l'une manquerait
+    toujours : le verrou et la marque se construisent par SUFFIXE de ce chemin.
+    Un worker qui copierait par le lien pendant que le gardien écrit par la
+    cible est exactement l'instantané déchiré que le verrou existe pour
+    empêcher — en silence, puisque les deux `flock` réussiraient.
+    """
+    vrai = tmp_path / "vrai-vivant"
+    vrai.mkdir()
+    lien = tmp_path / "lien"
+    lien.symlink_to(vrai)
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(lien))
+    assert tc.chemin_profil_vivant() == str(vrai)
+    assert tc.profil_de_travail() == str(vrai)
+    assert (tmp_path / "vrai-vivant.semence").is_file(), "marque à côté du lien"
+    assert not (tmp_path / "lien.semence").exists()
+    assert (tmp_path / "vrai-vivant.verrou").is_file(), "verrou à côté du lien"
+    assert not (tmp_path / "lien.verrou").exists()
+
+
+def test_un_vivant_absent_sous_un_parent_lie_se_seme_au_vrai_chemin(
+        graine, tmp_path, monkeypatch):
+    """`realpath` d'un chemin inexistant résout ce qui existe et normalise le
+    reste : le semis d'un vivant qui n'existe pas encore doit continuer de
+    marcher, et atterrir au VRAI chemin — un `realpath` qui déplacerait le
+    verrou refabriquerait la panne du premier tour de la tâche 1."""
+    vrai_parent = tmp_path / "vrai-parent"
+    vrai_parent.mkdir()
+    (tmp_path / "parent-lie").symlink_to(vrai_parent)
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV,
+                       str(tmp_path / "parent-lie" / "vivant"))
+    assert tc.profil_de_travail() == str(vrai_parent / "vivant")
+    assert (vrai_parent / "vivant").is_dir()
+    assert (vrai_parent / "vivant.semence").is_file()
+
+
 def test_semer_accepte_un_chemin_relatif(graine, tmp_path, monkeypatch):
     """`dirname("vivant")` est `""` : `makedirs("")` lèverait une OSError nue."""
     monkeypatch.chdir(tmp_path)

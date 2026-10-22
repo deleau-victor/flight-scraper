@@ -42,7 +42,7 @@ from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
     PROFIL_ENV,
     _copie_de_travail,
     contexte_connecte,
-    profil_de_travail,
+    profil_de_travail_sans_semis,
 )
 
 # `utils` n'importe que `config` : aucun cycle possible ici.
@@ -1831,12 +1831,14 @@ async def fetch_html_async(url: str, ready: str) -> str:
     # Le profil VIVANT, et non la graine : c'est lui que les sondes de
     # frontière entretiennent, et un panneau qui copie la graine lit une
     # session que personne ne renouvelle — donc quatre vendeurs au lieu de
-    # treize, sans que rien ne lève. `profil_de_travail` rend `None` exactement
-    # quand `raison_profil_inutilisable` parle, et `_choisir_profil` le tolère :
+    # treize, sans que rien ne lève. SANS SEMIS, parce qu'un panneau est un
+    # worker : semer ici prendrait l'exclusif pendant que d'autres workers
+    # copient. La résolution rend `None` exactement quand
+    # `raison_profil_inutilisable` parle, et `_choisir_profil` le tolère :
     # c'est le repli anonyme DÉLIBÉRÉ du panneau, le seul des trois sites (la
     # recherche refuse, le gardien lève).
     profil = _choisir_profil(
-        profil_de_travail(), est_repertoire=os.path.isdir)
+        profil_de_travail_sans_semis(), est_repertoire=os.path.isdir)
     # Copie privée, furtif et fermeture : `contexte_connecte`.
     async with contexte_connecte(profil) as context:
         # Injectés dans TOUS les cas, pas seulement en anonyme. Un

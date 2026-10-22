@@ -14,6 +14,14 @@ repli et rien d'autre à faire. Ce qu'il empêche est l'instantané déchiré �
 magasin copié pendant que Firefox y écrit — la faute qui a faussé trois
 diagnostics le 2026-10-18.
 
+Et un worker ne SÈME jamais, ni ne prend jamais le verrou exclusif : le semis
+est le travail de la sonde de frontière, le seul moment où aucun worker ne
+tourne et où l'exclusivité est gratuite. Une graine devenue plus fraîche au
+milieu d'une phase n'a aucune urgence — le vivant porte toujours une session,
+simplement un peu plus ancienne, et la frontière suivante la rafraîchira. La
+ressemer là prendrait l'exclusif pendant que des workers copient, donc
+offrirait une `VerrouIndisponible` à une recherche, pour rien.
+
 Aucun test ne touche le réseau, ni un vrai profil Firefox, ni
 `~/.config/flight-scraper/` : Playwright et les deux indirections de lancement
 sont des doublures (patron de `test_transport_connecte`), et la graine comme le
@@ -22,7 +30,9 @@ profil vivant vivent dans `tmp_path`.
 
 import asyncio
 import os
+import shutil
 import sys
+import time
 import types
 
 import pytest
@@ -146,6 +156,30 @@ def _espionner_la_copie(monkeypatch, pendant=None):
     return sources
 
 
+def _rafraichir_la_graine(graine):
+    """Rend la graine plus fraîche que le dernier semis, sans attendre l'horloge.
+
+    `_fraicheur_graine` lit le plus récent `mtime_ns` entre le répertoire et ses
+    entrées copiables ; un `utime` dans le futur proche suffit, là où réécrire
+    un fichier dépendrait de la résolution de l'horloge du système de fichiers.
+    """
+    futur = time.time_ns() + 10 ** 9
+    for chemin in (graine / "prefs.js", graine):
+        os.utime(chemin, ns=(futur, futur))
+
+
+def _marque(vivant):
+    """Le contenu et la date de la marque de semence : ce qu'un ressemis change.
+
+    Un semis réécrit la marque par `os.replace`, donc son contenu (la fraîcheur
+    lue avant la copie) ET son `mtime` bougent. La lire est la façon
+    d'observer un ressemis sans espionner `semer`.
+    """
+    chemin = str(vivant) + ".semence"
+    with open(chemin) as f:
+        return f.read(), os.stat(chemin).st_mtime_ns
+
+
 @pytest.fixture
 def vivant(monkeypatch, tmp_path):
     """Une graine garnie et un profil vivant DÉJÀ SEMÉ, frères dans `tmp_path`.
@@ -195,6 +229,82 @@ async def test_le_panneau_copie_le_profil_vivant_et_non_la_graine(
         "le panneau copie un profil que le gardien n'entretient pas")
 
 
+# ---------- un worker ne sème jamais, et ne prend jamais l'exclusif ----------
+
+def test_un_worker_resout_le_vivant_sans_semer_ni_verrou_exclusif(
+        vivant, tmp_path):
+    """Une graine plus fraîche au milieu d'une phase ne fait PAS ressemer.
+
+    Le semis appartient à la sonde de frontière, le seul moment où aucun worker
+    ne tourne. Ici un autre worker tient son verrou partagé, comme pendant sa
+    copie : le chemin semeur prendrait l'exclusif NON BLOQUANT là-dessous, donc
+    lèverait `VerrouIndisponible` et tuerait la recherche — alors que le vivant
+    est parfaitement utilisable, avec une session simplement un peu plus
+    ancienne que la graine.
+    """
+    _rafraichir_la_graine(tmp_path / "graine")
+    assert tc.graine_plus_fraiche(str(tmp_path / "graine"), str(vivant)) is True, (
+        "le test ne mesure rien si la graine n'est pas plus fraîche")
+    avant = _marque(vivant)
+    with tc.verrou_profil(str(vivant), exclusif=False) as pris:
+        assert pris is True
+        assert tc.profil_de_travail_sans_semis() == str(vivant)
+    assert _marque(vivant) == avant, "le worker a ressemé au milieu d'une phase"
+
+
+def test_un_vivant_absent_fait_lever_le_worker_avec_son_remede(vivant):
+    """Impossible en run nominal — la sonde de frontière sème avant toute
+    phase — donc c'est une anomalie à DIRE, pas à rattraper en silence (un
+    rattrapage ici est précisément le semis qu'on vient d'interdire)."""
+    shutil.rmtree(vivant)
+    with pytest.raises(RuntimeError) as capture:
+        tc.profil_de_travail_sans_semis()
+    message = str(capture.value)
+    assert tc.PROFIL_VIVANT_ENV in message and "→" in message, (
+        "l'alarme nomme son remède")
+    assert not vivant.exists(), "le worker a semé"
+
+
+def test_un_vivant_incomplet_fait_lever_le_worker(vivant):
+    """Un semis interrompu ne se rattrape pas non plus : il manque une entrée
+    copiable, donc une partie de la session, et copier ça rendrait des prix
+    compagnie sans que rien ne lève."""
+    (vivant / "prefs.js").unlink()
+    with pytest.raises(RuntimeError, match="→"):
+        tc.profil_de_travail_sans_semis()
+    assert not (vivant / "prefs.js").exists(), "le worker a ressemé"
+
+
+async def test_la_recherche_ne_seme_pas_au_milieu_d_une_phase(
+        vivant, monkeypatch, tmp_path):
+    """Le SITE, et non la seule résolution : c'est lui qui doit avoir renoncé
+    au chemin semeur."""
+    _brancher(monkeypatch)
+    _espionner_la_copie(monkeypatch)
+    _rafraichir_la_graine(tmp_path / "graine")
+    avant = _marque(vivant)
+    with tc.verrou_profil(str(vivant), exclusif=False) as pris:
+        assert pris is True
+        await asyncio.wait_for(
+            ffp.fl_pw.fetch_with_playwright("https://x/search?tfs=A"),
+            timeout=5)
+    assert _marque(vivant) == avant, "la recherche a ressemé sous un worker"
+
+
+async def test_le_panneau_ne_seme_pas_au_milieu_d_une_phase(
+        vivant, monkeypatch, tmp_path):
+    """Même épingle au second site : le panneau tolère `None`, pas un semis."""
+    _brancher(monkeypatch)
+    _espionner_la_copie(monkeypatch)
+    _rafraichir_la_graine(tmp_path / "graine")
+    avant = _marque(vivant)
+    with tc.verrou_profil(str(vivant), exclusif=False) as pris:
+        assert pris is True
+        await asyncio.wait_for(
+            bp.fetch_html_async("https://x/booking", ".prete"), timeout=5)
+    assert _marque(vivant) == avant, "le panneau a ressemé sous un worker"
+
+
 # ---------- le verrou : partagé, tenu pendant la copie, relâché après ----------
 
 async def test_la_copie_du_vivant_se_fait_sous_verrou_partage(
@@ -229,6 +339,35 @@ async def test_la_copie_du_vivant_se_fait_sous_verrou_partage(
         "le verrou survit à la copie : le gardien se rabattrait sur la graine")
     with tc.verrou_profil(str(vivant), exclusif=True, bloquant=False) as apres:
         assert apres is True, "le verrou n'est pas relâché à la sortie"
+
+
+async def test_un_lien_vers_le_vivant_est_quand_meme_verrouille(
+        vivant, monkeypatch, tmp_path):
+    """Un faux négatif du prédicat copierait le vivant SANS verrou, en silence.
+
+    Deux fautes distinctes sont épinglées ici d'un coup, et elles ont le même
+    symptôme : reconnaître le vivant sans résoudre les liens (le prédicat), et
+    verrouiller le chemin REÇU plutôt que le chemin canonique (le verrou). Dans
+    le second cas le `flock` tomberait sur « lien.verrou », un fichier que le
+    gardien ne regarde pas : un verrou pris qui n'exclut personne.
+    """
+    lien = tmp_path / "lien-vers-le-vivant"
+    lien.symlink_to(vivant)
+    exclusif_pendant_la_copie = []
+
+    def pendant(_src):
+        # Sondé sur le VRAI chemin : c'est celui que le gardien verrouille.
+        with tc.verrou_profil(str(vivant), exclusif=True,
+                              bloquant=False) as pris:
+            exclusif_pendant_la_copie.append(pris)
+
+    _brancher(monkeypatch)
+    sources = _espionner_la_copie(monkeypatch, pendant=pendant)
+    async with tc.contexte_connecte(str(lien)):
+        pass
+    assert sources == [str(lien)], "la copie part bien du chemin reçu"
+    assert exclusif_pendant_la_copie == [False], (
+        "un second chemin vers le vivant échappe au verrou")
 
 
 async def test_deux_workers_copient_en_meme_temps(vivant, monkeypatch):

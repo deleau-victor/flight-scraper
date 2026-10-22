@@ -28,7 +28,7 @@ from scrapers import journal_session, prix
 from scrapers.transport_connecte import (
     CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, VerrouIndisponible,
     chemin_profil_vivant, contexte_connecte, contexte_vivant,
-    profil_de_travail, raison_profil_inutilisable, semer,
+    profil_de_travail_sans_semis, raison_profil_inutilisable, semer,
 )
 
 
@@ -511,7 +511,11 @@ def patch_fast_flights_timeout(
         # frontière portait sur le vivant — des prix compagnie étiquetés
         # « agence », donc 24 h de cache de prix et des lignes de CSV fausses
         # pour toujours.
-        profil = profil_de_travail()
+        #
+        # SANS SEMIS : une recherche est un worker. Semer ici prendrait
+        # l'exclusif pendant que d'autres workers copient, pour un
+        # rafraîchissement sans urgence — le vivant porte toujours une session.
+        profil = profil_de_travail_sans_semis()
         if profil is None:
             # Le refus du repli anonyme vit ICI, chez l'appelant :
             # `contexte_connecte(None)` rend volontairement un contexte

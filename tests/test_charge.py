@@ -132,6 +132,14 @@ class _FauxPlaywright:
 
 @pytest.fixture
 def faux_firefox(monkeypatch):
+    """Playwright et les deux indirections, doublés — et le profil vivant SEMÉ.
+
+    Semé parce que les tests qui prennent cette fixture traversent les sites
+    copieurs, et qu'un worker ne sème JAMAIS : sa résolution lève si le vivant
+    manque (le semis appartient à la sonde de frontière, qui tourne avant toute
+    phase). La graine de `conftest` est vide, donc ce semis ne copie rien.
+    """
+    transport_connecte.profil_de_travail()
     ctx = _Contexte()
 
     async def lancer(p, travail):

@@ -16,6 +16,7 @@ import fast_flights_patch as P
 from fast_flights_patch import (
     FENETRE_STABLE_S, INTERVALLE_PRIX_S, PLAFOND_PRIX_S, attendre_prix_stables,
 )
+from scrapers import transport_connecte
 
 #: Relevés nécessaires pour VOIR une fenêtre stable : le premier, plus un par
 #: pause de la fenêtre.
@@ -308,6 +309,12 @@ def _fetch_sur(monkeypatch, page):
     # dans son propre enfant depuis que la recherche ouvre le vivant —
     # `copytree` termine, mais fabrique un `vivant/vivant` dont le contenu
     # dépend de l'ordre de `scandir`.
+    #
+    # Le vivant, lui, est semé ici : la recherche est un worker, et un worker ne
+    # sème jamais — sa résolution lève si le vivant manque. En production la
+    # sonde de frontière l'a semé avant toute phase.
+    transport_connecte.profil_de_travail()
+
     class Ctx:
         async def add_cookies(self, _c):
             pass

@@ -25,6 +25,14 @@ def _fetch():
     return P.fl_pw.fetch_with_playwright
 
 
+@pytest.fixture
+def vivant_seme():
+    """Le profil vivant, semé comme la sonde de frontière le fait avant toute
+    phase. Les tests qui traversent le site de la recherche en ont besoin : un
+    worker ne sème JAMAIS, et sa résolution lève si le vivant manque."""
+    return transport_connecte.profil_de_travail()
+
+
 def test_le_jeton_de_production_est_remplace():
     u = url_avec_jeton(URL)
     assert "tfu=EgYIACACKAkiAA" in u
@@ -135,7 +143,7 @@ class _Ctx:
 
 
 def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
-        monkeypatch):
+        monkeypatch, vivant_seme):
     """Le profil ouvert est le VIVANT, pas la graine : c'est lui que les sondes
     de frontière entretiennent, et une graine morte rendrait des prix compagnie
     étiquetés « agence » (cf. `test_copie_sous_verrou`).
@@ -163,7 +171,7 @@ def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
 
 
 def test_le_delai_de_navigation_est_celui_du_transport_partage(
-        monkeypatch):
+        monkeypatch, vivant_seme):
     """La recherche et le panneau tournent sur le même Firefox à copie de
     profil : un seul délai, défini dans `transport_connecte`. Deux littéraux
     divergeraient sans bruit."""
