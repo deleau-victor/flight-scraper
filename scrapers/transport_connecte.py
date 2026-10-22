@@ -457,8 +457,56 @@ def _refuser_un_profil_etranger(vivant: str) -> None:
             f"vers un autre chemin.")
 
 
+def _vider_le_vivant(vivant: str) -> None:
+    """Vide `vivant` de TOUTES ses entrées ; ce qui est à côté reste.
+
+    LE RESSEMIS REMPLACE, IL NE FUSIONNE PAS — et il fusionnait. Mesuré à la
+    revue de branche : `_copie_de_travail` est un `copytree(dirs_exist_ok=True)`,
+    donc il écrase ce que la graine porte et CONSERVE tout le reste. Après une
+    passe de gardien, le vivant porte les journaux et les segments partagés que
+    Firefox y a écrits ; un ressemis y remettait des bases neuves SANS retirer
+    les anciens — la base remplacée par celle de la graine, et un journal de
+    557 496 octets de la génération précédente survivant à côté d'elle. C'est,
+    sur le vivant, l'état mixte que `copier_profil` REFUSE de produire sur la
+    graine (« des écritures n'ont pas été reportées dans la base. Les copier
+    séparément peut les désynchroniser »), fabriqué par le remède que la spec
+    prescrit CONTRE le déchirement.
+
+    Et « une fermeture propre vide le journal » ne bornerait rien : les `-wal`
+    et les `-shm` de `permissions` et de `webappsstore` ne sont JAMAIS dans
+    `copier_profil.FICHIERS`, donc leur version périmée survivait à CHAQUE
+    ressemis, quelle que soit la réponse sur la fermeture.
+
+    PREUVE DE PROPRIÉTÉ : la même qu'`elaguer`, au même endroit et sous le même
+    verrou — `semer` vient d'appeler `_refuser_un_profil_etranger`. Ce qui
+    autorise les suppressions de l'élagage autorise celle-ci.
+
+    La marque de semence et le fichier de verrou vivent À CÔTÉ du répertoire
+    (décision de la tâche 1) : le vidage ne les touche pas. Il ouvre en revanche
+    une fenêtre, et il faut la dire : un processus qui meurt entre le vidage et
+    la copie laisse un vivant VIDE sous une marque intacte. La règle de
+    fraîcheur ne rattrape pas ce cas (la graine n'a pas bougé) ; `semis_incomplet`
+    le rattrape, et c'est exactement ce pour quoi il existe — vérifié par
+    exécution, pas supposé.
+
+    Premier niveau, comme l'élagage, mais la suppression est RÉCURSIVE : un
+    sous-répertoire part avec son contenu, sans quoi un fichier de la génération
+    précédente survivrait sous un répertoire que la graine porte aussi. Un lien
+    est délié sans être suivi : on ne détruit pas ce qu'il vise.
+    """
+    for nom in os.listdir(vivant):
+        chemin = os.path.join(vivant, nom)
+        if os.path.isdir(chemin) and not os.path.islink(chemin):
+            shutil.rmtree(chemin)
+        else:
+            os.unlink(chemin)
+
+
 def semer(graine: str, vivant: str) -> None:
     """Dérive le vivant de la graine, sous verrou exclusif, puis marque la date.
+
+    Le vivant est VIDÉ avant la copie (`_vider_le_vivant`) : un ressemis
+    REMPLACE, il ne fusionne pas — voir là-bas ce que la fusion fabriquait.
 
     Le vivant est créé en `0700` : il porte des cookies de session vivants.
     `chmod` APRÈS la copie, car `copytree` recopie les droits du répertoire
@@ -492,6 +540,9 @@ def semer(graine: str, vivant: str) -> None:
                 f"l'appelle pas sous `verrou_profil`).")
         _refuser_un_profil_etranger(vivant)
         os.makedirs(vivant, mode=0o700, exist_ok=True)
+        # APRÈS la preuve de propriété, et jamais avant : c'est elle qui
+        # autorise une suppression, ici comme dans l'élagage.
+        _vider_le_vivant(vivant)
         _copie_de_travail(graine, vivant)
         os.chmod(vivant, 0o700)
         marque = _semence(vivant)

@@ -365,6 +365,14 @@ async def test_un_cycle_complet_de_gardien_ne_touche_pas_la_graine(
 
     assert await ffp.controler_session("les recherches") == prix.OTA, (
         "la première sonde (session vivante) doit déclarer ota")
+    # LA PRÉMISSE DU PROJET, observée là où elle est vraie : ce que Firefox
+    # écrit pendant une passe survit à la passe. On la lit AVANT le ressemis,
+    # parce que le ressemis REMPLACE le vivant (voir la fin du test) : après
+    # lui, cette écriture a disparu pour une raison voulue, et cette assertion
+    # ne pourrait plus distinguer « le profil survit » de « rien n'a été
+    # écrit ».
+    assert (Path(vivant) / "storage" / "lancement-0.bin").is_file(), (
+        "ce que Firefox écrit dans le profil vivant doit survivre à la passe")
     await fl_pw.fetch_with_playwright(_URL_RECHERCHE)
     assert await ffp.controler_session("les tronçons") == prix.OTA, (
         "morte puis ressemée puis re-sondée vivante : le verdict final est ota")
@@ -394,11 +402,21 @@ async def test_un_cycle_complet_de_gardien_ne_touche_pas_la_graine(
 
     # -- et le vivant a bien reçu ce que Firefox a écrit (la prémisse) --
     present = {p.name for p in (Path(vivant) / "storage").iterdir()}
-    assert {"lancement-0.bin", "lancement-2.bin", "lancement-3.bin"} <= present, (
+    assert "lancement-3.bin" in present, (
         "ce que Firefox écrit dans le profil vivant doit y rester")
     assert not {"lancement-1.bin", "lancement-4.bin"} & present, (
         "ce que Firefox écrit dans la copie d'un worker ne doit jamais "
         "remonter dans le vivant")
+    # LE RESSEMIS REMPLACE, IL NE FUSIONNE PAS : les écritures des lancements 0
+    # et 2 étaient DANS le vivant (asserté plus haut pour le 0) et le ressemis
+    # du lancement 3 les emporte. Cette assertion disait l'inverse avant la
+    # revue de branche, et c'est elle qui laissait passer le défaut mesuré : un
+    # journal de 557 496 octets de la génération précédente survivant à côté
+    # des bases neuves — l'état mixte que `copier_profil` refuse de produire
+    # sur la graine.
+    assert not {"lancement-0.bin", "lancement-2.bin"} & present, (
+        "une écriture d'avant le ressemis a survécu : le ressemis a fusionné "
+        "au lieu de remplacer")
     assert not (Path(vivant) / "cache2").exists(), (
         "l'élagage retire les caches du vivant après chaque passe")
 

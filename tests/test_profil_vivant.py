@@ -538,13 +538,22 @@ def test_semer_reprend_un_semis_interrompu(graine, tmp_path):
 
 def test_semer_ressème_un_vivant_a_nous_plein_de_caches(graine, tmp_path):
     """La marque tranche avant le test des entrées exclues : Firefox, tournant
-    dans le vivant, y refabrique `cache2` et `places.sqlite`."""
+    dans le vivant, y refabrique `cache2` et `places.sqlite`.
+
+    L'assertion de ce test portait sur la SURVIVANCE de `places.sqlite` ; c'était
+    un constat de la fusion du ressemis, pas la propriété visée, et la revue de
+    branche a montré que la fusion était le défaut. Depuis que le ressemis
+    REMPLACE, cette entrée disparaît — ce que ce test épingle, et seul, est que
+    le ressemis n'est pas REFUSÉ : la marque prime sur l'empreinte d'étranger.
+    On le dit donc avec ce que la graine porte et avec le refus qui ne vient pas.
+    """
     vivant = tmp_path / "v"
     tc.semer(str(graine), str(vivant))
     (vivant / "cache2").mkdir()
     (vivant / "places.sqlite").write_bytes(b"p")
-    tc.semer(str(graine), str(vivant))
-    assert (vivant / "places.sqlite").exists()
+    tc.semer(str(graine), str(vivant))      # ne lève pas : la marque prime
+    assert (vivant / copier_profil.FICHIERS[0]).exists()
+    assert Path(str(vivant) + ".semence").is_file()
     assert tc.profil_de_travail() is not None
 
 
@@ -558,3 +567,74 @@ def test_elaguer_refuse_un_lien_meme_avec_un_slash_final(graine, tmp_path):
     with pytest.raises(RuntimeError, match="→"):
         tc.elaguer(str(lien) + "/")
     assert (Path(vivant) / "cache2").exists()
+
+
+def test_un_ressemis_remplace_le_vivant_au_lieu_de_fusionner(graine, tmp_path):
+    """Mesuré à la revue de branche : le ressemis FUSIONNAIT.
+
+    `copytree(dirs_exist_ok=True)` écrase ce que la graine porte et CONSERVE
+    tout le reste. Après une passe de gardien, le vivant porte les journaux et
+    les segments partagés que Firefox y a écrits ; un ressemis y remettait des
+    bases neuves SANS retirer les anciens — la base remplacée par celle de la
+    graine, et un journal de 557 496 octets de la génération précédente
+    survivant à côté. C'est, sur le vivant, l'état mixte que `copier_profil`
+    REFUSE de produire sur la graine (« des écritures n'ont pas été reportées
+    dans la base. Les copier séparément peut les désynchroniser »), fabriqué par
+    le remède que la spec prescrit CONTRE le déchirement.
+
+    « Une fermeture propre vide le journal » ne bornerait rien : les `-wal` et
+    les `-shm` de `permissions` et de `webappsstore` ne sont JAMAIS dans
+    `copier_profil.FICHIERS`, donc leur version périmée survivait à chaque
+    ressemis, quelle que soit la réponse.
+    """
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    # Ce qu'une passe de gardien laisse derrière elle, patron de
+    # `_ecrire_comme_firefox` (montage) : un journal de magasin, un segment
+    # partagé, un fichier neuf sous un sous-répertoire que la graine porte
+    # aussi, et un cache que l'élagage n'a pas pu retirer.
+    (vivant / "permissions.sqlite-wal").write_bytes(b"j" * 557_496)
+    (vivant / "webappsstore.sqlite-shm").write_bytes(b"s" * 32_768)
+    (vivant / "storage" / "generation-1.bin").write_bytes(b"g")
+    (vivant / "cache2").mkdir()
+
+    tc.semer(str(graine), str(vivant))
+
+    survivants = ({p.name for p in vivant.iterdir()}
+                  - {p.name for p in graine.iterdir()})
+    assert survivants == set(), (
+        f"le ressemis a FUSIONNÉ : {sorted(survivants)} vient de la génération "
+        f"précédente et la graine ne le porte pas")
+    assert not (vivant / "storage" / "generation-1.bin").exists(), (
+        "une entrée de la génération précédente a survécu sous un "
+        "sous-répertoire que la graine porte aussi : le vidage n'est pas allé "
+        "plus loin que le premier niveau")
+    assert not (vivant / "cache2").exists(), (
+        "un cache a survécu au ressemis ; il n'est jamais copié, donc il ne "
+        "peut venir que de la génération précédente")
+    assert (vivant / copier_profil.FICHIERS[0]).exists(), (
+        "le vidage a eu lieu mais la copie n'a pas suivi")
+
+
+def test_un_ressemis_interrompu_apres_le_vidage_est_rattrape(graine):
+    """Le vidage ouvre une fenêtre, et son rattrapage s'exécute au lieu d'être
+    relu : un processus qui meurt entre le vidage et la copie laisse un vivant
+    VIDE sous une marque intacte (elle vit À CÔTÉ du répertoire, hors du
+    vidage). La fraîcheur ne rattrape rien — la graine n'a pas bougé — donc
+    c'est `semis_incomplet` qui doit le faire, et le run suivant ressème."""
+    vivant = Path(tc.chemin_profil_vivant())
+    tc.semer(str(graine), str(vivant))
+    marque = Path(str(vivant) + ".semence")
+
+    tc._vider_le_vivant(str(vivant))        # l'interruption, à l'instant exact
+
+    assert list(vivant.iterdir()) == [], "le vidage n'a pas vidé"
+    assert marque.is_file(), "le vidage a emporté la marque, qui est À CÔTÉ"
+    assert not tc.graine_plus_fraiche(str(graine), str(vivant)), (
+        "la marque survit à l'interruption, donc la règle de fraîcheur ne "
+        "rattrape pas ce cas : c'est bien `semis_incomplet` qui le doit")
+    assert tc.semis_incomplet(str(graine), str(vivant)) is True
+
+    assert tc.profil_de_travail() == str(vivant)
+    assert (vivant / copier_profil.FICHIERS[0]).exists(), (
+        "le run suivant n'a pas ressemé le vivant vidé")
