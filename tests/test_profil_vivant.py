@@ -443,8 +443,11 @@ def test_un_lien_sur_le_vivant_est_resolu_et_la_marque_suit(
     lien = tmp_path / "lien"
     lien.symlink_to(vrai)
     monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(lien))
-    assert tc.chemin_profil_vivant() == str(vrai)
-    assert tc.profil_de_travail() == str(vrai)
+    # `realpath` de l'attendu aussi : sinon ce test rougit partout où `TMPDIR`
+    # est lui-même un lien, pour une raison d'environnement et non de logique.
+    attendu = os.path.realpath(vrai)
+    assert tc.chemin_profil_vivant() == attendu
+    assert tc.profil_de_travail() == attendu
     assert (tmp_path / "vrai-vivant.semence").is_file(), "marque à côté du lien"
     assert not (tmp_path / "lien.semence").exists()
     assert (tmp_path / "vrai-vivant.verrou").is_file(), "verrou à côté du lien"
@@ -462,7 +465,7 @@ def test_un_vivant_absent_sous_un_parent_lie_se_seme_au_vrai_chemin(
     (tmp_path / "parent-lie").symlink_to(vrai_parent)
     monkeypatch.setenv(tc.PROFIL_VIVANT_ENV,
                        str(tmp_path / "parent-lie" / "vivant"))
-    assert tc.profil_de_travail() == str(vrai_parent / "vivant")
+    assert tc.profil_de_travail() == os.path.realpath(vrai_parent / "vivant")
     assert (vrai_parent / "vivant").is_dir()
     assert (vrai_parent / "vivant.semence").is_file()
 

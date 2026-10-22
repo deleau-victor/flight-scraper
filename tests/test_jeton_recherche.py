@@ -73,7 +73,14 @@ def test_une_valeur_encodee_survit_au_aller_retour():
 
 def test_sans_profil_le_transport_REFUSE_de_se_rabattre_en_anonyme(monkeypatch):
     """Se rabattre rendrait des prix compagnie sans le dire — l'anti-objectif
-    principal de la spec."""
+    principal de la spec.
+
+    Le refus doit aussi DIRE pourquoi : seul le `raise` était épinglé, donc
+    vider le message en « Recherche refusée » tout court survivait à la suite
+    entière, alors que le plan exige qu'une alarme nomme son remède. On épingle
+    le texte du JUGE UNIQUE, pas une paraphrase : c'est lui qui porte le remède,
+    et le comparer en entier interdit d'en garder la moitié.
+    """
     monkeypatch.delenv(PROFIL_ENV, raising=False)
     appels = []
 
@@ -83,8 +90,13 @@ def test_sans_profil_le_transport_REFUSE_de_se_rabattre_en_anonyme(monkeypatch):
         yield None
 
     monkeypatch.setattr(P, "contexte_connecte", espion)
-    with pytest.raises(RuntimeError, match="profil"):
+    with pytest.raises(RuntimeError, match="profil") as capture:
         asyncio.run(_fetch()("https://x/search?tfs=A"))
+    message = str(capture.value)
+    assert "Recherche refusée" in message
+    assert transport_connecte.raison_profil_inutilisable() in message, (
+        "le refus ne porte pas le diagnostic du juge unique")
+    assert PROFIL_ENV in message, "ni le nom de la variable à poser"
     assert appels == []  # ni None, ni quoi que ce soit : jamais ouvert
 
 

@@ -8,11 +8,13 @@ la foi du vivant pendant que les workers lisaient une graine morte — une
 de prix et POUR TOUJOURS dans les CSV.
 
 Le verrou de la copie est PARTAGÉ, et c'est l'inverse du choix du gardien :
-celui-ci refuse d'attendre (un run entier se garerait derrière un
-`check_profil` lancé à la main, et il a un vrai repli), un worker n'a aucun
-repli et rien d'autre à faire. Ce qu'il empêche est l'instantané déchiré — un
-magasin copié pendant que Firefox y écrit — la faute qui a faussé trois
-diagnostics le 2026-10-18.
+celui-ci refuse d'attendre (un run entier se garerait derrière le verrou d'un
+autre processus, et il a un vrai repli), un worker n'a aucun repli et rien
+d'autre à faire. Ce qu'il empêche est l'instantané déchiré — un magasin copié
+pendant que Firefox y écrit — la faute qui a faussé trois diagnostics le
+2026-10-18. Il attend donc, et jusqu'à ~48 s dans le pire cas : une sonde de
+frontière tient son exclusif pendant toute sa passe (voir
+`_copier_sous_verrou`).
 
 Et un worker ne SÈME jamais, ni ne prend jamais le verrou exclusif : le semis
 est le travail de la sonde de frontière, le seul moment où aucun worker ne
@@ -34,6 +36,7 @@ import shutil
 import sys
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -194,15 +197,21 @@ def vivant(monkeypatch, tmp_path):
     un `copytree` qui fabrique un `vivant/vivant` dont le contenu dépend de
     l'ordre de `scandir`. `conftest` pose la même invariante pour toute la
     suite.
+
+    Le chemin attendu passe par `realpath`, comme la production : la variable
+    reçoit le chemin brut (ce que le propriétaire pose), mais comparer à
+    `str(tmp_path / "vivant")` rendrait ces tests rouges partout où `TMPDIR`
+    est lui-même un lien — une fragilité d'environnement, pas de logique, et
+    exactement le genre de test qui casse chez quelqu'un d'autre.
     """
     graine = tmp_path / "graine"
     graine.mkdir(exist_ok=True)   # créé par `conftest`
     (graine / "prefs.js").write_text("// une entrée copiable, et une suffit\n")
     monkeypatch.setenv(tc.PROFIL_ENV, str(graine))
     monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(tmp_path / "vivant"))
-    seme = tc.profil_de_travail()
-    assert seme == str(tmp_path / "vivant")
-    return tmp_path / "vivant"
+    attendu = os.path.realpath(tmp_path / "vivant")
+    assert tc.profil_de_travail() == attendu
+    return Path(attendu)
 
 
 # ---------- les deux sites copieurs lisent le vivant ----------
@@ -263,6 +272,38 @@ def test_un_vivant_absent_fait_lever_le_worker_avec_son_remede(vivant):
     assert tc.PROFIL_VIVANT_ENV in message and "→" in message, (
         "l'alarme nomme son remède")
     assert not vivant.exists(), "le worker a semé"
+
+
+def test_un_vivant_complet_mais_non_inscriptible_fait_lever_le_worker(vivant):
+    """Le juge du chemin vivant est consulté AUSSI par la résolution worker.
+
+    Ce cas-là est le seul qui l'épingle, et le choix n'est pas libre : avec un
+    vivant ABSENT ou un chemin pris par un fichier, `semis_incomplet` lève de
+    son côté, et le test resterait vert sans le juge — un faux tueur. Il faut
+    donc un vivant COMPLET dont le chemin refuse l'écriture : `semis_incomplet`
+    passe, et seul le juge peut parler.
+
+    Sans lui, la faute ressort en `PermissionError` nue d'`os.open` sur le
+    fichier de verrou que la copie ouvre juste après : pour la recherche une
+    `OSError` sans remède, pour le panneau un `panel:exception:PermissionError`
+    et une offre perdue.
+    """
+    mode = os.stat(vivant).st_mode
+    # Le verrou se crée À CÔTÉ du profil, mais `raison_vivant_inutilisable`
+    # juge le plus proche ancêtre EXISTANT — ici le vivant lui-même, puisqu'il
+    # existe. `r-x` : le semis est complet et lisible, seule l'écriture manque.
+    os.chmod(vivant, 0o500)
+    try:
+        assert tc.semis_incomplet(os.environ[tc.PROFIL_ENV], str(vivant)) is False, (
+            "le semis doit être COMPLET, sinon c'est l'autre refus qui parle")
+        with pytest.raises(RuntimeError) as capture:
+            tc.profil_de_travail_sans_semis()
+        message = str(capture.value)
+        assert tc.PROFIL_VIVANT_ENV in message and "→" in message, (
+            "l'alarme nomme son remède")
+    finally:
+        # Restauré, sans quoi le ménage des `tmp_path` d'anciens runs échoue.
+        os.chmod(vivant, mode)
 
 
 def test_un_vivant_incomplet_fait_lever_le_worker(vivant):
@@ -398,10 +439,19 @@ async def test_un_worker_attend_le_verrou_au_lieu_d_echouer(vivant, monkeypatch)
     """Un worker ATTEND, là où le gardien refuse d'attendre.
 
     Le gardien prend son exclusif non bloquant parce qu'un run entier se
-    garerait derrière un `check_profil` lancé à la main, et qu'il a un vrai
-    repli. Un worker n'a aucun repli et rien d'autre à faire : échouer lui
-    coûterait l'offre, alors que le tenant est soit le gardien (moins d'une
-    seconde), soit un `check_profil` (quelques secondes).
+    garerait derrière le verrou d'un autre processus, et qu'il a un vrai repli.
+    Un worker n'a aucun repli et rien d'autre à faire : échouer lui coûte
+    l'offre, donc le chargement de page déjà dépensé sur un compte bridé une
+    fois, plus un second pour la refaire.
+
+    La fenêtre d'attente, corrigée : le seul tenant possible est une sonde de
+    frontière, et elle tient son exclusif pendant TOUTE sa passe — jusqu'à
+    ~48 s (`NAVIGATION_FIREFOX_MS` = 45 s, plus 3 s d'attente de redirection).
+    Ce n'est pas « moins d'une seconde », comme l'affirmait la première version
+    de ce test. `check_profil` n'est pas un tenant : il ne prend aucun verrou
+    avant la tâche 7. L'attente reste sans borne et muette, assumé : la
+    contention est inter-processus seulement, aucune phase de workers ne
+    chevauchant une frontière dans un même processus.
 
     La pause ne sert qu'à rendre le « il attend » lisible ; ce qui tue un
     verrou devenu non bloquant est l'`await` final, qui ré-émettrait son refus.

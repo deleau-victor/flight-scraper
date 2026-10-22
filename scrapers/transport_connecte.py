@@ -525,6 +525,16 @@ def elaguer(vivant: str) -> int:
     détruirait historique et sauvegardes de marque-pages, sans retour. La
     marque que `semer` écrit en DERNIER dit que ce répertoire est le nôtre : sans
     elle, on refuse. Un lien est refusé aussi : on ne détruit pas ce qu'il vise.
+
+    LA GARDE DE LIEN EST DEVENUE INATTEIGNABLE DEPUIS LA PRODUCTION, et il faut
+    le dire plutôt que de laisser croire qu'elle protège encore quelque chose
+    ici : `chemin_profil_vivant` rend un `realpath`, donc tout appelant du dépôt
+    passe un chemin déjà résolu, jamais un lien. Elle reste pour un appel direct
+    (ses deux tests), et la preuve de propriété ne dépend pas d'elle : un
+    `PROFIL_VIVANT_ENV` pointé sur un lien vers le vrai profil Firefox est
+    refusé par la marque absente ici, et par `_refuser_un_profil_etranger` au
+    semis. Ne pas la retirer pour autant — elle ne coûte qu'un `islink`, et une
+    garde destructrice se retire en dernier, pas en premier.
     """
     # `islink("lien/")` suit le lien et rend False : normaliser d'abord.
     vivant = os.path.normpath(vivant)
@@ -686,12 +696,30 @@ async def _copier_sous_verrou(profil: str, cible: str) -> str:
     rien. `_copie_de_travail` reste GÉNÉRIQUE : c'est l'appelant qui verrouille.
 
     PARTAGÉ, et c'est l'inverse du choix du gardien, délibérément : lui refuse
-    d'attendre, parce qu'un run entier se garerait derrière un `check_profil`
-    lancé à la main et qu'il a un vrai repli. Un worker n'a aucun repli et rien
+    d'attendre, parce qu'un run entier se garerait derrière le verrou d'un autre
+    processus et qu'il a un vrai repli. Un worker n'a aucun repli et rien
     d'autre à faire, et ce que le verrou empêche est l'instantané déchiré — un
     magasin copié pendant que Firefox y écrit, la faute qui a faussé trois
-    diagnostics le 2026-10-18. Donc BLOQUANT : le tenant est soit le gardien
-    (moins d'une seconde), soit un `check_profil` (quelques secondes).
+    diagnostics le 2026-10-18.
+
+    DONC BLOQUANT, et voici la vraie fenêtre d'attente — la première version de
+    ce commentaire disait « moins d'une seconde », faux d'un facteur ~50. Le
+    seul tenant possible est une sonde de frontière (`contexte_vivant`), et elle
+    tient son exclusif pendant TOUTE sa passe : `_retirer_verrous`, le lancement
+    de Firefox, le `page.goto` plafonné par `NAVIGATION_FIREFOX_MS` (45 s) et
+    les 3 s d'attente de redirection, soit jusqu'à ~48 s. `check_profil` n'est
+    PAS un tenant : il ne prend aucun verrou aujourd'hui (la tâche 7 lui en
+    donnera un).
+
+    Attendre ~48 s vaut quand même mieux qu'échouer, et pour une raison de
+    COÛT, pas de confort : un worker qui renonce perd l'offre, donc le
+    chargement de page déjà dépensé sur un compte bridé une fois, et il faudra
+    en dépenser un autre pour la refaire. Attendre ne coûte que du temps, et
+    aboutit. L'attente est sans borne et MUETTE, et c'est assumé : la mesurer
+    demanderait un non-bloquant avec réessai, de la mécanique pour un cas que le
+    séquencement de `main.py` rend rare — la contention est inter-processus
+    seulement (deux runs simultanés, ou un outil du propriétaire), aucune phase
+    de workers ne chevauchant une frontière dans un même processus.
 
     Le verrou n'enveloppe QUE la copie, et le tenir plus longtemps serait une
     régression silencieuse : l'exclusif du gardien est non bloquant, donc un

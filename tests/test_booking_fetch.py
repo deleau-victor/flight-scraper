@@ -755,6 +755,12 @@ def test_choisir_profil_distingue_un_profil_demande_mais_introuvable(
     sortie = capsys.readouterr().out
     assert "profil:introuvable" in sortie
     assert "/parti/en/fumee" in sortie
+    # Le chemin reçu vient désormais du profil VIVANT : attribuer sa valeur à
+    # `PROFIL_ENV` enverrait corriger la variable qui ne la porte pas. Les
+    # deux sont nommées, le vivant parce qu'il porte le chemin, la graine
+    # parce que c'est elle que le propriétaire prépare.
+    assert bp.PROFIL_VIVANT_ENV in sortie
+    assert bp.PROFIL_ENV in sortie
     # Le drapeau de l'autre cause n'a pas été consommé.
     assert bp._profil_non_configure_warned is False
 

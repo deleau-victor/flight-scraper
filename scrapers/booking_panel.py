@@ -40,6 +40,7 @@ from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
     CONSENTEMENT,
     NAVIGATION_FIREFOX_MS,
     PROFIL_ENV,
+    PROFIL_VIVANT_ENV,
     _copie_de_travail,
     contexte_connecte,
     profil_de_travail_sans_semis,
@@ -1646,18 +1647,32 @@ def _warn_profil_introuvable(chemin: str) -> None:
 
     Drapeau distinct de `_warn_profil_non_configure`, et qui ne le consomme
     pas : ne pas demander de session est un choix, en demander une qui
-    manque est une faute — faute de frappe, profil pas encore préparé, ou
-    nettoyage de `/tmp`. Les deux dégradent de la même façon, mais confondre
-    l'intentionnel et l'accidentel dans un seul message ferait passer la
-    faute pour un réglage.
+    manque est une faute — profil pas encore préparé, ou nettoyage de `/tmp`.
+    Les deux dégradent de la même façon, mais confondre l'intentionnel et
+    l'accidentel dans un seul message ferait passer la faute pour un réglage.
+
+    LE MESSAGE NOMME LES DEUX VARIABLES, et c'est la correction d'une
+    attribution devenue fausse : le chemin reçu ne vient plus de la graine mais
+    du profil VIVANT, donc dire « la graine vaut ceci » enverrait corriger la
+    variable qui ne le porte pas. Le vivant parce qu'il porte le chemin, la
+    graine parce que c'est elle que le propriétaire prépare et que tous les
+    remèdes passent par elle.
+
+    Depuis que `fetch_html_async` lit le vivant par
+    `profil_de_travail_sans_semis` — qui LÈVE si le vivant est absent ou
+    incomplet — cette branche est pratiquement inatteignable depuis ce site :
+    il faudrait que le répertoire disparaisse entre sa résolution et le test
+    d'`os.path.isdir`. Elle reste juste pour les autres appelants de
+    `_choisir_profil`, et un message faux y serait un piège pour le prochain.
     """
     global _profil_introuvable_warned
     if _profil_introuvable_warned:
         return
     _profil_introuvable_warned = True
-    print(f"⚠️  profil:introuvable — {PROFIL_ENV} vaut « {chemin} », qui "
-          "n'est pas un répertoire. Scraping anonyme : ~4 vendeurs au lieu "
-          "de ~13 (avertissement unique par process).")
+    print(f"⚠️  profil:introuvable — « {chemin} » n'est pas un répertoire : "
+          f"c'est le profil vivant ({PROFIL_VIVANT_ENV}), dérivé de la graine "
+          f"({PROFIL_ENV}). Scraping anonyme : ~4 vendeurs au lieu de ~13 "
+          f"(avertissement unique par process).")
 
 
 def _choisir_profil(
