@@ -108,14 +108,20 @@ def _caches_de_donnees_isoles(monkeypatch, tmp_path):
     cache de validité des routes et celui des hubs pour savoir s'ils sont
     chauds. Sans cette isolation, ce que `main` imprime dépendrait du dernier
     run du développeur — verte chez l'un, rouge chez l'autre.
+
+    Le journal de frontière y est aussi : sans cela, chaque test qui note une
+    frontière ajouterait des lignes au VRAI `data/journal-session.csv`, et la
+    trace d'un vrai run se noierait dans celles de la suite.
     """
     import prefilter
-    from scrapers import hub_discovery
+    from scrapers import hub_discovery, journal_session
 
     monkeypatch.setattr(prefilter, "ROUTE_VALIDITY_FILE",
                         str(tmp_path / "route_validity.json"))
     monkeypatch.setattr(hub_discovery, "HUB_DISCOVERY_FILE",
                         str(tmp_path / "hub_discovery.json"))
+    monkeypatch.setattr(journal_session, "JOURNAL",
+                        str(tmp_path / "journal-session.csv"))
 
 
 @pytest.fixture(autouse=True)
