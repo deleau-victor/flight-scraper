@@ -601,6 +601,53 @@ async def _appliquer_furtif(context) -> None:
     await Stealth().apply_stealth_async(context)
 
 
+async def _copier_sous_verrou(profil: str, cible: str) -> str:
+    """Copie `profil` vers `cible`, sous verrou PARTAGÉ si c'est le vivant.
+
+    SEULEMENT si c'est le vivant : `contexte_connecte` reçoit aussi la graine
+    (le repli de la sonde de session, quand l'exclusif du vivant n'est pas
+    prenable), et la graine est strictement en lecture seule — rien n'y écrit,
+    donc rien n'y est à protéger, et un verrou de plus y ferait attendre pour
+    rien. `_copie_de_travail` reste GÉNÉRIQUE : c'est l'appelant qui verrouille.
+
+    PARTAGÉ, et c'est l'inverse du choix du gardien, délibérément : lui refuse
+    d'attendre, parce qu'un run entier se garerait derrière un `check_profil`
+    lancé à la main et qu'il a un vrai repli. Un worker n'a aucun repli et rien
+    d'autre à faire, et ce que le verrou empêche est l'instantané déchiré — un
+    magasin copié pendant que Firefox y écrit, la faute qui a faussé trois
+    diagnostics le 2026-10-18. Donc BLOQUANT : le tenant est soit le gardien
+    (moins d'une seconde), soit un `check_profil` (quelques secondes).
+
+    Le verrou n'enveloppe QUE la copie, et le tenir plus longtemps serait une
+    régression silencieuse : l'exclusif du gardien est non bloquant, donc un
+    partagé tenu pendant toute la passe d'un worker le ferait se rabattre sur
+    la graine à chaque frontière de phase — le projet n'aurait plus d'effet.
+
+    `verrou_profil_async` et non `verrou_profil` : quatre sondes de session
+    `await` dans une boucle déjà en marche, et les recherches tournent sous
+    `asyncio` ; un `flock` bloquant appelé là figerait la boucle entière.
+    """
+    # `abspath` des deux côtés : `chemin_profil_vivant` normalise, et un `/`
+    # final (la complétion du shell en ajoute un) ferait croire à deux chemins
+    # différents, donc copier le vivant sans verrou.
+    if os.path.abspath(profil) != chemin_profil_vivant():
+        return _copie_de_travail(profil, cible)
+    async with verrou_profil_async(profil, exclusif=False) as pris:
+        if not pris:
+            # Inatteignable tant que le verrou est BLOQUANT ci-dessus : seul
+            # `bloquant=False` rend `False`. Mais `verrou_profil_async` exécute
+            # son corps dans les deux cas, donc ignorer la valeur rendue ferait
+            # copier à découvert en silence le jour où quelqu'un le passerait
+            # en non bloquant — une faute déjà commise sur cette branche.
+            raise RuntimeError(
+                f"verrou partagé du profil vivant « {profil} » "
+                f"({PROFIL_VIVANT_ENV}) non pris : copie refusée, car Firefox "
+                f"pourrait y écrire pendant la copie. → relance ; si cela "
+                f"persiste, le verrou de la copie a été passé en non bloquant, "
+                f"alors qu'un worker doit ATTENDRE (il n'a aucun repli).")
+        return _copie_de_travail(profil, cible)
+
+
 @asynccontextmanager
 async def contexte_connecte(profil: str | None):
     """Rend un contexte Playwright Firefox, furtif appliqué, puis le ferme.
@@ -608,7 +655,8 @@ async def contexte_connecte(profil: str | None):
     `profil` est une SOURCE : le contexte travaille sur sa propre copie
     privée, supprimée à la sortie — voir `_copie_de_travail`. `None` donne
     un contexte anonyme sur un répertoire vide (un profil persistant exige
-    un répertoire, même quand on ne veut rien y conserver).
+    un répertoire, même quand on ne veut rien y conserver), et ne prend AUCUN
+    verrou : il n'y a aucun profil à protéger.
 
     Ni `user_agent` ni `--disable-blink-features` : `REALISTIC_UA` est un UA
     Chrome, incohérent avec Gecko, et le flag est propre à Chromium.
@@ -619,7 +667,7 @@ async def contexte_connecte(profil: str | None):
     # au lieu de partager son `async with`.
     with tempfile.TemporaryDirectory() as neuf:
         travail = (
-            _copie_de_travail(profil, os.path.join(neuf, "profil"))
+            await _copier_sous_verrou(profil, os.path.join(neuf, "profil"))
             if profil else neuf
         )
         async with async_playwright() as p:

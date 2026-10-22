@@ -16,7 +16,6 @@ import fast_flights_patch as P
 from fast_flights_patch import (
     FENETRE_STABLE_S, INTERVALLE_PRIX_S, PLAFOND_PRIX_S, attendre_prix_stables,
 )
-from scrapers.transport_connecte import PROFIL_ENV
 
 #: Relevés nécessaires pour VOIR une fenêtre stable : le premier, plus un par
 #: pause de la fenêtre.
@@ -303,9 +302,12 @@ class _PageDeRecherche(_PageFactice):
         return f"<html>minimum {self.minimum_courant()}</html>"
 
 
-def _fetch_sur(monkeypatch, tmp_path, page):
-    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
-
+def _fetch_sur(monkeypatch, page):
+    # Aucune graine posée ici : celle de `conftest` est utilisable, et SŒUR du
+    # profil vivant. La poser sur `tmp_path` lui-même ferait semer un parent
+    # dans son propre enfant depuis que la recherche ouvre le vivant —
+    # `copytree` termine, mais fabrique un `vivant/vivant` dont le contenu
+    # dépend de l'ordre de `scandir`.
     class Ctx:
         async def add_cookies(self, _c):
             pass
@@ -321,11 +323,11 @@ def _fetch_sur(monkeypatch, tmp_path, page):
     return asyncio.run(P.fl_pw.fetch_with_playwright("https://x/search?tfs=A"))
 
 
-def test_la_recherche_reelle_rend_la_page_apres_la_baisse(monkeypatch, tmp_path):
+def test_la_recherche_reelle_rend_la_page_apres_la_baisse(monkeypatch):
     """L'attente est APPELÉE depuis le chemin de récupération réel, après le
     marqueur et avant `content()` : le html rendu porte 548 €, pas 560 €."""
     page = _PageDeRecherche(MESURE)
-    html = _fetch_sur(monkeypatch, tmp_path, page)
+    html = _fetch_sur(monkeypatch, page)
     assert html == "<html>minimum 548</html>"
     assert page.evenements == (
         ["marqueur"] + ["releve"] * page.lectures + ["content"])
@@ -333,28 +335,28 @@ def test_la_recherche_reelle_rend_la_page_apres_la_baisse(monkeypatch, tmp_path)
 
 
 def test_la_recherche_reelle_rend_la_main_et_le_dit_au_plafond(
-        monkeypatch, tmp_path, capsys):
+        monkeypatch, capsys):
     page = _PageDeRecherche([676], suite=-1)
-    html = _fetch_sur(monkeypatch, tmp_path, page)
+    html = _fetch_sur(monkeypatch, page)
     assert html.startswith("<html>minimum ")
     assert page.lectures == RELEVES_PLAFOND
     assert "PRIX NON STABILISÉS" in capsys.readouterr().out
     assert P.attentes_abandonnees() == 1
 
 
-def test_la_recherche_ne_lit_aucun_prix_avant_le_marqueur(monkeypatch, tmp_path):
+def test_la_recherche_ne_lit_aucun_prix_avant_le_marqueur(monkeypatch):
     page = _PageDeRecherche([571])
-    _fetch_sur(monkeypatch, tmp_path, page)
+    _fetch_sur(monkeypatch, page)
     assert page.evenements[0] == "marqueur"
     assert page.evenements[-1] == "content"
     assert page.evenements.count("marqueur") == 1
 
 
 def test_la_recherche_reelle_rend_la_main_et_dit_l_absence_de_prix(
-        monkeypatch, tmp_path, capsys):
+        monkeypatch, capsys):
     page = _PageDeRecherche([0])
     page.lire = lambda: (page.evenements.append("releve"), [""])[1]
-    _fetch_sur(monkeypatch, tmp_path, page)
+    _fetch_sur(monkeypatch, page)
     assert "AUCUN PRIX LU" in capsys.readouterr().out
     assert P.attentes_abandonnees() == 1
 

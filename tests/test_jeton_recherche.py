@@ -135,8 +135,16 @@ class _Ctx:
 
 
 def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
-        monkeypatch, tmp_path):
-    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+        monkeypatch):
+    """Le profil ouvert est le VIVANT, pas la graine : c'est lui que les sondes
+    de frontière entretiennent, et une graine morte rendrait des prix compagnie
+    étiquetés « agence » (cf. `test_copie_sous_verrou`).
+
+    La graine vient de `conftest`, SŒUR du profil vivant : la poser sur
+    `tmp_path` lui-même ferait semer un parent dans son propre enfant, et
+    `copytree` y fabrique un `vivant/vivant` dont le contenu dépend de l'ordre
+    de `scandir`.
+    """
     ctx = _Ctx()
     profils = []
 
@@ -148,18 +156,19 @@ def test_avec_profil_la_page_charge_l_url_au_jeton_dans_le_contexte_connecte(
     monkeypatch.setattr(P, "contexte_connecte", faux)
     html = asyncio.run(_fetch()(URL))
     assert html == "<html>ok</html>"
-    assert profils == [str(tmp_path)]
+    assert profils == [transport_connecte.chemin_profil_vivant()]
     (charge,) = ctx.page.urls
     assert parse_qs(urlparse(charge).query)["tfu"] == [JETON_PRIX_OTA]
     assert {c["name"] for c in ctx.cookies} == {"CONSENT", "SOCS"}
 
 
 def test_le_delai_de_navigation_est_celui_du_transport_partage(
-        monkeypatch, tmp_path):
+        monkeypatch):
     """La recherche et le panneau tournent sur le même Firefox à copie de
     profil : un seul délai, défini dans `transport_connecte`. Deux littéraux
     divergeraient sans bruit."""
-    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+    # La graine utilisable vient de `conftest` : la poser ici sur `tmp_path`
+    # ferait semer le profil vivant, son propre enfant, DANS son parent.
     ctx = _Ctx()
 
     @asynccontextmanager

@@ -28,7 +28,7 @@ from scrapers import journal_session, prix
 from scrapers.transport_connecte import (
     CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, VerrouIndisponible,
     chemin_profil_vivant, contexte_connecte, contexte_vivant,
-    raison_profil_inutilisable, semer,
+    profil_de_travail, raison_profil_inutilisable, semer,
 )
 
 
@@ -505,16 +505,26 @@ def patch_fast_flights_timeout(
     + bypass consent RGPD."""
 
     async def fetch_with_playwright_patched(url: str) -> str:
-        # Le refus du repli anonyme vit ICI, chez l'appelant :
-        # `contexte_connecte(None)` rend volontairement un contexte anonyme
-        # (le panneau en a l'usage), donc ne pas lui passer `None` est notre
-        # affaire. Un repli silencieux rendrait des prix compagnie sans le
-        # dire — une hausse invisible de ~100 € par ligne, indiscernable
-        # d'une hausse du marché.
-        raison = raison_profil_inutilisable()
-        if raison:
-            raise RuntimeError(f"Recherche refusée : {raison}")
-        profil = os.environ[PROFIL_ENV]
+        # Le profil VIVANT, et non la graine : c'est lui que les sondes de
+        # frontière entretiennent. Copier la graine laissait les workers lire
+        # une session que personne ne renouvelle, pendant que le verdict de la
+        # frontière portait sur le vivant — des prix compagnie étiquetés
+        # « agence », donc 24 h de cache de prix et des lignes de CSV fausses
+        # pour toujours.
+        profil = profil_de_travail()
+        if profil is None:
+            # Le refus du repli anonyme vit ICI, chez l'appelant :
+            # `contexte_connecte(None)` rend volontairement un contexte
+            # anonyme (le panneau en a l'usage), donc ne pas lui passer `None`
+            # est notre affaire. Un repli silencieux rendrait des prix
+            # compagnie sans le dire — une hausse invisible de ~100 € par
+            # ligne, indiscernable d'une hausse du marché. `None` arrive
+            # exactement quand le juge unique parle, et on le lit ICI pour le
+            # message plutôt que de l'interroger AVANT : interroger d'abord
+            # laisserait, le jour où les deux divergeraient, un `None` filer
+            # jusqu'au contexte anonyme.
+            raise RuntimeError(
+                f"Recherche refusée : {raison_profil_inutilisable()}")
 
         # Les deux ensemble, ou rien : le jeton seul fait passer 157 vols à
         # 11 sans améliorer un prix, la session seule rend les prix compagnie.
