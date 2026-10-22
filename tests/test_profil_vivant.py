@@ -22,7 +22,7 @@ def graine(tmp_path, monkeypatch):
     de session hors liste (`storage/`, un jeton de session), et des caches
     (`cache2/`, `startupCache/`, `places.sqlite`) que l'élagage doit retirer."""
     g = tmp_path / "graine"
-    g.mkdir()
+    g.mkdir(exist_ok=True)   # cree par `conftest`
     for nom in copier_profil.FICHIERS:
         (g / nom).write_bytes(b"")
     (g / "storage").mkdir()

@@ -37,6 +37,15 @@ Deux horloges, car elles répondent à deux questions :
     parce que le profil a été ressemé en silence passerait pour « la session a
     tenu ».
 
+UN TROU N'EST PAS UNE LIGNE PERDUE. Une frontière où aucune graine n'est
+utilisable n'écrit RIEN : rien n'y a été ouvert, donc aucune des deux valeurs de
+`profil_juge` ne serait vraie, et en inventer une troisième corromprait la
+colonne d'analyse (c'est l'arbitrage de `controler_session`, qui appelle
+`noter`). Le nombre de lignes n'égale donc pas le nombre de frontières d'un run,
+et une analyse qui les compare doit lire le manque comme « aucun profil à
+constater », pas comme une ligne manquante. L'alarme, elle, parle fort sur la
+sortie standard à ces frontières-là.
+
 `profil_juge` vaut `"vivant"` ou `"graine"`. Quand le verrou exclusif manque,
 le repli copie la GRAINE (copier le vivant exigerait un verrou partagé, qui
 échouerait pour la même raison) : « copie de repli » et « graine » nomment la

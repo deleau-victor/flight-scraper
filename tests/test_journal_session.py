@@ -138,7 +138,7 @@ def _graine_ecrasee(tmp_path, monkeypatch, *, dossier_h, entree_h):
     entrée a été écrasée il y a `entree_h` : ce que fait `copier_profil` à une
     reconnexion (le répertoire ne bouge pas, l'entrée oui)."""
     graine = tmp_path / "graine"
-    graine.mkdir()
+    graine.mkdir(exist_ok=True)   # cree par `conftest`
     entree = graine / "entree"
     entree.write_text("x")
     maintenant = time.time()

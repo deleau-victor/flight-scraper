@@ -100,14 +100,16 @@ def _brancher(monkeypatch, *, evenements=None, travaux=None, applique=None,
 
 @pytest.fixture
 def vivant(monkeypatch, tmp_path):
-    """Une graine minimale et un profil vivant, tous deux dans `tmp_path`.
+    """Une graine minimale et un profil vivant, FRÈRES dans `tmp_path`.
 
-    La graine est posée à part et non sur `tmp_path` lui-même (ce que fait la
-    doublure de `conftest`) : le profil vivant y est un sous-répertoire, et
-    semer un parent dans son propre enfant n'a pas de sens.
+    La graine n'est jamais `tmp_path` lui-même, où le profil vivant est un
+    sous-répertoire : semer un parent dans son propre enfant termine, mais par
+    un `copytree` qui fabrique un `vivant/vivant` dont le contenu dépend de
+    l'ordre de `scandir`. `conftest` pose la même invariante pour toute la
+    suite ; cette fixture ne fait que garnir son répertoire.
     """
     graine = tmp_path / "graine"
-    graine.mkdir()
+    graine.mkdir(exist_ok=True)   # cree par `conftest`
     (graine / "prefs.js").write_text("// une entrée copiable, et une suffit\n")
     monkeypatch.setenv(tc.PROFIL_ENV, str(graine))
     monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(tmp_path / "vivant"))
@@ -258,7 +260,8 @@ async def test_un_elagage_en_panne_ne_detruit_pas_le_verdict_du_corps(
     (`fast_flights_patch`), donc une exception sortie de la fermeture jette un
     verdict déjà obtenu : `controler_session` la convertirait en `compagnie`,
     soit la fausse alarme que `VerrouIndisponible` existe pour éviter, au prix
-    d'une semaine de cache étiqueté. Le déclencheur n'est pas exotique : un
+    de 24 h de cache de prix étiqueté et de lignes de CSV étiquetées pour
+    toujours. Le déclencheur n'est pas exotique : un
     fichier qui disparaît sous `rmtree` suffit, et ce verrou n'exclut pas un
     Firefox lancé à la main par le propriétaire.
     """
@@ -279,7 +282,8 @@ async def test_un_elagage_en_panne_ne_detruit_pas_le_verdict_du_corps(
 
 async def test_un_verrou_increable_leve_VerrouIndisponible(vivant, monkeypatch):
     """Review Focus 4 : dire, pour que l'appelant se rabatte — et non
-    déclarer `compagnie`, qui coûte une semaine de cache étiqueté."""
+    déclarer `compagnie`, qui étiquette 24 h de cache de prix et des lignes de
+    CSV définitives."""
     travaux = []
     _brancher(monkeypatch, travaux=travaux)
     tc.profil_de_travail()      # semé d'abord : c'est le VERROU qu'on casse

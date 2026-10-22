@@ -97,7 +97,17 @@ def _regime_sans_navigateur(monkeypatch, tmp_path):
 
     from scrapers.transport_connecte import PROFIL_ENV
 
-    monkeypatch.setenv(PROFIL_ENV, str(tmp_path))
+    # La graine est un SOUS-répertoire de `tmp_path`, jamais `tmp_path`
+    # lui-même : le profil vivant est `tmp_path/vivant` (cf.
+    # `_profil_vivant_isole`), donc poser la graine sur le parent ferait semer
+    # un répertoire dans son propre enfant. `copytree(parent, parent/enfant,
+    # dirs_exist_ok=True)` termine, mais fabrique un `vivant/vivant` dont le
+    # contenu dépend de l'ordre de `scandir` : un non-déterminisme par
+    # construction, dans une suite qui a déjà été verte par ordre de collecte.
+    # Les deux profils sont donc des FRÈRES.
+    graine = tmp_path / "graine"
+    graine.mkdir(exist_ok=True)
+    monkeypatch.setenv(PROFIL_ENV, str(graine))
     monkeypatch.setattr(fast_flights_patch, "_sonder_session", vivante)
     monkeypatch.setattr(fast_flights_patch, "_regime", None)
     monkeypatch.setattr(fast_flights_patch, "_basculements", 0)

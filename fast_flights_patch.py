@@ -302,14 +302,16 @@ async def controler_session(phase: str) -> str:
     d'agence.
 
     LE RESSEMIS PASSE AVANT LA NOTATION. `_noter_regime` n'est pas un `print` :
-    il déclare l'origine aux écrivains de cache (TTL de 7 et 30 jours) et
+    il déclare l'origine aux écrivains de cache (`prix.declarer_origine`) et
     incrémente un compteur de bascules qui ne redescend jamais, donc qui refuse
     le certificat « agence sur tout le run » pour tout le reste du run. Noter
     une session morte avant de la soigner étiquetterait une phase entière
-    `compagnie` dans une semaine de cache, imprimerait le remède pour un profil
-    qu'on vient de remplacer, et perdrait le certificat. Le ressemis coûte une
-    sonde de plus, et seulement quand une session est CONSTATÉE morte : c'est
-    l'exception assumée au « zéro chargement de plus » du gardien.
+    `compagnie` pour 24 h dans le cache de prix (`CACHE_TTL_HOURS`) et
+    DÉFINITIVEMENT dans les CSV, qui n'expirent pas ; imprimerait le remède
+    pour un profil qu'on vient de remplacer ; et perdrait le certificat. Le
+    ressemis coûte une sonde de plus, et seulement quand une session est
+    CONSTATÉE morte : c'est l'exception assumée au « zéro chargement de plus »
+    du gardien.
 
     Le repli copie la GRAINE et jamais le vivant : si le verrou exclusif n'est
     pas prenable parce qu'un autre processus le tient, un verrou PARTAGÉ sur le
@@ -338,22 +340,45 @@ async def controler_session(phase: str) -> str:
         if issue == _MORTE:
             try:
                 semer(graine, chemin_profil_vivant())
-            except VerrouIndisponible as refus:
-                # Le verrou perdu ENTRE la sonde et le ressemis ne se traite
-                # pas comme un verrou perdu avant la sonde : ici la session du
-                # vivant a été CONSTATÉE morte, et c'est le vivant que les
-                # copieurs liront (tâche 6). Juger la graine à la place
-                # pourrait déclarer `ota` sur un profil dont on sait la session
-                # morte — la direction qui coûte une semaine de cache étiqueté.
-                # Le remède manque, le constat reste vrai : on note le constat.
+            except (VerrouIndisponible, OSError) as refus:
+                # LE REMÈDE PEUT MANQUER ; LE CONSTAT RESTE VRAI. Deux refus
+                # distincts sont traités ici, et aucun des deux ne doit sortir :
+                #
+                #   * le verrou perdu ENTRE la sonde et le ressemis. Il ne se
+                #     traite pas comme un verrou perdu AVANT la sonde : ici la
+                #     session du vivant a été CONSTATÉE morte, et c'est le
+                #     vivant que les copieurs liront (tâche 6). Juger la graine
+                #     à la place pourrait déclarer `ota` sur un profil dont on
+                #     sait la session morte — la direction coûteuse, celle qui
+                #     laisse une étiquette fausse dans des CSV qui n'expirent
+                #     pas ;
+                #   * une `OSError` du semis : `copytree` (dont `shutil.Error`
+                #     dérive), `makedirs`, `chmod`, l'écriture de la marque.
+                #     AUCUN des quatorze sites d'appel n'enveloppe
+                #     `controler_session`, donc la laisser sortir tuerait le run
+                #     — et la sonde de clôture tourne dans le `rapporter()`
+                #     garanti du bilan, où elle masquerait l'exception
+                #     d'origine d'un run déjà en échec. Même arbitrage qu'un
+                #     étage plus bas, où `elaguer` est avalé et DIT : une panne
+                #     de l'entretien ne jette pas un verdict obtenu.
+                #
+                # On n'élargit PAS à `Exception` : le `RuntimeError` nu de
+                # `_refuser_un_profil_etranger` doit continuer de remonter, une
+                # erreur de propriété n'étant pas une panne de disque.
                 return _noter_frontiere(
                     phase, issue, f"{detail} ; ressemis impossible : {refus}",
                     profil_juge="vivant")
             issue, detail = await _constater_session(graine, gardien=True)
     except VerrouIndisponible as refus:
-        # La RE-sonde aussi peut tomber ici, et le repli y reste juste : le
-        # vivant vient d'être dérivé de la graine, donc la copie de la graine
-        # porte la même session que lui.
+        # La RE-sonde aussi peut tomber ici, et le repli y reste juste — à un
+        # détail près qu'il faut dire : le vivant vient d'être dérivé de la
+        # graine, donc la copie de la graine porte la même session que lui À
+        # L'INSTANT DU RESSEMIS. Que le verrou ait été perdu entre-temps
+        # signifie qu'un autre processus a pu écrire dans le vivant depuis ;
+        # l'écart est au plus ce que SA passe y a fait écrire par Google, et il
+        # ne part pas d'une autre session, puisque la graine est la seule chose
+        # dont on sème. Le verdict porte donc sur la graine, et c'est
+        # exactement ce que la colonne `profil_juge` consigne.
         print(f"ℹ️  Session contrôlée sur une copie de la GRAINE avant "
               f"{phase} : {refus}")
         issue, detail = await _constater_session(graine, gardien=False)

@@ -1,12 +1,14 @@
 """Le contrôle de frontière passe au gardien : ressemer AVANT de noter.
 
 `_noter_regime` n'est pas un `print` : il appelle `prix.declarer_origine`, que
-les écrivains de cache lisent, avec des TTL de 7 et 30 jours, et il incrémente
-un compteur de bascules qui ne redescend jamais — donc qui refuse le certificat
-« agence sur tout le run » pour tout le reste du run. Noter `compagnie` sur une
-session morte PUIS ressemer étiquetterait une semaine de cache au prix
-compagnie, imprimerait le remède pour un profil qu'on vient de remplacer, et
-perdrait le certificat. D'où l'ordre que ces tests épinglent :
+les écrivains de cache lisent, et il incrémente un compteur de bascules qui ne
+redescend jamais — donc qui refuse le certificat « agence sur tout le run »
+pour tout le reste du run. L'étiquette tient 24 h dans le cache de prix
+(`CACHE_TTL_HOURS`) et ne s'efface JAMAIS des CSV (`models.origine_prix`).
+Noter `compagnie` sur une session morte PUIS ressemer étiquetterait donc une
+journée de cache et des lignes de classement définitives au prix compagnie,
+imprimerait le remède pour un profil qu'on vient de remplacer, et perdrait le
+certificat. D'où l'ordre que ces tests épinglent :
 
     sonde gardien ─┬─ vivante ─> noter ota
                    └─ morte ──> ressemer depuis la graine ─> RE-sonder
@@ -25,6 +27,7 @@ vivent dans `tmp_path`.
 """
 
 import csv
+import os
 import sys
 import types
 from pathlib import Path
@@ -45,18 +48,45 @@ _SONDE_REELLE = ffp._sonder_session
 
 
 @pytest.fixture
-def graine(monkeypatch, tmp_path):
-    """Une graine minimale, à PART du profil vivant.
+def graine():
+    """La graine isolée par `conftest` (`PROFIL_ENV`), garnie d'une entrée
+    copiable — il en faut une pour que le semis ait quelque chose à copier.
 
-    La doublure de `conftest` pose `PROFIL_ENV` sur `tmp_path` lui-même, où le
-    profil vivant est un sous-répertoire : semer un parent dans son propre
-    enfant n'a pas de sens.
+    Le chemin se LIT dans l'environnement au lieu d'être réécrit ici : c'est
+    `conftest` qui garantit l'invariante dont ces tests dépendent, à savoir que
+    la graine et le profil vivant sont des FRÈRES. Semer un répertoire dans son
+    propre enfant termine, mais par un `copytree` dont le résultat dépend de
+    l'ordre de `scandir`.
     """
-    g = tmp_path / "graine"
-    g.mkdir()
+    g = Path(os.environ[tc.PROFIL_ENV])
     (g / "prefs.js").write_text("// une entrée copiable, et une suffit\n")
-    monkeypatch.setenv(tc.PROFIL_ENV, str(g))
     return g
+
+
+def test_la_graine_et_le_profil_vivant_sont_freres_dans_toute_la_suite():
+    """Le garde de l'invariante que `conftest` pose, et dont tout ressemis de
+    la suite dépend.
+
+    Si la graine CONTIENT le profil vivant, chaque ressemis fait
+    `copytree(parent, parent/enfant, dirs_exist_ok=True)` : cela termine, mais
+    fabrique un `vivant/vivant` dont le contenu dépend de l'ordre de
+    `scandir`. Mesuré en remettant `PROFIL_ENV` sur `tmp_path` : 15
+    répertoires de test de `test_bascule_regime` en portaient un, imbriqué
+    jusqu'à `vivant/vivant/vivant`, et la copie emportait les caches du test
+    et son journal. Inoffensif, mais non déterministe par construction — et ce
+    dépôt a déjà été vert par ordre de collecte.
+
+    Un test sans fixture `graine` : il juge l'environnement, pas un semis.
+    """
+    graine = Path(os.environ[tc.PROFIL_ENV])
+    vivant = Path(tc.chemin_profil_vivant())
+    assert graine not in vivant.parents, (
+        f"« {vivant} » est DANS la graine « {graine} » : tout ressemis de la "
+        f"suite devient non déterministe. → pose `PROFIL_ENV` sur un frère du "
+        f"profil vivant dans `tests/conftest.py`")
+    assert vivant not in graine.parents, (
+        f"la graine « {graine} » est dans le profil vivant « {vivant} » : "
+        f"l'élagage passerait dans la graine. → même remède")
 
 
 def _journal() -> list[dict]:
@@ -186,9 +216,10 @@ def _firefox_double(monkeypatch, *urls):
 async def test_une_session_morte_ressème_puis_re_sonde_avant_de_noter(
         monkeypatch, capsys, graine):
     """L'ordre est le cœur de la tâche. Noter d'abord étiquetterait une phase
-    entière `compagnie` dans des caches à 7 et 30 jours (`prix.declarer_origine`,
-    lu par les écrivains de cache), imprimerait le remède pour un profil qu'on
-    vient de remplacer, et perdrait le certificat pour tout le reste du run."""
+    entière `compagnie` — 24 h dans le cache de prix (`CACHE_TTL_HOURS`) et
+    définitivement dans les CSV, via `prix.declarer_origine` que lisent les
+    écrivains —, imprimerait le remède pour un profil qu'on vient de remplacer,
+    et perdrait le certificat pour tout le reste du run."""
     evenements = []
     modes = _sondes(monkeypatch, MORTE, VIVANTE, evenements=evenements)
     semis = _mouchard_semis(monkeypatch, evenements)
@@ -304,7 +335,8 @@ async def test_le_ressemis_coute_une_sonde_de_plus_et_elle_est_comptee(
 
 async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(
         monkeypatch, capsys, graine):
-    """Une fausse alarme vaut une semaine de cache empoisonné.
+    """Une fausse alarme vaut une journée de cache empoisonné et des lignes de
+    CSV fausses pour toujours.
 
     Le verrou exclusif est tenu : la copie de la GRAINE est le seul repli
     possible — un verrou PARTAGÉ sur le vivant échouerait pour la même raison,
@@ -336,8 +368,8 @@ async def test_un_ressemis_refuse_note_le_mort_constate_sans_juger_la_graine(
     verrou perdu avant la sonde : ici la session du vivant a été CONSTATÉE
     morte, et c'est le vivant que les copieurs liront. Juger la graine à la
     place pourrait déclarer `ota` sur un profil dont on sait la session morte —
-    la direction qui coûte une semaine de cache étiqueté. Le remède manque, le
-    constat reste vrai."""
+    la direction coûteuse, celle qui laisse une étiquette fausse dans des CSV
+    qui n'expirent pas. Le remède manque, le constat reste vrai."""
     modes = _sondes(monkeypatch, MORTE, VIVANTE)
     _mouchard_semis(monkeypatch, refus=tc.VerrouIndisponible("tenu ailleurs"))
 
@@ -346,6 +378,52 @@ async def test_un_ressemis_refuse_note_le_mort_constate_sans_juger_la_graine(
     assert modes == [True], "aucune sonde de plus : la graine n'est pas jugée"
     assert prix.origine_courante() == prix.COMPAGNIE
     assert _journal()[-1]["profil_juge"] == "vivant"
+
+
+async def test_un_ressemis_en_panne_de_disque_note_le_mort_sans_tuer_le_run(
+        monkeypatch, graine, capsys):
+    """`semer` lève une `OSError` sur quatre gestes — `copytree` (et
+    `shutil.Error`, qui en dérive), `makedirs`, `chmod`, l'écriture de la
+    marque. Aucun des quatorze sites d'appel n'enveloppe `controler_session` :
+    la laisser sortir tuerait vingt minutes de run sur un compte rationné, et
+    la sonde de clôture tourne dans le `rapporter()` GARANTI du bilan de run,
+    où elle masquerait l'exception d'origine d'un run déjà en échec.
+
+    Même arbitrage qu'un étage plus bas (`elaguer` dans le `finally` du
+    gardien) : le remède manque, le CONSTAT reste vrai, donc on note le
+    constat. Le mot de l'ancien code était `except Exception` ; ne rattraper
+    que `VerrouIndisponible` serait une régression de robustesse.
+    """
+    modes = _sondes(monkeypatch, MORTE, VIVANTE)
+    _mouchard_semis(monkeypatch, refus=OSError("No space left on device"))
+
+    assert await ffp.controler_session("les tronçons") == prix.COMPAGNIE
+
+    assert modes == [True], "aucune sonde de plus : rien n'a été soigné"
+    assert prix.origine_courante() == prix.COMPAGNIE
+    assert _journal()[-1]["profil_juge"] == "vivant"
+    sortie = capsys.readouterr().out
+    assert "No space left on device" in sortie, "la panne du remède est muette"
+    assert "→" in sortie, "l'alarme nomme son remède"
+
+
+async def test_un_ressemis_sur_un_profil_etranger_leve_au_lieu_de_noter(
+        monkeypatch, graine):
+    """La frontière du refus vaut AUSSI au site du ressemis, et dans l'autre
+    sens : `semer` lève un `RuntimeError` nu quand `PROFIL_VIVANT_ENV` désigne
+    le profil de quelqu'un d'autre, et un `except Exception` ici en ferait un
+    verdict `compagnie` sur une erreur de propriété. Ce qu'on élargit, c'est
+    `OSError`, pas « tout »."""
+    _sondes(monkeypatch, MORTE, VIVANTE)
+    _mouchard_semis(monkeypatch, refus=RuntimeError(
+        f"semis refusé : … → pointe {tc.PROFIL_VIVANT_ENV} ailleurs."))
+
+    with pytest.raises(RuntimeError) as capture:
+        await ffp.controler_session("les tronçons")
+
+    assert not isinstance(capture.value, tc.VerrouIndisponible)
+    assert tc.PROFIL_VIVANT_ENV in str(capture.value)
+    assert _journal() == [], "un verdict a été noté sur une erreur de propriété"
 
 
 async def test_un_profil_etranger_leve_au_lieu_de_se_rabattre(

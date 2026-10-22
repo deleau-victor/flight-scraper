@@ -147,8 +147,12 @@ class VerrouIndisponible(RuntimeError):
 
     Un refus qui DIT, donc — et surtout pas une session déclarée `compagnie`,
     qu'on n'aurait pas constatée : ce verdict est lu par les écrivains de cache
-    (`prix.declarer_origine`, TTL de 7 et 30 jours), donc une fausse alarme
-    coûte une semaine de cache étiqueté au prix compagnie.
+    (`prix.declarer_origine`), donc une fausse alarme étiquette des prix au
+    prix compagnie pour 24 h dans le cache de prix (`CACHE_TTL_HOURS` = 24) et
+    DÉFINITIVEMENT dans les CSV, qui n'expirent pas (`models.origine_prix` ->
+    `save_flights_to_csv`). Ce n'était pas « 7 et 30 jours » :
+    `ROUTE_VALIDITY_TTL_DAYS` et `HUB_DISCOVERY_TTL_DAYS` ne stockent aucune
+    origine de prix.
 
     Levée par `semer` (son verrou non pris) et par `contexte_vivant` (le sien,
     non pris ou non créable). Définie ICI, avec la surface du verrou et
@@ -714,7 +718,8 @@ async def contexte_vivant():
                     # d'ici jetterait donc un verdict déjà obtenu, que
                     # `controler_session` convertirait en `compagnie` : la
                     # fausse alarme même que `VerrouIndisponible` existe pour
-                    # éviter, au prix d'une semaine de cache étiqueté. Le
+                    # éviter, au prix de 24 h de cache de prix étiqueté et de
+                    # lignes de CSV étiquetées pour toujours. Le
                     # déclencheur n'est pas exotique — un fichier qui disparaît
                     # sous `rmtree` donne une `OSError`. On avale et on DIT.
                     # Le verrou exclusif est encore tenu ici (le `async with`
