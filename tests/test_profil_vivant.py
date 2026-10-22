@@ -432,3 +432,79 @@ def test_profil_de_travail_avec_un_vivant_relatif_se_seme(graine, tmp_path, monk
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, "vivant-relatif")
     assert tc.profil_de_travail() == str(tmp_path / "vivant-relatif")
+
+
+def test_semer_refuse_un_repertoire_qui_porte_un_cache_sans_marque(
+        graine, tmp_path):
+    """Un répertoire sans marque qui contient une entrée de `_HORS_SESSION`
+    n'a pas pu être produit par notre semis (jamais copiée) : c'est le profil de
+    quelqu'un d'autre. Le marquer fournirait à `elaguer` la preuve qu'il exige."""
+    etranger = tmp_path / "vrai-profil"
+    (etranger / "bookmarkbackups").mkdir(parents=True)
+    (etranger / "places.sqlite").write_bytes(b"historique")
+    with pytest.raises(RuntimeError, match="→") as exc:
+        tc.semer(str(graine), str(etranger))
+    assert "effac" in str(exc.value) and tc.PROFIL_VIVANT_ENV in str(exc.value)
+    assert not Path(str(etranger) + ".semence").exists()
+    assert not (etranger / copier_profil.FICHIERS[0]).exists()
+    assert (etranger / "places.sqlite").read_bytes() == b"historique"
+
+
+def test_un_vrai_profil_firefox_n_est_ni_seme_ni_elague(graine, monkeypatch,
+                                                         tmp_path):
+    """Le scénario entier : la variable pointée sur le vrai profil."""
+    vrai = tmp_path / "vrai"
+    (vrai / "bookmarkbackups").mkdir(parents=True)
+    (vrai / "places.sqlite").write_bytes(b"historique")
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(vrai))
+    with pytest.raises(RuntimeError):
+        tc.profil_de_travail()
+    with pytest.raises(RuntimeError):
+        tc.elaguer(str(vrai))
+    assert (vrai / "bookmarkbackups").exists()
+    assert (vrai / "places.sqlite").exists()
+
+
+def test_semer_accepte_un_repertoire_absent_ou_vide(graine, tmp_path):
+    tc.semer(str(graine), str(tmp_path / "absent"))
+    vide = tmp_path / "vide"
+    vide.mkdir()
+    tc.semer(str(graine), str(vide))
+    assert (vide / copier_profil.FICHIERS[0]).exists()
+    assert Path(str(vide) + ".semence").is_file()
+
+
+def test_semer_reprend_un_semis_interrompu(graine, tmp_path):
+    """Nos fichiers de session, pas de marque, aucune entrée de `_HORS_SESSION` :
+    c'est ce que laisse un semis coupé avant la marque."""
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    Path(str(vivant) + ".semence").unlink()
+    (vivant / copier_profil.FICHIERS[0]).unlink()
+    tc.semer(str(graine), str(vivant))
+    assert (vivant / copier_profil.FICHIERS[0]).exists()
+    assert Path(str(vivant) + ".semence").is_file()
+
+
+def test_semer_ressème_un_vivant_a_nous_plein_de_caches(graine, tmp_path):
+    """La marque tranche avant le test des entrées exclues : Firefox, tournant
+    dans le vivant, y refabrique `cache2` et `places.sqlite`."""
+    vivant = tmp_path / "v"
+    tc.semer(str(graine), str(vivant))
+    (vivant / "cache2").mkdir()
+    (vivant / "places.sqlite").write_bytes(b"p")
+    tc.semer(str(graine), str(vivant))
+    assert (vivant / "places.sqlite").exists()
+    assert tc.profil_de_travail() is not None
+
+
+def test_elaguer_refuse_un_lien_meme_avec_un_slash_final(graine, tmp_path):
+    vivant = tc.profil_de_travail()
+    lien = tmp_path / "lien"
+    lien.symlink_to(vivant)
+    Path(str(lien) + ".semence").write_text(
+        Path(vivant + ".semence").read_text())
+    (Path(vivant) / "cache2").mkdir()
+    with pytest.raises(RuntimeError, match="→"):
+        tc.elaguer(str(lien) + "/")
+    assert (Path(vivant) / "cache2").exists()

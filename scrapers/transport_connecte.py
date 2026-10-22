@@ -253,10 +253,10 @@ _VIVANT_DEFAUT = "~/.config/flight-scraper/profil-vivant"
 def chemin_profil_vivant() -> str:
     """Le profil vivant : `PROFIL_VIVANT_ENV`, sinon `_VIVANT_DEFAUT`.
 
-    `abspath` (qui normalise) : un chemin relatif ferait lever `makedirs("")`, et
-    pour la même raison que dans `_prendre_verrou` : la marque de
-    semence se construit par suffixe, et un `/` final la ferait tomber DANS le
-    profil, là où l'élagage et le ressemis passent.
+    Rendu par `abspath`, qui normalise aussi. Deux raisons : un chemin relatif
+    ferait lever `makedirs("")`, et la marque de semence se construit par
+    suffixe, donc un `/` final la ferait tomber DANS le profil, là où l'élagage
+    et le ressemis passent.
     """
     brut = os.environ.get(PROFIL_VIVANT_ENV) or os.path.expanduser(_VIVANT_DEFAUT)
     return os.path.abspath(brut)
@@ -340,6 +340,33 @@ def _fraicheur_graine(graine: str) -> int:
     return plus_recent
 
 
+def _refuser_un_profil_etranger(vivant: str) -> None:
+    """Lève si `vivant` existe, sans marque, avec une entrée de `_HORS_SESSION`.
+
+    `_copie_de_travail` ne copie JAMAIS ce que `_HORS_SESSION` nomme : l'absence
+    de ces entrées est l'empreinte de notre semis. Un répertoire sans marque qui
+    en porte une (`places.sqlite`, `bookmarkbackups`, `cache2`…) n'a pas pu être
+    produit par nous : c'est le profil de quelqu'un d'autre, typiquement le vrai
+    profil Firefox sur lequel `PROFIL_VIVANT_ENV` a été pointé par erreur. Le
+    semer lui poserait la marque, donc fournirait à `elaguer` la preuve de
+    propriété qu'il exige, et l'élagage y détruirait l'historique et les
+    sauvegardes de marque-pages. La marque PRIME : un vivant à nous, où Firefox
+    a refabriqué ses caches, doit pouvoir être ressemé. Un répertoire vide, ou
+    un semis interrompu (nos fichiers, aucune entrée exclue), passent.
+    """
+    if os.path.isfile(_semence(vivant)) or not os.path.isdir(vivant):
+        return
+    if any(fnmatch.fnmatch(nom, m) for nom in os.listdir(vivant)
+           for m in _HORS_SESSION):
+        raise RuntimeError(
+            f"semis refusé : « {vivant} » ({PROFIL_VIVANT_ENV}) existe sans "
+            f"marque de semence mais porte des caches ou un historique que "
+            f"notre semis ne produit jamais : ce n'est pas le profil vivant, "
+            f"c'est un profil qui sert à autre chose. → efface ce répertoire "
+            f"si c'est bien un reste à toi, ou pointe {PROFIL_VIVANT_ENV} "
+            f"vers un autre chemin.")
+
+
 def semer(graine: str, vivant: str) -> None:
     """Dérive le vivant de la graine, sous verrou exclusif, puis marque la date.
 
@@ -370,6 +397,7 @@ def semer(graine: str, vivant: str) -> None:
                 f"tient « {os.path.normpath(vivant)}.verrou » (ou l'appelant "
                 f"le tient déjà : `semer` prend son verrou lui-même, ne "
                 f"l'appelle pas sous `verrou_profil`).")
+        _refuser_un_profil_etranger(vivant)
         os.makedirs(vivant, mode=0o700, exist_ok=True)
         _copie_de_travail(graine, vivant)
         os.chmod(vivant, 0o700)
@@ -417,6 +445,8 @@ def elaguer(vivant: str) -> int:
     marque que `semer` écrit en DERNIER dit que ce répertoire est le nôtre : sans
     elle, on refuse. Un lien est refusé aussi : on ne détruit pas ce qu'il vise.
     """
+    # `islink("lien/")` suit le lien et rend False : normaliser d'abord.
+    vivant = os.path.normpath(vivant)
     if os.path.islink(vivant):
         raise RuntimeError(
             f"élagage refusé : « {vivant} » est un lien. → pointe "
@@ -448,8 +478,13 @@ def profil_de_travail() -> str | None:
     causes indépendantes (un semis interrompu laisse une marque absente mais
     une graine immobile ; une graine retouchée laisse un vivant complet).
     `None` exactement quand `raison_profil_inutilisable` parle : un seul juge.
-    Prend le verrou exclusif (via `semer`) : ne pas l'appeler sous un verrou
-    déjà tenu sur le vivant.
+    Ne prend le verrou exclusif que s'il sème (via `semer`) ; ne pas l'appeler
+    sous un verrou déjà tenu sur le vivant.
+
+    SÉQUENCE DU GARDIEN : `profil_de_travail()` d'abord (il sème et pose la
+    marque), PUIS le verrou exclusif, PUIS `elaguer`. `elaguer` exige la marque
+    que seul un semis a pu poser, et le verrou que `semer` ne peut pas prendre
+    en dessous.
 
     Deux conditions DISTINCTES, deux réponses : une graine inutilisable est une
     situation prévue (`None`, le repli anonyme que le panneau tolère) ; un
