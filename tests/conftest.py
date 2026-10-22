@@ -122,6 +122,9 @@ def _caches_de_donnees_isoles(monkeypatch, tmp_path):
                         str(tmp_path / "hub_discovery.json"))
     monkeypatch.setattr(journal_session, "JOURNAL",
                         str(tmp_path / "journal-session.csv"))
+    # L'annonce de panne est « une fois par run » : état de process, remis à
+    # zéro, sinon l'ordre des tests déciderait de qui voit l'annonce.
+    monkeypatch.setattr(journal_session, "_panne_annoncee", False)
 
 
 @pytest.fixture(autouse=True)

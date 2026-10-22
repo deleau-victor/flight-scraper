@@ -320,6 +320,24 @@ def _semence(vivant: str) -> str:
     return os.path.normpath(vivant) + ".semence"
 
 
+def fraicheur_graine(graine: str) -> int:
+    """L'heure (ns) de la dernière écriture de la graine, accesseur PUBLIC de
+    `_fraicheur_graine` : le journal de session la lit sans atteindre un nom
+    privé. Le `mtime` du seul répertoire ne convient pas, voir ci-dessous."""
+    return _fraicheur_graine(graine)
+
+
+def date_du_semis(vivant: str) -> float | None:
+    """Le `mtime` (s) de la marque de semence du vivant, ou `None` si elle
+    manque : depuis quand CE vivant accumule des renouvellements. Un ressemis
+    remet cette horloge à zéro sans toucher l'âge de la graine. Un `stat`,
+    aucun contenu lu."""
+    try:
+        return os.stat(_semence(vivant)).st_mtime
+    except OSError:
+        return None
+
+
 def _fraicheur_graine(graine: str) -> int:
     """L'heure de la dernière écriture de la graine : le plus récent `mtime`
     entre le répertoire et ses entrées copiables de premier niveau.

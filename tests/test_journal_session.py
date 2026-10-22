@@ -53,9 +53,9 @@ def test_chaque_frontiere_ecrit_une_ligne_meme_sans_changement(tmp_path):
 
 
 def test_la_ligne_porte_verdict_et_profil_juge(tmp_path):
-    js.noter("x", verdict="sans-ota", profil_juge="graine")
+    js.noter("x", verdict="compagnie", profil_juge="graine")
     ligne = _lignes(tmp_path)[0]
-    assert ligne["verdict"] == "sans-ota"
+    assert ligne["verdict"] == "compagnie"
     assert ligne["profil_juge"] == "graine"
 
 
@@ -81,14 +81,79 @@ def test_la_ligne_porte_l_heure_courante(tmp_path):
     assert avant - 1 <= t <= apres + 1
 
 
-def test_la_ligne_porte_l_age_de_la_graine(tmp_path, monkeypatch):
+def test_l_heure_porte_un_decalage_horaire(tmp_path):
+    """Le 2026-10-25 l'heure d'été s'arrête : sans offset, 02:00-03:00 se
+    répète et toute soustraction à travers la bascule se trompe d'une heure."""
+    from datetime import datetime
+    js.noter("x", verdict="ota", profil_juge="vivant")
+    h = datetime.fromisoformat(_lignes(tmp_path)[0]["heure"])
+    assert h.utcoffset() is not None
+
+
+def test_les_lignes_d_un_run_portent_le_meme_identifiant_de_run(tmp_path):
+    for _ in range(2):
+        js.noter("x", verdict="ota", profil_juge="vivant")
+    a, b = _lignes(tmp_path)
+    assert a["run"] == b["run"] != ""
+    assert a["run"] == js._RUN
+
+
+def test_l_identifiant_de_run_distingue_deux_processus(tmp_path, monkeypatch):
+    """Deux runs au compteur identique restent séparables."""
+    js.noter("x", verdict="ota", profil_juge="vivant")
+    monkeypatch.setattr(js, "_RUN", "autre-run")
+    js.noter("x", verdict="ota", profil_juge="vivant")
+    a, b = _lignes(tmp_path)
+    assert a["run"] != b["run"] == "autre-run"
+
+
+def test_la_ligne_porte_l_age_du_vivant_depuis_la_marque_de_semence(
+        tmp_path):
+    """Un ressemis remet cette horloge à zéro sans toucher l'âge de la graine."""
+    marque = tmp_path / "vivant.semence"
+    marque.write_text("1")
+    il_y_a_5h = time.time() - 5 * 3600
+    os.utime(marque, (il_y_a_5h, il_y_a_5h))
+    js.noter("x", verdict="ota", profil_juge="vivant")
+    assert abs(float(_lignes(tmp_path)[0]["age_vivant_h"]) - 5.0) < 0.1
+
+
+def test_sans_marque_de_semence_l_age_du_vivant_est_vide(tmp_path):
+    js.noter("x", verdict="ota", profil_juge="vivant")
+    assert _lignes(tmp_path)[0]["age_vivant_h"] == ""
+
+
+def test_un_verdict_ou_un_profil_hors_vocabulaire_est_refuse(tmp_path):
+    """Une troisième orthographe corromprait la colonne d'analyse."""
+    for mauvais in ({"verdict": "sans_ota", "profil_juge": "vivant"},
+                    {"verdict": "ota", "profil_juge": "vivant "},
+                    {"verdict": "ota", "profil_juge": "copie-de-repli"}):
+        with pytest.raises(ValueError):
+            js.noter("x", **mauvais)
+    assert not (tmp_path / "journal-session.csv").exists()
+
+
+def _graine_ecrasee(tmp_path, monkeypatch, *, dossier_h, entree_h):
+    """Une graine dont le RÉPERTOIRE date de `dossier_h` heures et dont une
+    entrée a été écrasée il y a `entree_h` : ce que fait `copier_profil` à une
+    reconnexion (le répertoire ne bouge pas, l'entrée oui)."""
     graine = tmp_path / "graine"
     graine.mkdir()
-    il_y_a_3h = time.time() - 3 * 3600
-    os.utime(graine, (il_y_a_3h, il_y_a_3h))
+    entree = graine / "entree"
+    entree.write_text("x")
+    maintenant = time.time()
+    os.utime(entree, (maintenant - entree_h * 3600,) * 2)
+    os.utime(graine, (maintenant - dossier_h * 3600,) * 2)
     monkeypatch.setenv(PROFIL_ENV, str(graine))
+
+
+def test_la_ligne_porte_l_age_des_donnees_de_la_graine(tmp_path, monkeypatch):
+    """Le `mtime` du répertoire ne bouge pas quand `copier_profil` écrase des
+    fichiers : après une reconnexion il dirait « 10 h » d'une graine de 2 h.
+    L'âge vient des entrées, pas du seul répertoire."""
+    _graine_ecrasee(tmp_path, monkeypatch, dossier_h=10, entree_h=2)
     js.noter("x", verdict="ota", profil_juge="graine")
-    assert abs(float(_lignes(tmp_path)[0]["age_graine_h"]) - 3.0) < 0.1
+    assert abs(float(_lignes(tmp_path)[0]["age_graine_h"]) - 2.0) < 0.1
 
 
 def test_une_graine_absente_laisse_l_age_vide(tmp_path, monkeypatch):
@@ -115,6 +180,31 @@ def test_un_journal_en_panne_ne_fait_pas_tomber_le_run(monkeypatch, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_la_panne_est_annoncee_une_fois_avec_chemin_absolu_et_remede(
+        monkeypatch, capsys, tmp_path):
+    """Un `JOURNAL` relatif lancé hors de la racine donne zéro ligne : sans
+    annonce, « pas de lignes » est ambigu entre aucune frontière et
+    instrument mort. Une fois par run, pas par frontière."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(js, "JOURNAL", "data/journal-session.csv")
+    for _ in range(3):
+        js.noter("x", verdict="ota", profil_juge="vivant")
+    sortie = capsys.readouterr()
+    assert sortie.out == ""
+    assert sortie.err.count("Journal de session muet") == 1
+    assert str(tmp_path / "data" / "journal-session.csv") in sortie.err
+    assert "racine du dépôt" in sortie.err and "data/" in sortie.err
+
+
+def test_un_journal_invalide_leve_au_lieu_de_mourir_muet(monkeypatch):
+    """`JOURNAL` est la seule valeur qu'un appelant remplace, et le `try`
+    la déréférence : `None` donne une `TypeError` que `except Exception`
+    avalerait. La frontière de sûreté passe ici, pas ailleurs."""
+    monkeypatch.setattr(js, "JOURNAL", None)
+    with pytest.raises(TypeError):
+        js.noter("x", verdict="ota", profil_juge="vivant")
+
+
 def test_une_faute_de_programmation_n_est_pas_avalee(monkeypatch):
     """Le journal absorbe les pannes de disque, pas les bugs : une
     `TypeError` doit se voir, sinon le journal resterait muet sans raison."""
@@ -131,3 +221,14 @@ def test_un_fichier_vide_recoit_quand_meme_l_en_tete(tmp_path):
     (tmp_path / "journal-session.csv").write_text("")
     js.noter("x", verdict="ota", profil_juge="vivant")
     assert _lire(tmp_path)[0] == list(js.COLONNES)
+
+
+def test_une_faute_dans_l_ecriture_elle_meme_n_est_pas_avalee(monkeypatch):
+    """Là où `except Exception` serait le seul à la faire taire : une
+    `TypeError` levée DANS le `try`, avec un `JOURNAL` valide, donc sans que
+    l'annonce de panne (qui rend le chemin absolu) ne la re-lève par hasard."""
+    def casse(*_a, **_k):
+        raise TypeError("bug")
+    monkeypatch.setattr(js.csv, "writer", casse)
+    with pytest.raises(TypeError):
+        js.noter("x", verdict="ota", profil_juge="vivant")
