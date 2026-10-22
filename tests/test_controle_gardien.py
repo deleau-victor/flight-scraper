@@ -373,6 +373,23 @@ async def test_un_ressemis_depuis_une_graine_deja_sterile_ne_se_repete_pas(
         "le verdict constaté doit être noté, ressemis ou pas")
 
 
+def test_la_sterilite_du_ressemis_ne_fuit_pas_d_un_test_a_l_autre():
+    """Le garde de l'invariante que `conftest` pose, sur le patron du garde des
+    profils frères.
+
+    `_ressemis_sterile` est un état de PROCESS : un test qui le retient ferait
+    sauter le ressemis des suivants, et la suite deviendrait verte par ORDRE DE
+    COLLECTE — ce qui est arrivé pour de vrai dans ce dépôt. Ce test est placé
+    APRÈS celui qui le pose (une frontière dont le ressemis n'a PAS rendu la
+    session vivante), et pytest exécute un fichier dans l'ordre : sans la remise
+    à zéro de la fixture, il lit la valeur du test précédent.
+    """
+    assert ffp._ressemis_sterile is None, (
+        "la stérilité d'un ressemis a fuité du test précédent. → remets "
+        "`_ressemis_sterile` à zéro dans la fixture autouse de "
+        "`tests/conftest.py`")
+
+
 async def test_une_graine_retouchee_redonne_droit_au_ressemis(
         monkeypatch, graine):
     """La stérilité porte sur UNE graine, pas sur le run : quand le
