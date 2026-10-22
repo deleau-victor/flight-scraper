@@ -188,7 +188,10 @@ def test_la_marque_est_a_cote_du_vivant_et_porte_le_mtime_de_la_graine(
     vivant = tmp_path / "v"
     tc.semer(str(graine), str(vivant))
     marque = Path(str(vivant) + ".semence")
-    assert marque.read_text() == str(os.stat(graine).st_mtime_ns)
+    attendu = max(os.stat(e).st_mtime_ns
+                  for e in [graine, *(graine / n for n in ("storage",
+                  *copier_profil.FICHIERS, "sessionstore.jsonlz4"))])
+    assert marque.read_text() == str(attendu)
     assert not (vivant / "v.semence").exists()
     assert not list(graine.glob("*.semence"))
 
@@ -301,3 +304,56 @@ def test_profil_de_travail_rend_none_quand_la_graine_est_inutilisable(
 
 def test_profil_de_travail_rend_le_chemin_du_vivant(graine):
     assert tc.profil_de_travail() == tc.chemin_profil_vivant()
+
+
+def test_une_entree_reecrite_sans_que_le_repertoire_bouge_est_plus_fraiche(
+        graine, tmp_path):
+    """Le geste réel de `copier_profil.main()` : `copy2` PAR-DESSUS un fichier
+    existant. Aucune entrée créée ni supprimée, donc le `mtime` du répertoire
+    ne bouge pas ; `copy2` préserve en revanche le `mtime` de la source, plus
+    récent que la dernière semence."""
+    vivant = Path(tc.profil_de_travail())
+    entree = graine / copier_profil.FICHIERS[-1]
+    st_dossier = os.stat(graine)
+    entree.write_bytes(b"session renouvelee")
+    st = os.stat(entree)
+    os.utime(entree, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    # Le répertoire est remis exactement où il était : seule l'entrée a bougé.
+    os.utime(graine, ns=(st_dossier.st_atime_ns, st_dossier.st_mtime_ns))
+    assert os.stat(graine).st_mtime_ns == st_dossier.st_mtime_ns
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is True
+    tc.profil_de_travail()
+    assert (vivant / entree.name).read_bytes() == b"session renouvelee"
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is False
+
+
+def test_un_cache_recent_dans_la_graine_ne_la_rend_pas_plus_fraiche(
+        graine, tmp_path):
+    """Seules les entrées que la copie reprendrait comptent : un cache
+    réécrit ne porte aucune session et ressèmerait pour rien."""
+    vivant = Path(tc.profil_de_travail())
+    st = os.stat(graine / "places.sqlite")
+    os.utime(graine / "places.sqlite",
+             ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    assert tc.graine_plus_fraiche(str(graine), str(vivant)) is False
+
+
+def test_un_vivant_inutilisable_est_refuse_avec_son_remede(
+        graine, tmp_path, monkeypatch):
+    """Une graine absente est prévue (`None`) ; un chemin vivant cassé est une
+    erreur de configuration, qu'on dit au lieu de laisser sortir une OSError."""
+    fichier = tmp_path / "pas-un-dossier"
+    fichier.write_text("x")
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(fichier))
+    with pytest.raises(RuntimeError) as exc:
+        tc.profil_de_travail()
+    assert tc.PROFIL_VIVANT_ENV in str(exc.value) and "→" in str(exc.value)
+
+
+def test_une_graine_inutilisable_prime_sur_un_vivant_inutilisable(
+        tmp_path, monkeypatch):
+    fichier = tmp_path / "pas-un-dossier"
+    fichier.write_text("x")
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(fichier))
+    monkeypatch.delenv(tc.PROFIL_ENV, raising=False)
+    assert tc.profil_de_travail() is None

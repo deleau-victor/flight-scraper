@@ -320,9 +320,23 @@ def _semence(vivant: str) -> str:
 
 
 def _fraicheur_graine(graine: str) -> int:
-    # Le `mtime` du RÉPERTOIRE : on ne lit le contenu d'aucun fichier de la
-    # graine pour savoir si elle a bougé.
-    return os.stat(graine).st_mtime_ns
+    """L'heure de la dernière écriture de la graine : le plus récent `mtime`
+    entre le répertoire et ses entrées copiables de premier niveau.
+
+    Le `mtime` d'un répertoire ne change qu'à la création, la suppression ou
+    le renommage d'une entrée. Or `copier_profil.main()` fait un `copy2` PAR-
+    DESSUS des fichiers qui existent déjà : le répertoire ne bouge pas, et le
+    ressemis n'aurait jamais lieu. `copy2` préserve le `mtime` de la source,
+    donc les entrées portent l'âge des données de session elles-mêmes. Que des
+    métadonnées (`stat`) : aucun contenu lu, aucun nom de fichier écrit ici.
+    Mêmes entrées que la copie : un cache réécrit ne porte aucune session.
+    """
+    plus_recent = os.stat(graine).st_mtime_ns
+    for nom in _entrees_copiables(graine):
+        plus_recent = max(
+            plus_recent,
+            os.stat(os.path.join(graine, nom), follow_symlinks=False).st_mtime_ns)
+    return plus_recent
 
 
 def semer(graine: str, vivant: str) -> None:
@@ -406,9 +420,18 @@ def profil_de_travail() -> str | None:
     causes indépendantes (un semis interrompu laisse une marque absente mais
     une graine immobile ; une graine retouchée laisse un vivant complet).
     `None` exactement quand `raison_profil_inutilisable` parle : un seul juge.
+
+    Deux conditions DISTINCTES, deux réponses : une graine inutilisable est une
+    situation prévue (`None`, le repli anonyme que le panneau tolère) ; un
+    chemin vivant inutilisable est une erreur de configuration, et lève
+    `RuntimeError` avec le remède de `raison_vivant_inutilisable` plutôt que de
+    laisser sortir une `OSError` nue de `makedirs`.
     """
     if raison_profil_inutilisable() is not None:
         return None
+    raison = raison_vivant_inutilisable()
+    if raison is not None:
+        raise RuntimeError(raison)
     graine = os.environ[PROFIL_ENV]
     vivant = chemin_profil_vivant()
     if semis_incomplet(graine, vivant) or graine_plus_fraiche(graine, vivant):
