@@ -13,10 +13,12 @@ formerait un cycle. `booking_panel` les ré-exporte.
 
 from __future__ import annotations
 
+import asyncio
+import fcntl
 import os
 import shutil
 import tempfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from scrapers.charge import compter_chargement
 
@@ -27,6 +29,85 @@ from scrapers.charge import compter_chargement
 #: un profil en cours d'utilisation est intrinsèquement racé, et ce n'est pas
 #: au scraper de le faire à chaque passe.
 PROFIL_ENV = "FLIGHT_SCRAPER_FIREFOX_PROFILE"
+
+#: Chemin du profil VIVANT : celui que les sondes ouvrent directement, pour que
+#: les renouvellements de cookies de Google survivent au lieu de mourir avec une
+#: copie jetée. Une variable d'environnement pour la même raison que
+#: `PROFIL_ENV` : il porte une session vivante, donc il vit hors du dépôt.
+PROFIL_VIVANT_ENV = "FLIGHT_SCRAPER_LIVE_PROFILE"
+
+
+def _prendre_verrou(chemin: str, exclusif: bool, bloquant: bool) -> int | None:
+    """Ouvre `<chemin>.verrou` et y pose un `flock` ; rend le descripteur.
+
+    Rend `None` si le verrou est tenu et que `bloquant` est faux. Le verrou
+    appartient au DESCRIPTEUR ouvert, pas au processus : le fermer le relâche,
+    et deux `open()` du même fichier dans un même processus s'excluent.
+
+    Le fichier est À CÔTÉ du profil et jamais dedans : l'élagage et le ressemis
+    touchent au contenu du profil, et un verrou supprimé pendant qu'on le tient
+    cesse d'exclure (le descripteur survit à l'`unlink`, mais le suivant ouvre
+    un fichier neuf). Le `.parentlock` de Firefox n'y suffit pas : il arrête un
+    second Firefox, il ne dit rien à un lecteur qui copie pendant que Firefox
+    écrit — la faute qui a falsifié trois diagnostics le 2026-10-18.
+    """
+    fd = os.open(chemin + ".verrou", os.O_RDWR | os.O_CREAT, 0o600)
+    mode = fcntl.LOCK_EX if exclusif else fcntl.LOCK_SH
+    if not bloquant:
+        mode |= fcntl.LOCK_NB
+    try:
+        fcntl.flock(fd, mode)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+@contextmanager
+def verrou_profil(chemin: str, *, exclusif: bool, bloquant: bool = True):
+    """Verrou partagé ou exclusif sur le profil `chemin` ; rend s'il est tenu.
+
+    Rend `True` si on tient le verrou, `False` sinon — ce qui n'arrive qu'avec
+    `bloquant=False`. SYNCHRONE : depuis une boucle en cours, utiliser
+    `verrou_profil_async`, sans quoi l'attente fige la boucle entière.
+    """
+    fd = _prendre_verrou(chemin, exclusif, bloquant)
+    try:
+        yield fd is not None
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+@asynccontextmanager
+async def verrou_profil_async(chemin: str, *, exclusif: bool,
+                              bloquant: bool = True):
+    """Même contrat que `verrou_profil`, pour une boucle déjà en marche.
+
+    Quatre sondes de session `await` dans une boucle en cours : un `flock`
+    bloquant appelé là figerait tout. Seule l'ACQUISITION passe par un thread ;
+    le verrou appartenant au descripteur, le tenir hors du thread est correct.
+    """
+    acquisition = asyncio.ensure_future(
+        asyncio.to_thread(_prendre_verrou, chemin, exclusif, bloquant))
+    try:
+        fd = await asyncio.shield(acquisition)
+    except asyncio.CancelledError:
+        # Le thread ne s'interrompt pas : il finira par prendre le verrou, et
+        # sans cette relève personne ne fermerait le descripteur — le verrou
+        # resterait tenu jusqu'à la fin du processus.
+        acquisition.add_done_callback(
+            lambda f: (not f.cancelled() and f.exception() is None
+                       and f.result() is not None and os.close(f.result())))
+        raise
+    try:
+        yield fd is not None
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def raison_profil_inutilisable() -> str | None:

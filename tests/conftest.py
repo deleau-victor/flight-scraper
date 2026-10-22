@@ -118,6 +118,21 @@ def _caches_de_donnees_isoles(monkeypatch, tmp_path):
                         str(tmp_path / "hub_discovery.json"))
 
 
+@pytest.fixture(autouse=True)
+def _profil_vivant_isole(monkeypatch, tmp_path):
+    """Aucun test ne touche le profil vivant du propriétaire.
+
+    Sans cette fixture, un test qui sème ou écrit le profil vivant atteindrait
+    le VRAI `~/.config/flight-scraper/profil-vivant` : on abîmerait la session
+    Google du propriétaire depuis la suite de tests, sans qu'aucun test ne
+    rougisse. C'est la même classe de faute que le test qui a atteint Google
+    le 2026-10-21. Le chemin pointe dans `tmp_path`, jamais créé d'avance.
+    """
+    from scrapers.transport_connecte import PROFIL_VIVANT_ENV
+
+    monkeypatch.setenv(PROFIL_VIVANT_ENV, str(tmp_path / "vivant"))
+
+
 class ReseauInterdit(BaseException):
     """Dérive de `BaseException`, et NON d'`Exception`, à dessein.
 
