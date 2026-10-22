@@ -24,10 +24,11 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 import fast_flights.local_playwright as fl_pw
 import fast_flights.flights_impl as fl_impl
 
-from scrapers import prix
+from scrapers import journal_session, prix
 from scrapers.transport_connecte import (
-    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, contexte_connecte,
-    contexte_vivant, raison_profil_inutilisable,
+    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, VerrouIndisponible,
+    chemin_profil_vivant, contexte_connecte, contexte_vivant,
+    raison_profil_inutilisable, semer,
 )
 
 
@@ -231,6 +232,66 @@ async def _sonder_session(profil: str, *, gardien: bool) -> str:
         return page.url
 
 
+#: Les trois issues d'une sonde de frontière. TROIS et non deux : une session
+#: CONSTATÉE morte appelle le ressemis, une navigation en panne ne constate
+#: rien et ne l'autorise pas — ressemer là jetterait le renouvellement
+#: accumulé et coûterait un chargement de plus sur un compte déjà bridé une
+#: fois, pour une hypothèse.
+_VIVANTE, _MORTE, _INDETERMINEE = "vivante", "morte", "indéterminée"
+
+
+async def _constater_session(profil: str, *, gardien: bool) -> tuple[str, str]:
+    """Constate la session : une sonde (`_sonder_session`) et son verdict
+    (`juger`). Rend `(issue, détail pour l'alarme)`.
+
+    QUELLES EXCEPTIONS SORTENT, et c'est là que cette tâche peut échouer en
+    silence. Le cycle de vie du profil vivant lève un `RuntimeError` NU sur
+    trois conditions qui peuvent remonter jusqu'ici — profil étranger, chemin
+    vivant inutilisable, graine absente (les deux gardes de propriété
+    d'`elaguer` lèvent le même type, mais le gardien les avale et les DIT) —,
+    et UNE SEULE veut dire « rabats-toi sur la graine » : `VerrouIndisponible`,
+    qui a son type pour cela. On relaie donc tous les `RuntimeError` à
+    l'appelant : un `except RuntimeError` ferait d'un « tu as pointé la
+    variable sur le profil Firefox de quelqu'un d'autre » un repli muet, donc
+    un verdict sur autre chose que ce que l'appelant croit. Le reste
+    (navigation expirée, Firefox qui ne démarre pas) est une panne de
+    navigation : elle se note.
+    """
+    try:
+        url = await _sonder_session(profil, gardien=gardien)
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        return _INDETERMINEE, (f"session indéterminée, la navigation de "
+                               f"contrôle a échoué ({type(exc).__name__}).")
+
+    from check_profil import juger
+
+    if juger(url, webdriver=False).session_vivante:
+        return _VIVANTE, ""
+    return _MORTE, f"session EXPIRÉE : redirigé vers {url[:60]}"
+
+
+def _noter_frontiere(phase: str, issue: str, detail: str, *,
+                     profil_juge: str) -> str:
+    """Déclare le régime de la phase à venir, consigne la frontière, rend le régime.
+
+    Les deux gestes au même endroit, et un seul endroit : un chemin qui
+    noterait sans consigner laisserait le journal borgne précisément là où il
+    compte, et c'est le journal — pas la sortie standard, muette quand le
+    régime ne change pas — qui permettra à l'hypothèse du projet de perdre.
+
+    La déclaration d'abord, la trace ensuite : `prix.declarer_origine` est
+    l'acte de production (les écrivains de cache le lisent), le journal est
+    l'instrument. Si l'instrument était en panne au point de lever, il ne
+    faudrait pas que la déclaration en dépende.
+    """
+    verdict = prix.OTA if issue == _VIVANTE else prix.COMPAGNIE
+    _noter_regime(verdict, phase=phase, detail=detail)
+    journal_session.noter(phase, verdict=verdict, profil_juge=profil_juge)
+    return regime_courant()
+
+
 async def controler_session(phase: str) -> str:
     """Constate la session, déclare l'origine des prix à venir, rend le régime.
 
@@ -239,33 +300,65 @@ async def controler_session(phase: str) -> str:
     imprévue) donne `compagnie` : affirmer « ota » sans l'avoir constaté est
     la direction dangereuse, un prix compagnie se faisant passer pour un prix
     d'agence.
+
+    LE RESSEMIS PASSE AVANT LA NOTATION. `_noter_regime` n'est pas un `print` :
+    il déclare l'origine aux écrivains de cache (TTL de 7 et 30 jours) et
+    incrémente un compteur de bascules qui ne redescend jamais, donc qui refuse
+    le certificat « agence sur tout le run » pour tout le reste du run. Noter
+    une session morte avant de la soigner étiquetterait une phase entière
+    `compagnie` dans une semaine de cache, imprimerait le remède pour un profil
+    qu'on vient de remplacer, et perdrait le certificat. Le ressemis coûte une
+    sonde de plus, et seulement quand une session est CONSTATÉE morte : c'est
+    l'exception assumée au « zéro chargement de plus » du gardien.
+
+    Le repli copie la GRAINE et jamais le vivant : si le verrou exclusif n'est
+    pas prenable parce qu'un autre processus le tient, un verrou PARTAGÉ sur le
+    même profil échouerait pour la même raison et le repli serait mort-né. La
+    graine n'est jamais écrite, donc sa copie ne demande aucun verrou. Le
+    verdict ne concerne alors que la graine, et c'est le journal qui le dit
+    (`profil_juge`).
+
+    Ne prend aucun verrou lui-même : `_sonder_session(gardien=True)` et `semer`
+    prennent le leur, et deux `open()` du même fichier dans un même processus
+    s'excluent.
     """
     raison = raison_profil_inutilisable()
     if raison:
+        # Pas de ligne de journal ici : rien n'a été ouvert, et `profil_juge`
+        # n'a que deux valeurs, « vivant » et « graine ». Aucune ne décrit « on
+        # n'a rien pu juger » ; en inventer une troisième corromprait en
+        # silence la colonne d'analyse, mentir sur l'une des deux serait pire.
+        # L'alarme, elle, parle fort : la frontière n'est pas muette.
         _noter_regime(prix.COMPAGNIE, phase=phase,
                       detail=f"aucune session à constater : {raison}")
         return regime_courant()
-    profil = os.environ[PROFIL_ENV]
+    graine = os.environ[PROFIL_ENV]
     try:
-        # `gardien=False` : la bascule vers le gardien vient avec le repli sur
-        # copie et le ressemis qu'il exige (tâche 5). L'introduire sans eux
-        # ferait d'un verrou tenu une session déclarée `compagnie`.
-        url = await _sonder_session(profil, gardien=False)
-    except Exception as exc:
-        _noter_regime(prix.COMPAGNIE, phase=phase,
-                      detail=f"session indéterminée, la navigation de "
-                             f"contrôle a échoué ({type(exc).__name__}).")
-        return regime_courant()
-
-    from check_profil import juger
-
-    verdict = juger(url, webdriver=False)
-    if verdict.session_vivante:
-        _noter_regime(prix.OTA, phase=phase)
-    else:
-        _noter_regime(prix.COMPAGNIE, phase=phase,
-                      detail=f"session EXPIRÉE : redirigé vers {url[:60]}")
-    return regime_courant()
+        issue, detail = await _constater_session(graine, gardien=True)
+        if issue == _MORTE:
+            try:
+                semer(graine, chemin_profil_vivant())
+            except VerrouIndisponible as refus:
+                # Le verrou perdu ENTRE la sonde et le ressemis ne se traite
+                # pas comme un verrou perdu avant la sonde : ici la session du
+                # vivant a été CONSTATÉE morte, et c'est le vivant que les
+                # copieurs liront (tâche 6). Juger la graine à la place
+                # pourrait déclarer `ota` sur un profil dont on sait la session
+                # morte — la direction qui coûte une semaine de cache étiqueté.
+                # Le remède manque, le constat reste vrai : on note le constat.
+                return _noter_frontiere(
+                    phase, issue, f"{detail} ; ressemis impossible : {refus}",
+                    profil_juge="vivant")
+            issue, detail = await _constater_session(graine, gardien=True)
+    except VerrouIndisponible as refus:
+        # La RE-sonde aussi peut tomber ici, et le repli y reste juste : le
+        # vivant vient d'être dérivé de la graine, donc la copie de la graine
+        # porte la même session que lui.
+        print(f"ℹ️  Session contrôlée sur une copie de la GRAINE avant "
+              f"{phase} : {refus}")
+        issue, detail = await _constater_session(graine, gardien=False)
+        return _noter_frontiere(phase, issue, detail, profil_juge="graine")
+    return _noter_frontiere(phase, issue, detail, profil_juge="vivant")
 
 
 #: Les prix d'une page de résultats.

@@ -211,7 +211,11 @@ def test_un_profil_absent_declare_compagnie_sans_naviguer(
 
 
 def test_la_session_rouverte_rend_ota(monkeypatch):
-    _sonde(monkeypatch, MORTE, VIVANTE)
+    # TROIS URL pour DEUX frontières : depuis le gardien, une session constatée
+    # morte est ressemée depuis la graine et RE-sondée dans la même frontière
+    # (cf. `test_controle_gardien`). La frontière « a » en consomme donc deux,
+    # et c'est bien la bascule entre frontières qu'on compte ici.
+    _sonde(monkeypatch, MORTE, MORTE, VIVANTE)
     asyncio.run(controler_session("a"))
     asyncio.run(controler_session("b"))
     assert prix.origine_courante() == "ota"
