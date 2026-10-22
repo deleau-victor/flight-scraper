@@ -227,6 +227,56 @@ async def test_un_verrou_pendant_ne_bloque_pas_la_sonde_suivante(
     assert restes == [[], []], "la seconde passe trouve le verrou de la première"
 
 
+async def test_une_passe_dont_le_corps_leve_elague_quand_meme(
+        vivant, monkeypatch):
+    """L'entretien ne dépend pas de la réussite de la passe.
+
+    Le profil vivant RESTE : des caches qu'aucune passe n'élague s'accumulent
+    sans borne, alors qu'une copie jetée emportait la question avec elle. Et
+    une sonde qui lève (navigation expirée) est le cas ORDINAIRE d'une session
+    morte, pas l'exception.
+    """
+    cache2 = vivant / "cache2"
+    _brancher(monkeypatch,
+              au_lancement=lambda t: os.mkdir(os.path.join(t, "cache2")))
+
+    async def corps():
+        async with tc.contexte_vivant():
+            raise OSError("navigation expirée")
+
+    with pytest.raises(OSError):
+        await corps()
+    assert not cache2.exists(), "les caches d'une passe en échec restent"
+
+
+async def test_un_elagage_en_panne_ne_detruit_pas_le_verdict_du_corps(
+        vivant, monkeypatch, capsys):
+    """L'élagage est de l'ENTRETIEN, le corps produit un VERDICT ; une panne du
+    premier ne doit pas détruire le second.
+
+    La sonde fait son `return page.url` DANS le `async with`
+    (`fast_flights_patch`), donc une exception sortie de la fermeture jette un
+    verdict déjà obtenu : `controler_session` la convertirait en `compagnie`,
+    soit la fausse alarme que `VerrouIndisponible` existe pour éviter, au prix
+    d'une semaine de cache étiqueté. Le déclencheur n'est pas exotique : un
+    fichier qui disparaît sous `rmtree` suffit, et ce verrou n'exclut pas un
+    Firefox lancé à la main par le propriétaire.
+    """
+    # La marque de semence s'en va pendant la passe : le vrai `elaguer` refuse
+    # alors d'élaguer un répertoire dont rien ne prouve qu'il soit à nous.
+    _brancher(monkeypatch,
+              au_close=lambda: os.remove(str(vivant) + ".semence"))
+
+    async def sonder():
+        async with tc.contexte_vivant():
+            return VIVANTE          # le verdict, obtenu DANS le `async with`
+
+    assert await sonder() == VIVANTE, "l'entretien a jeté le verdict"
+    sortie = capsys.readouterr().out
+    assert "élagage" in sortie.lower() and "→" in sortie, (
+        "une panne d'entretien muette laisse le profil grossir en silence")
+
+
 async def test_un_verrou_increable_leve_VerrouIndisponible(vivant, monkeypatch):
     """Review Focus 4 : dire, pour que l'appelant se rabatte — et non
     déclarer `compagnie`, qui coûte une semaine de cache étiqueté."""

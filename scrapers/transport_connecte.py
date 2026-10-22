@@ -135,6 +135,27 @@ async def verrou_profil_async(chemin: str, *, exclusif: bool,
             os.close(fd)
 
 
+class VerrouIndisponible(RuntimeError):
+    """Le verrou exclusif du profil vivant n'est ni prenable ni créable.
+
+    Le SEUL refus du cycle de vie du profil vivant qui veuille dire « rabats-toi
+    sur une copie de la graine », et c'est pourquoi il a son type. Les autres
+    (profil étranger, vivant non inscriptible, les deux gardes de propriété
+    d'`elaguer`) lèvent un `RuntimeError` nu : ce sont des erreurs de
+    configuration ou de propriété, elles doivent rester bruyantes. Distinguer
+    sur le TYPE, jamais sur le message.
+
+    Un refus qui DIT, donc — et surtout pas une session déclarée `compagnie`,
+    qu'on n'aurait pas constatée : ce verdict est lu par les écrivains de cache
+    (`prix.declarer_origine`, TTL de 7 et 30 jours), donc une fausse alarme
+    coûte une semaine de cache étiqueté au prix compagnie.
+
+    Levée par `semer` (son verrou non pris) et par `contexte_vivant` (le sien,
+    non pris ou non créable). Définie ICI, avec la surface du verrou et
+    au-dessus de ses deux leveurs.
+    """
+
+
 def raison_profil_inutilisable() -> str | None:
     """Pourquoi aucun profil connecté n'est utilisable, ou `None` s'il l'est.
 
@@ -414,10 +435,13 @@ def semer(graine: str, vivant: str) -> None:
     `elaguer` EXIGE qu'il soit déjà tenu. Ne jamais appeler l'un sous l'autre :
     deux `open()` du même fichier dans un même processus s'excluent, donc un
     appelant qui tient déjà l'exclusif et appelle `semer` gèlerait en silence.
-    Le verrou est pris NON BLOQUANT pour cette raison : un gel muet devient un
-    `RuntimeError` qui se lit (verrou tenu par une sonde qui copie, ou par
-    l'appelant lui-même). S'il n'est pas tenu, on lève au lieu de semer à
-    découvert (`verrou_profil` rend `False` et exécute quand même son corps).
+    Le verrou est pris NON BLOQUANT pour cette raison : un gel muet devient une
+    `VerrouIndisponible` qui se lit (verrou tenu par une sonde qui copie, ou par
+    l'appelant lui-même) — ce type-là et non un `RuntimeError` nu, parce que
+    c'est le seul refus d'ici dont la réponse soit « rabats-toi sur la graine »,
+    et qu'un appelant doit pouvoir le distinguer des refus de propriété. S'il
+    n'est pas tenu, on lève au lieu de semer à découvert (`verrou_profil` rend
+    `False` et exécute quand même son corps).
 
     La marque est écrite en DERNIER : un semis interrompu n'en laisse pas, et
     se refait. Elle porte la fraîcheur lue AVANT la copie : une graine
@@ -427,7 +451,7 @@ def semer(graine: str, vivant: str) -> None:
     os.makedirs(os.path.dirname(os.path.normpath(vivant)) or ".", exist_ok=True)
     with verrou_profil(vivant, exclusif=True, bloquant=False) as pris:
         if not pris:
-            raise RuntimeError(
+            raise VerrouIndisponible(
                 f"verrou exclusif du profil vivant « {vivant} » non pris : "
                 f"semis refusé. → relance ; si cela persiste, un processus "
                 f"tient « {os.path.normpath(vivant)}.verrou » (ou l'appelant "
@@ -608,17 +632,6 @@ async def contexte_connecte(profil: str | None):
                 await context.close()
 
 
-class VerrouIndisponible(RuntimeError):
-    """Le verrou exclusif du profil vivant n'est ni prenable ni créable.
-
-    Un refus qui DIT, pour que l'appelant se rabatte sur une copie de la
-    graine — et surtout pas une session déclarée `compagnie`, qu'on n'aurait
-    pas constatée : ce verdict est lu par les écrivains de cache
-    (`prix.declarer_origine`, TTL de 7 et 30 jours), donc une fausse alarme
-    coûte une semaine de cache étiqueté au prix compagnie.
-    """
-
-
 @asynccontextmanager
 async def contexte_vivant():
     """Rend un contexte Playwright Firefox ouvert SUR le profil vivant.
@@ -689,14 +702,36 @@ async def contexte_vivant():
                     yield context
                 finally:
                     await context.close()
-                # APRÈS la fermeture : élaguer pendant que Firefox tourne lui
-                # retirerait ses fichiers sous les pieds. Hors du `finally`,
-                # délibérément : une passe qui a levé laisse ses caches à la
-                # suivante (qui élague sans condition), alors qu'un élagage qui
-                # lèverait dans un `finally` remplacerait la cause réelle de la
-                # panne — et c'est ce nom d'exception que `controler_session`
-                # rapporte.
-                elaguer(vivant)
+                    # APRÈS la fermeture, et JAMAIS avant : élaguer pendant que
+                    # Firefox tourne lui retirerait ses fichiers sous les pieds.
+                    # Dans le `finally`, parce que le profil RESTE : les caches
+                    # d'une passe qui a levé — une session morte, le cas
+                    # ordinaire — s'accumuleraient sans borne.
+                    #
+                    # Et dans son propre `try` : l'élagage est de l'ENTRETIEN
+                    # alors que le corps produit un VERDICT, et la sonde fait
+                    # son `return page.url` DANS ce `async with`. Une exception
+                    # d'ici jetterait donc un verdict déjà obtenu, que
+                    # `controler_session` convertirait en `compagnie` : la
+                    # fausse alarme même que `VerrouIndisponible` existe pour
+                    # éviter, au prix d'une semaine de cache étiqueté. Le
+                    # déclencheur n'est pas exotique — un fichier qui disparaît
+                    # sous `rmtree` donne une `OSError`. On avale et on DIT.
+                    # Le verrou exclusif est encore tenu ici (le `async with`
+                    # du verrou englobe ce `finally`), donc le contrat
+                    # d'`elaguer` reste satisfait. L'alarme passe par `print`
+                    # et non par le journal de session : celui-ci importe ce
+                    # module, l'inverse formerait un cycle.
+                    try:
+                        elaguer(vivant)
+                    except Exception as panne:
+                        print(f"⚠️  Élagage du profil vivant "
+                              f"« {vivant} » impossible ({panne}) : ses caches "
+                              f"vont grossir sans borne. Le verdict de session "
+                              f"de cette passe, lui, est intact. → vérifie que "
+                              f"{PROFIL_VIVANT_ENV} pointe bien sur le profil "
+                              f"vivant, puis relance un run pour qu'il le "
+                              f"resème ; `check_profil` le dira.")
     except OSError as erreur:
         if acquis:
             raise

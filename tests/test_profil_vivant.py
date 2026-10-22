@@ -224,7 +224,12 @@ def test_semer_refuse_de_semer_sans_le_verrou(graine, tmp_path, monkeypatch):
 
     monkeypatch.setattr(tc, "verrou_profil", non_pris)
     vivant = tmp_path / "v"
-    with pytest.raises(RuntimeError, match="→"):
+    # `VerrouIndisponible` et non un `RuntimeError` nu : c'est le SEUL des cinq
+    # refus du chemin du gardien qui signifie « rabats-toi sur la graine ». Les
+    # quatre autres (profil étranger, les deux gardes de propriété d'`elaguer`,
+    # vivant non inscriptible) doivent rester bruyants, donc distinguables par
+    # le TYPE et non par le message.
+    with pytest.raises(tc.VerrouIndisponible, match="→"):
         tc.semer(str(graine), str(vivant))
     assert not vivant.exists()
 
@@ -401,16 +406,18 @@ def test_semer_sous_le_verrou_deja_tenu_leve_au_lieu_de_geler(graine, tmp_path):
     appelant qui tient déjà l'exclusif (contrat d'`elaguer`) puis appelle
     `semer` gèlerait en silence. Il doit lire une erreur."""
     vivant = str(tmp_path / "v")
-    with tc.verrou_profil(vivant, exclusif=True):
-        with pytest.raises(RuntimeError, match="→"):
+    with tc.verrou_profil(vivant, exclusif=True) as pris:
+        assert pris is True
+        with pytest.raises(tc.VerrouIndisponible, match="→"):
             tc.semer(str(graine), vivant)
 
 
 @pytest.mark.timeout(10)
 def test_profil_de_travail_sous_le_verrou_deja_tenu_leve(graine):
     vivant = tc.chemin_profil_vivant()
-    with tc.verrou_profil(vivant, exclusif=True):
-        with pytest.raises(RuntimeError, match="→"):
+    with tc.verrou_profil(vivant, exclusif=True) as pris:
+        assert pris is True
+        with pytest.raises(tc.VerrouIndisponible, match="→"):
             tc.profil_de_travail()
 
 
