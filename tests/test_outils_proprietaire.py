@@ -51,25 +51,37 @@ class _ContexteFactice:
         return None
 
 
+#: Un fichier que SEUL le vivant porte (la graine, elle, n'en a pas) : une page
+#: factice est « vivante » exactement quand le profil ouvert le porte. Le
+#: verdict dit donc QUEL profil on a jugé : le vivant, ou la graine.
+MARQUEUR = "renouvele-par-le-gardien"
+
+
 @pytest.fixture
 def graine_et_vivant(tmp_path):
-    """Une graine garnie de fichiers de session factices, et le chemin du vivant.
+    """Une graine garnie de fichiers de session factices, et le vivant semé
+    HORS de tout verrou (comme après un run précédent), portant `MARQUEUR`.
 
     Le vivant est celui de la fixture autouse du conftest (`tmp_path/vivant`).
+    Semé d'avance : un verrou tenu ensuite est alors la seule cause possible
+    d'un refus, pas un semis qui échouerait.
     """
     graine = tmp_path / "graine"
     for nom in FICHIERS:
         (graine / nom).write_bytes(b"x")
-    return graine, tc.chemin_profil_vivant()
+    vivant = tc.profil_de_travail()
+    assert vivant == tc.chemin_profil_vivant()
+    (tmp_path / "vivant" / MARQUEUR).write_bytes(b"x")
+    return graine, vivant
 
 
 @pytest.fixture
 def navigateur(monkeypatch):
     """Double le navigateur ; note chaque répertoire de profil qu'on lui ouvre.
 
-    Une page est « vivante » exactement quand le répertoire ouvert EST le
-    profil vivant : le verdict dépend donc de ce qu'on juge, pas d'un script.
-    Seule la copie ou l'ouverture directe passent par `_lancer`.
+    Une page est « vivante » exactement quand le profil ouvert porte
+    `MARQUEUR` : le verdict dépend donc de ce qu'on juge, pas d'un script.
+    Seules la copie et l'ouverture directe passent par `_lancer`.
     """
     ouvertures: list[dict] = []
 
@@ -84,7 +96,8 @@ def navigateur(monkeypatch):
         with tc.verrou_profil(vivant, exclusif=True, bloquant=False) as libre:
             verrou_tenu = not libre
         ouvertures.append({"dir": travail, "verrou_tenu": verrou_tenu})
-        return _ContexteFactice(vivante=(travail == vivant))
+        return _ContexteFactice(
+            vivante=os.path.exists(os.path.join(travail, MARQUEUR)))
 
     async def sans_furtif(_ctx):
         return None
@@ -97,18 +110,30 @@ def navigateur(monkeypatch):
     return ouvertures
 
 
-def _vivant_deja_seme():
-    """Sème le vivant HORS de tout verrou, comme le ferait un run précédent :
-    ainsi un verrou tenu ensuite est la seule cause possible d'un refus."""
-    assert tc.profil_de_travail() == tc.chemin_profil_vivant()
+@pytest.fixture
+def copie_en_attente(monkeypatch):
+    """Un événement levé quand `check_profil` ATTEND le verrou partagé pour copier
+    le vivant ; le vrai `_copier_sous_verrou` s'exécute ensuite."""
+    en_attente = threading.Event()
+    reel = tc._copier_sous_verrou
+
+    async def observe(profil, cible):
+        en_attente.set()
+        return await reel(profil, cible)
+
+    monkeypatch.setattr(tc, "_copier_sous_verrou", observe)
+    return en_attente
 
 
-def _main_borne(vivant, delai=10):
+def _main_pendant_verrou(vivant, *, exclusif, delai=10, relacher_apres=None):
     """Lance `check_profil.main()` PENDANT que ce test tient le verrou du vivant.
 
-    Dans un fil, avec un délai : un `check_profil` qui attendrait le verrou
-    figerait le test entier au lieu de le faire échouer. Le verrou est relâché
-    avant de conclure, pour que le fil pendu puisse finir.
+    Dans un fil, avec un délai : un `check_profil` qui attendrait ce verrou à tort
+    figerait le test entier au lieu de le faire échouer. `relacher_apres` est un
+    `Event` : on tient le verrou jusqu'à ce que `check_profil` y soit en attente
+    (et on constate alors qu'il n'a pas fini), puis on le relâche. Le verrou est
+    relâché dans tous les cas avant de conclure, pour que le fil pendu puisse finir.
+    Rend (fini, code, fini_avant_relachement).
     """
     fini = threading.Event()
     resultat = []
@@ -117,13 +142,20 @@ def _main_borne(vivant, delai=10):
         resultat.append(check_profil.main())
         fini.set()
 
-    with tc.verrou_profil(vivant, exclusif=True, bloquant=False) as pris:
+    avant = None
+    with tc.verrou_profil(vivant, exclusif=exclusif, bloquant=False) as pris:
         assert pris, "le test doit tenir le verrou comme le ferait le run"
         fil = threading.Thread(target=lancer, daemon=True)
         fil.start()
-        rendu = fini.wait(timeout=delai)
+        if relacher_apres is not None:
+            assert relacher_apres.wait(timeout=delai), \
+                "check_profil n'a pas atteint la copie sous verrou partagé"
+            avant = fini.wait(timeout=0.5)
+        else:
+            avant = fini.wait(timeout=delai)
+    rendu = fini.wait(timeout=delai)
     fil.join(timeout=delai)
-    return rendu, (resultat[0] if resultat else None)
+    return rendu, (resultat[0] if resultat else None), avant
 
 
 def test_check_profil_juge_le_profil_vivant(graine_et_vivant, navigateur,
@@ -152,13 +184,17 @@ def test_check_profil_ouvre_directement_quand_le_verrou_est_libre(
 
 
 def test_check_profil_se_rabat_sur_une_copie_si_un_run_tient_le_verrou(
-        graine_et_vivant, navigateur, capsys):
+        graine_et_vivant, navigateur, copie_en_attente, capsys):
+    """Une sonde de frontière tient l'EXCLUSIF : on attend le partagé, comme un
+    worker, et on juge une copie du VIVANT — pas de la graine, qui peut avoir
+    expiré ce matin pendant que le gardien entretient le vivant."""
     graine, vivant = graine_et_vivant
-    _vivant_deja_seme()
     avant = sorted(os.listdir(graine))
-    rendu, code = _main_borne(vivant)
-    assert rendu, "check_profil a attendu le verrou au lieu de se rabattre"
+    rendu, code, fini_avant = _main_pendant_verrou(
+        vivant, exclusif=True, relacher_apres=copie_en_attente)
     sortie = capsys.readouterr().out
+    assert rendu, "check_profil ne s'est jamais terminé"
+    assert not fini_avant, "il devait ATTENDRE le verrou, pas répondre à côté"
     # L'autre garde n'a PAS parlé : c'est bien le verrou du vivant, et non un
     # semis refusé, qui a déclenché le repli.
     assert "semis refusé" not in sortie, sortie
@@ -168,18 +204,43 @@ def test_check_profil_se_rabat_sur_une_copie_si_un_run_tient_le_verrou(
         "une copie jetable, ni le vivant tenu par le run ni la graine"
     assert not os.path.exists(ouverture["dir"]), "la copie est jetée"
     assert sorted(os.listdir(graine)) == avant, "la graine reste en lecture seule"
-    assert "copie" in sortie, "il doit DIRE qu'il n'a pas renouvelé"
-    assert "renouvelé" in sortie
-    # La copie n'est pas le vivant : la page factice y est « expirée ».
-    assert code == 1
+    assert "COPIE du profil vivant" in sortie, "il doit DIRE ce qu'il a jugé"
+    assert "Rien ne sera renouvelé" in sortie
+    assert "~48 s" in sortie, "et dire qu'il attend"
+    # La copie porte le marqueur du vivant : verdict vivant, donc succès. Une
+    # copie de la graine, sans marqueur, donnerait « EXPIRÉE » et 1.
+    assert code == 0, sortie
 
 
-def test_check_profil_ne_bloque_jamais_sur_le_verrou(graine_et_vivant,
-                                                     navigateur):
+def test_check_profil_ne_gele_pas_les_workers_d_un_run(graine_et_vivant,
+                                                      navigateur):
+    """Les workers tiennent le verrou PARTAGÉ. `check_profil` n'en demande jamais
+    l'exclusif en bloquant : il se rabat et copie, sans attendre quiconque."""
     graine, vivant = graine_et_vivant
-    _vivant_deja_seme()
-    rendu, _ = _main_borne(vivant)
-    assert rendu, "check_profil attend le verrou d'un run : il gèlerait ses workers"
+    _, code, fini_avant = _main_pendant_verrou(vivant, exclusif=False)
+    # `fini_avant` : terminé TANT QUE les workers tiennent leur partagé. Lu
+    # après le relâchement, un check_profil bloqué paraîtrait avoir fini.
+    assert fini_avant, "check_profil attend le verrou d'un run : il gèlerait ses workers"
+    assert code == 0
+    (ouverture,) = navigateur
+    assert ouverture["dir"] != vivant
+
+
+def test_check_profil_sans_vivant_utilisable_nomme_le_remede_sans_retomber_sur_la_graine(
+        tmp_path, navigateur, capsys):
+    """Vivant absent, verrou tenu : le semis est refusé, et il n'y a rien à
+    copier. On ne juge PAS la graine à la place : le résolveur nomme son remède."""
+    graine = tmp_path / "graine"
+    for nom in FICHIERS:
+        (graine / nom).write_bytes(b"x")
+    vivant = tc.chemin_profil_vivant()
+    assert not os.path.exists(vivant)
+    _, code, fini_avant = _main_pendant_verrou(vivant, exclusif=True)
+    sortie = capsys.readouterr().out
+    assert fini_avant, "il ne doit pas attendre un verrou pour rien"
+    assert code == 1
+    assert "relance un run" in sortie, sortie
+    assert navigateur == [], "aucun profil ouvert, la graine encore moins"
 
 
 def test_check_profil_ne_recharge_pas_google_si_la_mesure_echoue_apres_l_ouverture(
@@ -199,20 +260,45 @@ def test_check_profil_ne_recharge_pas_google_si_la_mesure_echoue_apres_l_ouvertu
         "le profil a été rouvert (copie) après une mesure déjà commencée"
 
 
-def test_copier_profil_dit_que_le_vivant_sera_re_derive(monkeypatch, capsys):
-    """Sans cette ligne, le propriétaire recopie sa session et ne comprend
-    pas pourquoi rien ne change."""
-    # Les chemins réels sont déjà détournés par le conftest : on vérifie, on
-    # ne le suppose pas, avant d'écrire quoi que ce soit.
+def _copier_en_sandbox(monkeypatch, capsys):
+    """Lance `copier_profil.main()` sous tmp (le conftest a détourné SOURCE et
+    CIBLE ; on le vérifie avant d'écrire quoi que ce soit)."""
     assert str(copier_profil.CIBLE).startswith(str(copier_profil.SOURCE.parent))
     assert ".mozilla" not in str(copier_profil.SOURCE)
     copier_profil.SOURCE.mkdir()
     for nom in FICHIERS:
         (copier_profil.SOURCE / nom).write_bytes(b"")
     monkeypatch.setattr(copier_profil, "_firefox_tourne", lambda: False)
-
     assert copier_profil.main() == 0
-    sortie = capsys.readouterr().out
+    return capsys.readouterr().out
 
+
+def test_copier_profil_dit_que_le_vivant_sera_re_derive(monkeypatch, capsys):
+    """Sans cette ligne, le propriétaire recopie sa session et ne comprend
+    pas pourquoi rien ne change."""
+    monkeypatch.setenv(tc.PROFIL_ENV, str(copier_profil.CIBLE))
+    sortie = _copier_en_sandbox(monkeypatch, capsys)
     assert tc.chemin_profil_vivant() in sortie
     assert "frontière" in sortie, "il doit dire QUAND, sans quoi rien ne change"
+    assert "PAS" not in sortie, "variable concordante : aucune alerte"
+
+
+def test_copier_profil_ne_promet_rien_si_la_variable_est_absente(monkeypatch,
+                                                                capsys):
+    monkeypatch.delenv(tc.PROFIL_ENV, raising=False)
+    sortie = _copier_en_sandbox(monkeypatch, capsys)
+    assert tc.PROFIL_ENV in sortie and "n'est pas défini" in sortie
+    assert f"export {tc.PROFIL_ENV}={copier_profil.CIBLE}" in sortie, \
+        "le remède"
+    assert "sera re-dérivé" not in sortie, "il ne doit pas promettre un effet"
+
+
+def test_copier_profil_ne_promet_rien_si_la_variable_designe_un_autre_chemin(
+        monkeypatch, capsys, tmp_path):
+    ailleurs = tmp_path / "ailleurs"
+    monkeypatch.setenv(tc.PROFIL_ENV, str(ailleurs))
+    sortie = _copier_en_sandbox(monkeypatch, capsys)
+    assert str(ailleurs) in sortie and "ne lira PAS" in sortie
+    assert f"pointe {tc.PROFIL_ENV} sur {copier_profil.CIBLE}" in sortie, \
+        "le remède"
+    assert "sera re-dérivé" not in sortie, "il ne doit pas promettre un effet"

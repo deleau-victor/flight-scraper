@@ -22,7 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from scrapers.transport_connecte import chemin_profil_vivant
+from scrapers.transport_connecte import PROFIL_ENV, chemin_profil_vivant
 
 #: Les sept fichiers qui portent la session. Liste établie le
 #: 2026-10-10 : c'est le minimum qui rend les 13 vendeurs, et rien de
@@ -69,6 +69,32 @@ def _firefox_tourne() -> bool:
                           capture_output=True).returncode == 0
 
 
+def _dire_ce_que_le_run_fera_de_cette_copie() -> None:
+    """Le run n'ouvre plus cette copie : il ouvre le profil vivant, qui n'en est
+    re-dérivé qu'à la frontière suivante (règle de fraîcheur, qui couvre aussi
+    une graine arrivée par rsync). Sans cette ligne le propriétaire recopie sa
+    session et ne comprend pas pourquoi rien ne change.
+
+    Et seulement si le scraper LIT cette copie : `PROFIL_ENV` peut désigner un
+    autre répertoire, et affirmer un re-dérivé qui n'arrivera jamais ferait
+    attendre un effet pour rien. `realpath` des deux côtés, comme partout.
+    """
+    lu = os.environ.get(PROFIL_ENV)
+    if not lu:
+        print(f"  ⚠️  {PROFIL_ENV} n'est pas défini : le scraper ne lira PAS "
+              f"cette copie, et le profil vivant ne sera pas re-dérivé.\n"
+              f"  → export {PROFIL_ENV}={CIBLE}")
+    elif os.path.realpath(lu) != os.path.realpath(CIBLE):
+        print(f"  ⚠️  {PROFIL_ENV} désigne {lu}, pas {CIBLE} : le scraper ne "
+              f"lira PAS cette copie, et le profil vivant ne sera pas "
+              f"re-dérivé.\n"
+              f"  → pointe {PROFIL_ENV} sur {CIBLE}, ou recopie vers {lu}.")
+    else:
+        print(f"  → le profil vivant ({chemin_profil_vivant()}) sera re-dérivé "
+              f"de cette copie à la prochaine frontière de phase d'un run, pas "
+              f"tout de suite ; `check_profil` le fait aussi, hors run.")
+
+
 def main() -> int:
     if not SOURCE.is_dir():
         print(f"profil source introuvable : {SOURCE}")
@@ -91,13 +117,7 @@ def main() -> int:
             shutil.copy2(src, CIBLE / nom)
             copies += 1
     print(f"  ✓ {copies} fichier(s) copié(s) vers {CIBLE}")
-    # Le run n'ouvre plus cette copie : il ouvre le profil vivant, qui n'en est
-    # re-dérivé qu'à la frontière suivante (règle de fraîcheur, qui couvre aussi
-    # une graine arrivée par rsync). Sans cette ligne le propriétaire recopie sa
-    # session et ne comprend pas pourquoi rien ne change.
-    print(f"  → le profil vivant ({chemin_profil_vivant()}) sera re-dérivé de "
-          f"cette copie à la prochaine frontière de phase d'un run, pas "
-          f"tout de suite ; `check_profil` le fait aussi, hors run.")
+    _dire_ce_que_le_run_fera_de_cette_copie()
     print("  → vérifie : uv run python check_profil.py --panneau")
     return 0
 

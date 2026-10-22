@@ -19,8 +19,8 @@ que **le scraper ne lit jamais**. Le run lit le PROFIL VIVANT
 (`FLIGHT_SCRAPER_LIVE_PROFILE`), dérivé de la graine désignée par
 `FLIGHT_SCRAPER_FIREFOX_PROFILE`. C'est le vivant qu'on juge, ouvert
 directement sous verrou exclusif non bloquant : hors run, ce script est donc
-une passe de gardien à la main. Si un run tient le verrou, il se rabat sur une
-copie de la graine et le dit.
+une passe de gardien à la main. Si un run tient le verrou, il attend, copie le
+vivant sous verrou partagé et le dit.
 
     uv run python check_profil.py              # session seule
     uv run python check_profil.py --panneau    # + compte de vendeurs,
@@ -174,20 +174,26 @@ async def _mesurer(ctx, legs=None) -> Verdict:
     return juger(url_session, webdriver=automatise, vendeurs=vendeurs)
 
 
-async def _sonder_sur_copie(graine: str, legs=None) -> Verdict:
-    """Le repli : une copie jetable de la GRAINE, jamais le vivant.
+async def _sonder_sur_copie(vivant: str, legs=None) -> Verdict:
+    """Le repli : une copie jetable du profil VIVANT, prise sous verrou PARTAGÉ.
 
-    Ni verrou ni attente : on n'ouvre ce chemin que parce qu'un autre processus
-    tient le vivant, et lui prendre un verrou, même partagé, gèlerait ses
-    workers ou nous gèlerait derrière sa passe.
+    La graine ne convient pas : elle peut avoir expiré ce matin pendant que le
+    gardien entretient le vivant depuis des heures, et le verdict dirait
+    « EXPIRÉE » d'un run qui obtient ses prix d'agence. Le propriétaire se
+    reconnecterait pour rien. On attend donc le verrou (bloquant, jusqu'à ~48 s :
+    la passe d'une sonde de frontière), exactement comme un worker : pour un
+    outil lancé à la main, attendre pour une réponse vraie vaut mieux que
+    répondre tout de suite à côté. Partagé et non exclusif : jamais on ne gèle
+    les workers du run, qui tiennent le leur en même temps que nous.
     """
     from playwright.async_api import async_playwright
 
-    from scrapers.booking_panel import _copie_de_travail
-    from scrapers.transport_connecte import _appliquer_furtif, _lancer
+    from scrapers.transport_connecte import (
+        _appliquer_furtif, _copier_sous_verrou, _lancer,
+    )
 
     with tempfile.TemporaryDirectory() as travail:
-        copie = _copie_de_travail(graine, os.path.join(travail, "profil"))
+        copie = await _copier_sous_verrou(vivant, os.path.join(travail, "profil"))
         async with async_playwright() as pw:
             ctx = await _lancer(pw, copie)
             try:
@@ -197,21 +203,21 @@ async def _sonder_sur_copie(graine: str, legs=None) -> Verdict:
                 await ctx.close()
 
 
-async def _sonder(graine: str, legs=None) -> Verdict:
-    """Juge le profil VIVANT, ouvert directement ; la graine seulement en repli.
+async def _sonder(legs=None) -> Verdict:
+    """Juge le profil VIVANT, le même que le run, et dit comment.
 
-    Le run n'ouvre plus la graine : un vert sur elle ne prédirait plus la
-    session du run, et un rouge pourrait contredire un vivant bien portant.
-    `contexte_vivant` est la passe du gardien (semis si la graine est plus
-    fraîche, verrou exclusif NON bloquant, élagage) : hors run, lancer ce
-    script en est une, à la main.
-
-    Si un run tient le verrou, on se rabat sur une copie de la graine et on le
-    DIT : ce verdict ne concerne alors que la graine, et ne renouvelle rien.
-    On n'attend jamais le verrou, cela gèlerait les workers du run.
+    Trois cas, nommés dans la sortie :
+    - exclusif libre : ouverture directe (`contexte_vivant`, la passe du
+      gardien : semis si la graine est plus fraîche, élagage). Hors run, lancer
+      ce script en est une, à la main : seul cas où quelque chose est renouvelé ;
+    - exclusif tenu (une sonde de frontière, ou un semis) : copie du vivant sous
+      verrou partagé bloquant, verdict vrai, rien de renouvelé ;
+    - vivant absent ou incomplet : `profil_de_travail_sans_semis` lève et nomme
+      son remède. On ne retombe PAS sur la graine, qui ne prédit pas le run.
     """
     from scrapers.transport_connecte import (
         VerrouIndisponible, chemin_profil_vivant, contexte_vivant,
+        profil_de_travail_sans_semis,
     )
 
     ouvert = False
@@ -224,11 +230,14 @@ async def _sonder(graine: str, legs=None) -> Verdict:
     except VerrouIndisponible as raison:
         if ouvert:
             raise
+        # Résolu HORS de tout verrou (contrat), et avant de parler : si le
+        # vivant manque, c'est le remède du résolveur qu'on veut lire.
+        vivant = profil_de_travail_sans_semis()
         print(f"  ⚠️  {raison}\n"
-              f"  jugé : une COPIE de la graine, pas le profil vivant — "
-              f"rien n'a été renouvelé, et ce verdict ne prédit pas la "
-              f"session du run en cours.")
-    return await _sonder_sur_copie(graine, legs)
+              f"  jugé : une COPIE du profil vivant {vivant}, prise sous verrou "
+              f"partagé — j'attends la fin de la passe en cours (jusqu'à ~48 s). "
+              f"Rien ne sera renouvelé ; le verdict reste celui du vivant.")
+    return await _sonder_sur_copie(vivant, legs)
 
 
 def main() -> int:
@@ -255,7 +264,7 @@ def main() -> int:
                   "le compte de vendeurs ne sera pas mesuré.")
 
     try:
-        verdict = asyncio.run(_sonder(profil, legs))
+        verdict = asyncio.run(_sonder(legs))
     except RuntimeError as erreur:
         # Chemin vivant inutilisable : erreur de configuration, son message
         # porte déjà le remède.
