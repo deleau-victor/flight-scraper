@@ -333,6 +333,92 @@ async def test_le_ressemis_coute_une_sonde_de_plus_et_elle_est_comptee(
     assert charge.chargements() == avant + 1
 
 
+async def test_un_ressemis_depuis_une_graine_deja_sterile_ne_se_repete_pas(
+        monkeypatch, graine):
+    """Le ressemis de la PREMIÈRE frontière est démontrablement sans effet, et
+    la répétition coûte des chargements.
+
+    `profil_de_travail` vient de dériver le vivant de la graine, la sonde trouve
+    CETTE session morte, et le code ressème depuis la MÊME graine inchangée
+    avant de re-sonder : la copie ne peut pas changer le verdict. Le vrai coût
+    est la généralisation — dans un run dont la graine a expiré, CHAQUE
+    frontière payait deux sondes, jusqu'à ~14 chargements de plus face au budget
+    de 250 (`charge.BUDGET_PAR_RUN`), le seul dispositif qui ait vu venir le
+    bridage du 2026-10-18. « Une sonde de plus, assumée et bornée » n'a pas de
+    borne quand sa condition est vraie à toutes les frontières.
+
+    Ce qui RESTE : le premier verdict mort ressème toujours, parce que c'est le
+    remède au profil déchiré que la table des risques prescrit. Ce qui part est
+    la répétition, qui ne peut rien guérir — après un ressemis, le vivant EST la
+    graine.
+    """
+    evenements = []
+    modes = _sondes(monkeypatch, MORTE, evenements=evenements)
+    semis = _mouchard_semis(monkeypatch, evenements)
+
+    assert await ffp.controler_session("les tronçons") == prix.COMPAGNIE
+    assert len(semis) == 1, (
+        "la première mort doit ressemer : c'est le remède au profil déchiré")
+    assert modes == [True, True]
+
+    assert await ffp.controler_session("la recherche Google") == prix.COMPAGNIE
+
+    assert len(semis) == 1, (
+        "la deuxième frontière a ressemé depuis la MÊME graine inchangée, dont "
+        "la sonde vient de constater la session morte")
+    assert modes == [True, True, True], (
+        "une sonde de plus qui ne peut rien changer, sur un compte bridé")
+    assert evenements == ["sonde", "semis", "sonde", "sonde"]
+    assert _journal()[-1]["verdict"] == prix.COMPAGNIE, (
+        "le verdict constaté doit être noté, ressemis ou pas")
+
+
+async def test_une_graine_retouchee_redonne_droit_au_ressemis(
+        monkeypatch, graine):
+    """La stérilité porte sur UNE graine, pas sur le run : quand le
+    propriétaire se reconnecte et recopie, c'est une autre session, donc un
+    autre essai. Sans cela, le remède resterait fermé jusqu'à la fin du run
+    alors que la cause vient d'être corrigée."""
+    modes = _sondes(monkeypatch, MORTE, MORTE, MORTE, VIVANTE)
+    semis = _mouchard_semis(monkeypatch)
+
+    assert await ffp.controler_session("les tronçons") == prix.COMPAGNIE
+    assert len(semis) == 1
+
+    avant = tc.fraicheur_graine(str(graine))
+    (graine / "prefs.js").write_text("// la session recopiée à la main\n")
+    assert tc.fraicheur_graine(str(graine)) > avant, (
+        "la graine n'a pas bougé : ce test ne teste rien")
+
+    assert await ffp.controler_session("la recherche Google") == prix.OTA
+
+    assert len(semis) == 2, "une graine neuve n'a pas redonné droit au ressemis"
+    assert modes == [True, True, True, True]
+
+
+async def test_un_ressemis_reussi_rouvre_le_droit_au_remede(monkeypatch, graine):
+    """La stérilité se retient sur un ÉCHEC et s'oublie sur une réussite.
+
+    Un ressemis qui a rendu la session vivante ne dit rien de la mort suivante :
+    Firefox a écrit dans le vivant depuis, et c'est précisément le cas que la
+    table des risques couvre (« Firefox meurt en cours d'écriture → profil
+    déchiré → remède : ressemis »). Le garder fermé pour tout le reste du run
+    retirerait le seul effet que ce correctif promettait de préserver.
+    """
+    modes = _sondes(monkeypatch, MORTE, VIVANTE, MORTE, VIVANTE)
+    semis = _mouchard_semis(monkeypatch)
+
+    assert await ffp.controler_session("les tronçons") == prix.OTA
+    assert len(semis) == 1
+
+    assert await ffp.controler_session("la recherche Google") == prix.OTA
+
+    assert len(semis) == 2, (
+        "un ressemis RÉUSSI a fermé le remède du profil déchiré pour la suite "
+        "du run")
+    assert modes == [True, True, True, True]
+
+
 # ---------- le verrou pris : la graine, jamais `compagnie` ----------
 
 @pytest.mark.timeout(10)

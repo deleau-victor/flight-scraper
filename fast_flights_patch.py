@@ -26,9 +26,9 @@ import fast_flights.flights_impl as fl_impl
 
 from scrapers import journal_session, prix
 from scrapers.transport_connecte import (
-    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV,
-    VerrouIndisponible, chemin_profil_vivant, contexte_connecte,
-    contexte_vivant, graine_plus_fraiche, profil_de_travail_sans_semis,
+    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, VerrouIndisponible,
+    chemin_profil_vivant, contexte_connecte, contexte_vivant, fraicheur_graine,
+    graine_plus_fraiche, profil_de_travail_sans_semis,
     raison_profil_inutilisable, semer, semis_incomplet, verrou_profil_async,
 )
 
@@ -345,6 +345,58 @@ async def _attendre_le_verrou_du_vivant(vivant: str) -> bool:
         return pris
 
 
+#: La fraîcheur de la graine depuis laquelle un ressemis a DÉJÀ été fait sans
+#: rendre la session vivante, ou `None`. État de PROCESS, remis à zéro entre
+#: deux tests par la fixture autouse de `tests/conftest.py` — sans quoi la suite
+#: deviendrait verte par ORDRE DE COLLECTE, ce qui est arrivé pour de vrai ici.
+_ressemis_sterile: int | None = None
+
+
+def _ressemis_utile(graine: str) -> bool:
+    """Faux si un ressemis depuis CETTE graine a déjà échoué à rendre la session
+    vivante : la copie ne peut plus rien changer, et elle coûte une sonde.
+
+    LE RESSEMIS DE LA PREMIÈRE FRONTIÈRE EST SANS EFFET, mesuré à la revue de
+    branche : `profil_de_travail` vient de dériver le vivant de la graine, la
+    sonde trouve CETTE session morte, et l'on ressème depuis la MÊME graine
+    inchangée avant de re-sonder. Le vrai coût est la généralisation — dans un
+    run dont la graine a expiré, CHAQUE frontière payait deux sondes, jusqu'à
+    ~14 chargements de plus face au budget de 250 (`charge.BUDGET_PAR_RUN`), le
+    seul dispositif qui ait vu venir le bridage du 2026-10-18. La spec chiffrait
+    l'exception comme « UNE sonde de plus, et seulement quand une session
+    meurt » : « assumée et bornée » n'a pas de borne quand la condition est
+    vraie à toutes les frontières. C'est un défaut du raisonnement de la spec
+    autant que du code.
+
+    CE QUI RESTE : le premier verdict mort ressème toujours. C'est le remède au
+    profil déchiré que la table des risques prescrit — un vivant qu'un Firefox
+    mort en cours d'écriture a déchiré guérit par une copie neuve, même depuis
+    une graine inchangée. Ce qui part est la RÉPÉTITION, qui ne peut rien
+    guérir : après un ressemis, le vivant EST la graine.
+
+    Une graine retouchée (le propriétaire s'est reconnecté et a recopié) redonne
+    droit au ressemis : autre session, autre essai. Un `stat`, aucun contenu lu.
+    """
+    try:
+        return fraicheur_graine(graine) != _ressemis_sterile
+    except OSError:
+        # Graine illisible : on laisse le ressemis tenter et DIRE sa panne,
+        # plutôt que de le sauter sur une comparaison qu'on n'a pas pu faire.
+        return True
+
+
+def _retenir_le_ressemis(graine: str, issue: str) -> None:
+    """Retient la graine dont le ressemis vient d'échouer — ou oublie la
+    précédente quand il a réussi : une session redevenue vivante rouvre le droit
+    au remède du déchirement pour le reste du run."""
+    global _ressemis_sterile
+    try:
+        _ressemis_sterile = (None if issue == _VIVANTE
+                             else fraicheur_graine(graine))
+    except OSError:
+        _ressemis_sterile = None
+
+
 async def _passe_de_frontiere(phase: str, graine: str) -> str:
     """Une passe sur le profil VIVANT : sonde, ressemis si la session est
     CONSTATÉE morte, re-sonde, notation. Rend le régime.
@@ -357,7 +409,7 @@ async def _passe_de_frontiere(phase: str, graine: str) -> str:
     appartient à l'appelant, qui est le seul à savoir si le vivant est à jour.
     """
     issue, detail = await _constater_session(graine, gardien=True)
-    if issue == _MORTE:
+    if issue == _MORTE and _ressemis_utile(graine):
         try:
             semer(graine, chemin_profil_vivant())
         except (VerrouIndisponible, OSError) as refus:
@@ -389,6 +441,11 @@ async def _passe_de_frontiere(phase: str, graine: str) -> str:
                 phase, issue, f"{detail} ; ressemis impossible : {refus}",
                 profil_juge="vivant")
         issue, detail = await _constater_session(graine, gardien=True)
+        # APRÈS la re-sonde, et jamais avant : ce qu'on retient est le RÉSULTAT
+        # du ressemis, pas le fait de l'avoir tenté. Un ressemis qui n'a pas eu
+        # lieu (verrou, disque) ne retient rien et sera retenté : il n'a rien
+        # copié, donc rien ne dit qu'il serait vain.
+        _retenir_le_ressemis(graine, issue)
     return _noter_frontiere(phase, issue, detail, profil_juge="vivant")
 
 

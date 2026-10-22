@@ -111,6 +111,10 @@ def _regime_sans_navigateur(monkeypatch, tmp_path):
     monkeypatch.setattr(fast_flights_patch, "_sonder_session", vivante)
     monkeypatch.setattr(fast_flights_patch, "_regime", None)
     monkeypatch.setattr(fast_flights_patch, "_basculements", 0)
+    # La graine dont un ressemis s'est déjà révélé vain : état de PROCESS, donc
+    # un test qui la retient ferait sauter le ressemis des suivants et la suite
+    # deviendrait verte par ordre de collecte.
+    monkeypatch.setattr(fast_flights_patch, "_ressemis_sterile", None)
     monkeypatch.setattr(prix, "_origine_courante", prix.COMPAGNIE)
 
 
