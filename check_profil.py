@@ -190,7 +190,7 @@ async def _sonder_sur_copie(vivant: str, legs=None) -> Verdict:
         return await _mesurer(ctx, legs)
 
 
-async def _sonder(legs=None) -> Verdict:
+async def _sonder(legs=None) -> Verdict | None:
     """Juge le profil VIVANT, le même que le run, et dit comment.
 
     Trois cas, nommés dans la sortie :
@@ -202,10 +202,10 @@ async def _sonder(legs=None) -> Verdict:
     - vivant absent ou incomplet : `profil_de_travail_sans_semis` lève et nomme
       son remède. On ne retombe PAS sur la graine, qui ne prédit pas le run.
 
-    On ne réémet pas le message de `VerrouIndisponible` : il est écrit pour la
-    sonde de frontière, dont le repli copie la GRAINE et qui renvoie vers « un
-    check_profil lancé à la main » — ici l'outil lui-même. Une exception
-    prescrit ce que son appelant fait ; chaque appelant dit donc le sien.
+    Le message de `VerrouIndisponible` est neutre : il dit la cause et son remède,
+    pas ce que l'appelant fait. On l'imprime donc tel quel, puis on dit ce que
+    CE repli fait. Rend `None` quand le verrou est impossible à créer : il n'y a
+    alors ni verdict ni repli, seulement le remède déjà imprimé.
     """
     from scrapers.transport_connecte import (
         VerrouIndisponible, chemin_profil_vivant, contexte_vivant,
@@ -220,9 +220,15 @@ async def _sonder(legs=None) -> Verdict:
                   f"directement (passe de gardien à la main : entretenu, élagué, "
                   f"resemé si la graine était plus fraîche).")
             return await _mesurer(ctx, legs)
-    except VerrouIndisponible:
+    except VerrouIndisponible as refus:
         if ouvert:
             raise
+        if not refus.tenu:
+            # Verrou IMPOSSIBLE À CRÉER, pas tenu : personne n'est à attendre, et
+            # la copie sous partagé passerait par le même fichier et échouerait.
+            # On dit la cause et son remède, sans jouer la comédie du repli.
+            print(f"  {refus}")
+            return None
         # Résolu HORS de tout verrou (contrat), et avant de parler : si le
         # vivant manque, c'est le remède du résolveur qu'on veut lire.
         vivant = profil_de_travail_sans_semis()
@@ -235,9 +241,7 @@ async def _sonder(legs=None) -> Verdict:
         # second `goto` 30 s, attente de panneau 15 s), plus le lancement de
         # Firefox et l'élagage. Annoncer ~48 s seulement serait faux de trente
         # secondes pour le second cas.
-        print(f"  ⚠️  le verrou exclusif du profil vivant {vivant} est tenu par "
-              f"un autre processus (une sonde de frontière du run, ou un autre "
-              f"`check_profil`).\n"
+        print(f"  ⚠️  {refus}\n"
               f"  jugé : une COPIE du profil vivant, prise sous verrou partagé — "
               f"j'attends la fin de la passe en cours : ~48 s pour une sonde de "
               f"frontière, jusqu'à ~78 s pour un `check_profil --panneau`. "
@@ -271,6 +275,8 @@ def main() -> int:
 
     try:
         verdict = asyncio.run(_sonder(legs))
+        if verdict is None:
+            return 1
     except RuntimeError as erreur:
         # Chemin vivant inutilisable : erreur de configuration, son message
         # porte déjà le remède.

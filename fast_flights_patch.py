@@ -379,8 +379,11 @@ async def controler_session(phase: str) -> str:
         # ne part pas d'une autre session, puisque la graine est la seule chose
         # dont on sème. Le verdict porte donc sur la graine, et c'est
         # exactement ce que la colonne `profil_juge` consigne.
-        print(f"ℹ️  Session contrôlée sur une copie de la GRAINE avant "
-              f"{phase} : {refus}")
+        # Le message du leveur est neutre : c'est ICI qu'on dit ce que CE repli
+        # fait, et que son verdict ne parle que de la graine.
+        print(f"ℹ️  {refus}\n"
+              f"   Session contrôlée sur une copie de la GRAINE avant {phase} : "
+              f"ce verdict ne concerne que la graine.")
         issue, detail = await _constater_session(graine, gardien=False)
         return _noter_frontiere(phase, issue, detail, profil_juge="graine")
     return _noter_frontiere(phase, issue, detail, profil_juge="vivant")

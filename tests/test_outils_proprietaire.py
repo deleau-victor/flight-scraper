@@ -222,11 +222,14 @@ def test_check_profil_se_rabat_sur_une_copie_si_un_run_tient_le_verrou(
         lignes.append((" ".join(map(str, a)), k.get("flush", False)))
         vrai_print(*a, **k)
 
-    monkeypatch.setattr("builtins.print", print_observe)
-    rendu, code, _ = _main_pendant_verrou(
-        vivant, exclusif=True, relacher_apres=en_attente, journal=journal,
-        terminee=terminee)
-    monkeypatch.undo()
+    # `context()` et NON `undo()` : `undo` défait TOUTES les doublures du test,
+    # celles du navigateur comprises. Un fil resté pendu après le relâchement
+    # atteindrait alors le vrai Playwright, donc un vrai compte Google.
+    with monkeypatch.context() as local:
+        local.setattr("builtins.print", print_observe)
+        rendu, code, _ = _main_pendant_verrou(
+            vivant, exclusif=True, relacher_apres=en_attente, journal=journal,
+            terminee=terminee)
     sortie = capsys.readouterr().out
     assert rendu, "check_profil ne s'est jamais terminé"
     assert journal == ["attente", "relachement", "copie terminee"], \
@@ -242,7 +245,8 @@ def test_check_profil_se_rabat_sur_une_copie_si_un_run_tient_le_verrou(
     # prescrit un repli sur la graine et d'attendre « un check_profil », qui est
     # ici l'outil lui-même. Le réémettre contredirait le verdict à une ligne.
     assert "ne concerne que la graine" not in sortie, sortie
-    assert "check_profil lancé à la main" not in sortie, sortie
+    assert "se rabat" not in sortie, "le leveur ne prescrit pas le repli : " + sortie
+    assert "déjà tenu" in sortie, "la cause, dite par le leveur : " + sortie
     # Les DEUX fenêtres d'attente, pas un seul ordre de grandeur.
     assert "~48 s" in sortie and "~78 s" in sortie, sortie
     attente = [(t, f) for t, f in lignes if "j'attends" in t]
@@ -266,6 +270,49 @@ def test_le_repli_compte_son_chargement_de_page(graine_et_vivant, navigateur,
     _main_pendant_verrou(vivant, exclusif=True, relacher_apres=en_attente,
                          journal=journal, terminee=terminee)
     assert comptes == [1]
+
+
+async def test_le_refus_du_verrou_dit_ce_qui_s_est_passe_pas_ce_que_l_appelant_fait(
+        graine_et_vivant):
+    """Un message de leveur qui parle au nom d'UN appelant ment chez les autres :
+    `check_profil` copie le vivant, la sonde de frontière copie la graine."""
+    graine, vivant = graine_et_vivant
+    with tc.verrou_profil(vivant, exclusif=True) as pris:
+        assert pris
+        with pytest.raises(tc.VerrouIndisponible) as capture:
+            async with tc.contexte_vivant():
+                pass
+    assert capture.value.tenu is True
+    texte = str(capture.value)
+    assert "déjà tenu" in texte and "→" in texte
+    assert "se rabat" not in texte and "ne concerne que la graine" not in texte
+
+
+async def test_un_verrou_increable_se_dit_autrement_qu_un_verrou_tenu(
+        graine_et_vivant):
+    graine, vivant = graine_et_vivant
+    os.remove(vivant + ".verrou")
+    os.mkdir(vivant + ".verrou")   # un répertoire là où il faut un fichier
+    with pytest.raises(tc.VerrouIndisponible) as capture:
+        async with tc.contexte_vivant():
+            pass
+    assert capture.value.tenu is False
+    assert "impossible à créer" in str(capture.value)
+
+
+def test_check_profil_ne_pretend_pas_qu_un_verrou_increable_est_tenu(
+        graine_et_vivant, navigateur, capsys):
+    """Un verrou impossible à CRÉER n'est tenu par personne : annoncer « tenu par
+    un autre processus » et attendre serait faux, et la copie sous partagé
+    échouerait pour la même raison. Il faut le remède de la cause réelle."""
+    graine, vivant = graine_et_vivant
+    os.remove(vivant + ".verrou")
+    os.mkdir(vivant + ".verrou")
+    assert check_profil.main() == 1
+    sortie = capsys.readouterr().out
+    assert "impossible à créer" in sortie and "t'appartient" in sortie, sortie
+    assert "déjà tenu" not in sortie and "j'attends" not in sortie, sortie
+    assert navigateur == [], "rien ouvert, ni vivant ni copie"
 
 
 def test_check_profil_ne_gele_pas_les_workers_d_un_run(graine_et_vivant,

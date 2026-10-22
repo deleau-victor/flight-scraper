@@ -138,8 +138,16 @@ async def verrou_profil_async(chemin: str, *, exclusif: bool,
 class VerrouIndisponible(RuntimeError):
     """Le verrou exclusif du profil vivant n'est ni prenable ni créable.
 
-    Le SEUL refus du cycle de vie du profil vivant qui veuille dire « rabats-toi
-    sur une copie de la graine », et c'est pourquoi il a son type. Les autres
+    Le SEUL refus du cycle de vie du profil vivant qui soit une indisponibilité
+    PASSAGÈRE plutôt qu'une erreur de configuration, et c'est pourquoi il a son
+    type : l'appelant a un repli, et chacun a le sien (la sonde de frontière
+    copie la graine, `check_profil` copie le vivant sous verrou partagé). Le
+    message dit donc CE QUI S'EST PASSÉ et le remède de sa cause, jamais ce que
+    l'appelant doit faire : un leveur qui parle au nom d'un appelant ment chez
+    les autres. `tenu` distingue les deux causes — verrou tenu par un autre
+    processus (`True`, un repli qui attend ou copie a un sens) ou fichier de
+    verrou impossible à créer (`False`, personne ne le tient, et tout repli qui
+    passerait par ce même fichier échouerait pareillement). Les autres
     (profil étranger, vivant non inscriptible, les deux gardes de propriété
     d'`elaguer`) lèvent un `RuntimeError` nu : ce sont des erreurs de
     configuration ou de propriété, elles doivent rester bruyantes. Distinguer
@@ -158,6 +166,10 @@ class VerrouIndisponible(RuntimeError):
     non pris ou non créable). Définie ICI, avec la surface du verrou et
     au-dessus de ses deux leveurs.
     """
+
+    def __init__(self, message: str, *, tenu: bool = True):
+        super().__init__(message)
+        self.tenu = tenu
 
 
 def raison_profil_inutilisable() -> str | None:
@@ -842,10 +854,9 @@ async def contexte_vivant():
             if not pris:
                 raise VerrouIndisponible(
                     f"verrou exclusif du profil vivant « {vivant} » déjà tenu, "
-                    f"donc ouverture refusée. → attends la fin de l'autre "
-                    f"processus (un `check_profil` lancé à la main, ou un "
-                    f"second run) ; cette passe se rabat sur une copie de la "
-                    f"graine, dont le verdict ne concerne que la graine.")
+                    f"donc ouverture refusée. → il se libère à la fin de la "
+                    f"passe de l'autre processus (une sonde de frontière, un "
+                    f"`check_profil` lancé à la main ou un second run).")
             # Le `.parentlock` d'une passe dont Firefox est mort : sur une
             # copie jetée la question ne se posait pas, sur un profil qui
             # reste il arrêterait toutes les passes suivantes.
@@ -903,4 +914,5 @@ async def contexte_vivant():
             f"créer ({erreur}) : rien ne garantirait qu'un autre processus "
             f"n'écrive dans le profil pendant que Firefox y écrit. → vérifie "
             f"que « {os.path.dirname(os.path.normpath(vivant))} » existe et "
-            f"t'appartient, ou pointe {PROFIL_VIVANT_ENV} ailleurs.") from erreur
+            f"t'appartient, ou pointe {PROFIL_VIVANT_ENV} ailleurs.",
+            tenu=False) from erreur

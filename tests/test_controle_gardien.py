@@ -360,6 +360,8 @@ async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(
     sortie = capsys.readouterr().out
     assert "graine" in sortie.lower(), "un repli muet passe pour une frontière saine"
     assert "→" in sortie, "l'alarme nomme son remède"
+    # Le leveur est neutre ; c'est CET appelant qui dit ce que son repli juge.
+    assert "ne concerne que la graine" in sortie, sortie
 
 
 async def test_un_ressemis_refuse_note_le_mort_constate_sans_juger_la_graine(
