@@ -15,9 +15,12 @@ leur interaction et non à l'un d'eux (mesuré le 2026-10-10) :
     oui     False                      13
 
 À noter : `google_session.py` écrit un état dans `google-session.json`
-que **le scraper ne lit jamais**. Le scraper lit le RÉPERTOIRE de profil
-désigné par `FLIGHT_SCRAPER_FIREFOX_PROFILE`. C'est celui-ci qu'on
-vérifie.
+que **le scraper ne lit jamais**. Le run lit le PROFIL VIVANT
+(`FLIGHT_SCRAPER_LIVE_PROFILE`), dérivé de la graine désignée par
+`FLIGHT_SCRAPER_FIREFOX_PROFILE`. C'est le vivant qu'on juge, ouvert
+directement sous verrou exclusif non bloquant : hors run, ce script est donc
+une passe de gardien à la main. Si un run tient le verrou, il se rabat sur une
+copie de la graine et le dit.
 
     uv run python check_profil.py              # session seule
     uv run python check_profil.py --panneau    # + compte de vendeurs,
@@ -138,55 +141,94 @@ def legs_de_controle(offres):
     return None
 
 
-async def _sonder(profil: str, legs=None) -> Verdict:
-    """Navigue avec le transport de production et rend le verdict."""
+async def _mesurer(ctx, legs=None) -> Verdict:
+    """Navigue sur un contexte déjà ouvert et rend le verdict.
+
+    Séparé de l'ouverture du profil : c'est elle qui varie (vivant ou copie),
+    pas ce qu'on y mesure.
+    """
+    page = await ctx.new_page()
+    await page.goto("https://myaccount.google.com/",
+                    wait_until="domcontentloaded", timeout=30000)
+    await page.wait_for_timeout(3000)
+    url_session = page.url
+    automatise = await page.evaluate("() => navigator.webdriver")
+
+    vendeurs = None
+    if legs is not None:
+        # UNE page. Le contrôle doit pouvoir se refaire souvent sans peser :
+        # c'est précisément le volume qui est en cause.
+        from scrapers.booking_panel import (
+            PANEL_READY, booking_url, build_tfs, parse_booking_options,
+        )
+
+        await page.goto(
+            booking_url(build_tfs(legs, trip="round-trip"), locale="en-US"),
+            wait_until="domcontentloaded", timeout=30000)
+        try:
+            await page.locator(PANEL_READY).first.wait_for(timeout=15000)
+        except Exception:
+            pass
+        vendeurs = len(parse_booking_options(await page.content()))
+
+    return juger(url_session, webdriver=automatise, vendeurs=vendeurs)
+
+
+async def _sonder_sur_copie(graine: str, legs=None) -> Verdict:
+    """Le repli : une copie jetable de la GRAINE, jamais le vivant.
+
+    Ni verrou ni attente : on n'ouvre ce chemin que parce qu'un autre processus
+    tient le vivant, et lui prendre un verrou, même partagé, gèlerait ses
+    workers ou nous gèlerait derrière sa passe.
+    """
     from playwright.async_api import async_playwright
-    from playwright_stealth import Stealth
 
     from scrapers.booking_panel import _copie_de_travail
+    from scrapers.transport_connecte import _appliquer_furtif, _lancer
 
     with tempfile.TemporaryDirectory() as travail:
-        copie = os.path.join(travail, "profil")
-        _copie_de_travail(profil, copie)
-        stealth = Stealth()
+        copie = _copie_de_travail(graine, os.path.join(travail, "profil"))
         async with async_playwright() as pw:
-            ctx = await pw.firefox.launch_persistent_context(
-                copie, headless=True)
+            ctx = await _lancer(pw, copie)
             try:
-                await stealth.apply_stealth_async(ctx)
-                page = await ctx.new_page()
-                await page.goto("https://myaccount.google.com/",
-                                wait_until="domcontentloaded", timeout=30000)
-                await page.wait_for_timeout(3000)
-                url_session = page.url
-                automatise = await page.evaluate("() => navigator.webdriver")
-
-                vendeurs = None
-                if legs is not None:
-                    # UNE page. Le contrôle doit pouvoir se refaire
-                    # souvent sans peser : c'est précisément le volume
-                    # qui est en cause.
-                    from scrapers.booking_panel import (
-                        PANEL_READY, booking_url, build_tfs,
-                        parse_booking_options,
-                    )
-
-                    await page.goto(
-                        booking_url(build_tfs(legs, trip="round-trip"),
-                                    locale="en-US"),
-                        wait_until="domcontentloaded", timeout=30000)
-                    try:
-                        await page.locator(PANEL_READY).first.wait_for(
-                            timeout=15000)
-                    except Exception:
-                        pass
-                    vendeurs = len(parse_booking_options(
-                        await page.content()))
-
-                return juger(url_session, webdriver=automatise,
-                             vendeurs=vendeurs)
+                await _appliquer_furtif(ctx)
+                return await _mesurer(ctx, legs)
             finally:
                 await ctx.close()
+
+
+async def _sonder(graine: str, legs=None) -> Verdict:
+    """Juge le profil VIVANT, ouvert directement ; la graine seulement en repli.
+
+    Le run n'ouvre plus la graine : un vert sur elle ne prédirait plus la
+    session du run, et un rouge pourrait contredire un vivant bien portant.
+    `contexte_vivant` est la passe du gardien (semis si la graine est plus
+    fraîche, verrou exclusif NON bloquant, élagage) : hors run, lancer ce
+    script en est une, à la main.
+
+    Si un run tient le verrou, on se rabat sur une copie de la graine et on le
+    DIT : ce verdict ne concerne alors que la graine, et ne renouvelle rien.
+    On n'attend jamais le verrou, cela gèlerait les workers du run.
+    """
+    from scrapers.transport_connecte import (
+        VerrouIndisponible, chemin_profil_vivant, contexte_vivant,
+    )
+
+    ouvert = False
+    try:
+        async with contexte_vivant() as ctx:
+            ouvert = True
+            print(f"  jugé : le profil vivant {chemin_profil_vivant()}, "
+                  f"ouvert directement.")
+            return await _mesurer(ctx, legs)
+    except VerrouIndisponible as raison:
+        if ouvert:
+            raise
+        print(f"  ⚠️  {raison}\n"
+              f"  jugé : une COPIE de la graine, pas le profil vivant — "
+              f"rien n'a été renouvelé, et ce verdict ne prédit pas la "
+              f"session du run en cours.")
+    return await _sonder_sur_copie(graine, legs)
 
 
 def main() -> int:
@@ -212,7 +254,13 @@ def main() -> int:
             print("  aucune offre épinglable dans data/final_ranking.csv : "
                   "le compte de vendeurs ne sera pas mesuré.")
 
-    verdict = asyncio.run(_sonder(profil, legs))
+    try:
+        verdict = asyncio.run(_sonder(profil, legs))
+    except RuntimeError as erreur:
+        # Chemin vivant inutilisable : erreur de configuration, son message
+        # porte déjà le remède.
+        print(f"  {erreur}")
+        return 1
     print(f"\n  {verdict.resume}\n")
     return 0 if verdict.pret else 1
 

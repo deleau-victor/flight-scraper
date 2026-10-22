@@ -22,6 +22,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from scrapers.transport_connecte import chemin_profil_vivant
+
 #: Les sept fichiers qui portent la session. Liste établie le
 #: 2026-10-10 : c'est le minimum qui rend les 13 vendeurs, et rien de
 #: plus — un profil complet pèse 41 Mo et embarque des caches inutiles.
@@ -89,6 +91,13 @@ def main() -> int:
             shutil.copy2(src, CIBLE / nom)
             copies += 1
     print(f"  ✓ {copies} fichier(s) copié(s) vers {CIBLE}")
+    # Le run n'ouvre plus cette copie : il ouvre le profil vivant, qui n'en est
+    # re-dérivé qu'à la frontière suivante (règle de fraîcheur, qui couvre aussi
+    # une graine arrivée par rsync). Sans cette ligne le propriétaire recopie sa
+    # session et ne comprend pas pourquoi rien ne change.
+    print(f"  → le profil vivant ({chemin_profil_vivant()}) sera re-dérivé de "
+          f"cette copie à la prochaine frontière de phase d'un run, pas "
+          f"tout de suite ; `check_profil` le fait aussi, hors run.")
     print("  → vérifie : uv run python check_profil.py --panneau")
     return 0
 

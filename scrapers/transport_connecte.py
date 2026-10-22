@@ -707,9 +707,10 @@ async def _copier_sous_verrou(profil: str, cible: str) -> str:
     seul tenant possible est une sonde de frontière (`contexte_vivant`), et elle
     tient son exclusif pendant TOUTE sa passe : `_retirer_verrous`, le lancement
     de Firefox, le `page.goto` plafonné par `NAVIGATION_FIREFOX_MS` (45 s) et
-    les 3 s d'attente de redirection, soit jusqu'à ~48 s. `check_profil` n'est
-    PAS un tenant : il ne prend aucun verrou aujourd'hui (la tâche 7 lui en
-    donnera un).
+    les 3 s d'attente de redirection, soit jusqu'à ~48 s. `check_profil` en est un
+    aussi, hors run : il ouvre le vivant sous le même exclusif non bloquant
+    (`contexte_vivant`), donc un worker qui tombe sur lui attend la durée d'une
+    passe de sonde, pas davantage.
 
     Attendre ~48 s vaut quand même mieux qu'échouer, et pour une raison de
     COÛT, pas de confort : un worker qui renonce perd l'offre, donc le
