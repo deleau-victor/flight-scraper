@@ -240,6 +240,18 @@ async def _sonder_session(profil: str, *, gardien: bool) -> str:
 #: fois, pour une hypothèse.
 _VIVANTE, _MORTE, _INDETERMINEE = "vivante", "morte", "indéterminée"
 
+#: De l'issue constatée au verdict du JOURNAL, qui n'est pas le régime. Le
+#: régime n'a que deux valeurs, parce que `prix.declarer_origine` n'en connaît
+#: que deux et qu'on n'affirme jamais `ota` sans l'avoir constaté ; le journal,
+#: lui, distingue « session expirée » de « on n'a pas pu savoir ». Les
+#: confondre revenait à donner le même « point de mort » à une session morte et
+#: à un `goto` expiré, sur l'axe même que ce journal existe pour mesurer.
+_VERDICT_DU_JOURNAL = {
+    _VIVANTE: prix.OTA,
+    _MORTE: prix.COMPAGNIE,
+    _INDETERMINEE: journal_session.INDETERMINE,
+}
+
 
 async def _constater_session(profil: str, *, gardien: bool) -> tuple[str, str]:
     """Constate la session : une sonde (`_sonder_session`) et son verdict
@@ -286,10 +298,18 @@ def _noter_frontiere(phase: str, issue: str, detail: str, *,
     l'acte de production (les écrivains de cache le lisent), le journal est
     l'instrument. Si l'instrument était en panne au point de lever, il ne
     faudrait pas que la déclaration en dépende.
+
+    LE RÉGIME ET LE VERDICT NE SONT PLUS LE MÊME MOT, et c'est ce qui rend la
+    mesure honnête. Le régime garde deux valeurs — tout ce qui n'est pas une
+    session constatée vivante vaut `compagnie`, la seule direction sûre. Le
+    journal, lui, écrit la troisième issue telle qu'elle a été constatée
+    (`_VERDICT_DU_JOURNAL`) : sans elle, une navigation en panne et une session
+    expirée donnaient la même ligne, donc le même « point de mort ».
     """
-    verdict = prix.OTA if issue == _VIVANTE else prix.COMPAGNIE
-    _noter_regime(verdict, phase=phase, detail=detail)
-    journal_session.noter(phase, verdict=verdict, profil_juge=profil_juge)
+    regime = prix.OTA if issue == _VIVANTE else prix.COMPAGNIE
+    _noter_regime(regime, phase=phase, detail=detail)
+    journal_session.noter(phase, verdict=_VERDICT_DU_JOURNAL[issue],
+                          profil_juge=profil_juge)
     return regime_courant()
 
 

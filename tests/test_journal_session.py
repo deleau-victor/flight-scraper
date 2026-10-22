@@ -123,6 +123,31 @@ def test_sans_marque_de_semence_l_age_du_vivant_est_vide(tmp_path):
     assert _lignes(tmp_path)[0]["age_vivant_h"] == ""
 
 
+def test_le_verdict_indetermine_est_nomme_sans_etre_une_origine_de_prix(tmp_path):
+    """TROIS verdicts au journal, DEUX origines de prix, et la distinction est
+    tout l'objet.
+
+    Le code constate trois issues — vivante, morte, indéterminée — et le journal
+    en reperdait une : un `goto` expiré à 45 s, un Firefox qui ne démarre pas et
+    une session réellement expirée produisaient la MÊME ligne, donc le même
+    « point de mort ». Or la mesure décisive du projet est « à charge et à âge
+    comparables, OÙ la session meurt » : un seul faux point de mort suffit à
+    conclure que l'hypothèse est réfutée à tort, ou l'inverse.
+
+    La valeur est NOMMÉE dans `VERDICTS` — l'arbitrage R3 fermait les
+    vocabulaires contre une troisième ORTHOGRAPHE clandestine, pas contre une
+    troisième valeur déclarée. Et elle n'est PAS une origine de prix : la passer
+    à `declarer_origine` ferait lever les écrivains de cache, qui n'en
+    connaissent que deux. C'est ce qui interdit de la confondre avec le régime.
+    """
+    from scrapers import prix
+
+    assert js.INDETERMINE in js.VERDICTS
+    assert js.INDETERMINE not in prix.ORIGINES
+    js.noter("x", verdict=js.INDETERMINE, profil_juge="vivant")
+    assert _lignes(tmp_path)[0]["verdict"] == js.INDETERMINE
+
+
 def test_un_verdict_ou_un_profil_hors_vocabulaire_est_refuse(tmp_path):
     """Une troisième orthographe corromprait la colonne d'analyse."""
     for mauvais in ({"verdict": "sans_ota", "profil_juge": "vivant"},

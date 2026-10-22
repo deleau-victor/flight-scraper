@@ -785,6 +785,39 @@ async def test_un_profil_etranger_leve_au_lieu_de_se_rabattre(
     assert (etranger / "places.sqlite").is_file(), "l'historique a été élagué"
 
 
+async def test_une_navigation_en_panne_ne_s_ecrit_pas_comme_une_session_expiree(
+        monkeypatch, graine):
+    """Le journal confondait « session expirée » et « on n'a pas pu savoir »,
+    sur l'axe même qu'il existe pour mesurer.
+
+    Le code constate TROIS issues (`_VIVANTE`, `_MORTE`, `_INDETERMINEE`, un
+    vrai progrès sur la spec) et le journal en reperdait une : un `goto` expiré
+    à 45 s et une session réellement morte donnaient la même ligne, donc le même
+    « point de mort ». La mesure décisive du projet étant « à charge et à âge
+    comparables, OÙ la session meurt », un seul faux point de mort suffit à
+    conclure que l'hypothèse est réfutée à tort — ou l'inverse.
+
+    Le RÉGIME, lui, reste `compagnie` dans les deux cas : on n'affirme jamais
+    `ota` sans l'avoir constaté, et les écrivains de cache ne connaissent que
+    deux origines.
+    """
+    _sondes(monkeypatch, MORTE, MORTE, TimeoutError("lent"))
+
+    assert await ffp.controler_session("les tronçons") == prix.COMPAGNIE
+    assert await ffp.controler_session("la recherche Google") == prix.COMPAGNIE
+
+    expiree, indeterminee = _journal()[-2:]
+    assert expiree["phase"] == "les tronçons"
+    assert expiree["verdict"] == prix.COMPAGNIE, (
+        "une session constatée morte reste le verdict compagnie")
+    assert indeterminee["verdict"] != expiree["verdict"], (
+        "une navigation en panne et une session expirée écrivent la MÊME "
+        "ligne, donc le même point de mort")
+    assert indeterminee["verdict"] == js.INDETERMINE
+    assert prix.origine_courante() == prix.COMPAGNIE, (
+        "le régime déclaré aux écrivains de cache doit rester compagnie")
+
+
 # ---------- le journal : à chaque frontière, même quand rien ne change ----------
 
 async def test_chaque_frontiere_ecrit_au_journal_meme_quand_rien_ne_change(

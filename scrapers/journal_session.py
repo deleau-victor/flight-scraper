@@ -52,6 +52,19 @@ le repli copie la GRAINE (copier le vivant exigerait un verrou partagé, qui
 même chose. Vocabulaires fermés (`VERDICTS`, `PROFILS`) : une troisième
 orthographe corromprait en silence la colonne d'analyse.
 
+TROIS VERDICTS, DEUX ORIGINES DE PRIX, et la distinction est tout l'objet de la
+colonne. Le contrôle de frontière constate trois issues — session vivante, morte,
+ou INDÉTERMINÉE (un `goto` expiré à 45 s, un Firefox qui ne démarre pas) — et ce
+journal en reperdait une : les deux dernières s'écrivaient `compagnie`, donc une
+panne de navigation et une session expirée donnaient le même « point de mort ».
+Or la mesure décisive du projet est « à charge et à âge comparables, OÙ la
+session meurt » : un seul faux point de mort suffit à conclure que l'hypothèse
+est réfutée à tort. `INDETERMINE` est donc NOMMÉ ici (l'arbitrage R3 fermait les
+vocabulaires contre une orthographe clandestine, pas contre une valeur
+déclarée), et il n'est PAS une origine de prix : le régime déclaré aux écrivains
+de cache reste `compagnie`, parce qu'on n'affirme jamais `ota` sans l'avoir
+constaté.
+
 Que des `stat` : aucun contenu de profil lu, aucun fichier de cookie nommé.
 """
 
@@ -74,7 +87,12 @@ from scrapers.transport_connecte import (
 JOURNAL = "data/journal-session.csv"
 COLONNES = ("heure", "run", "chargements", "age_graine_h", "age_vivant_h",
             "profil_juge", "verdict", "phase")
-VERDICTS = (prix.OTA, prix.COMPAGNIE)
+
+#: Le verdict d'une frontière où l'on n'a RIEN PU CONSTATER : `goto` expiré,
+#: Firefox qui ne démarre pas. Ni une origine de prix ni une session jugée —
+#: voir la note sur les trois verdicts dans l'en-tête de ce module.
+INDETERMINE = "indéterminé"
+VERDICTS = (prix.OTA, prix.COMPAGNIE, INDETERMINE)
 PROFILS = ("vivant", "graine")
 
 #: Instant de démarrage du processus : identifie le run, contrairement au PID
