@@ -26,9 +26,11 @@ sont des doublures (patron de `test_gardien`), la graine et le profil vivant
 vivent dans `tmp_path`.
 """
 
+import asyncio
 import csv
 import os
 import sys
+import threading
 import types
 from pathlib import Path
 
@@ -333,10 +335,18 @@ async def test_le_ressemis_coute_une_sonde_de_plus_et_elle_est_comptee(
 
 # ---------- le verrou pris : la graine, jamais `compagnie` ----------
 
+@pytest.mark.timeout(10)
 async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(
         monkeypatch, capsys, graine):
     """Une fausse alarme vaut une journée de cache empoisonné et des lignes de
     CSV fausses pour toujours.
+
+    C'est aussi le test qui garde R1 contre le correctif voisin : le non
+    bloquant reste la règle quand le vivant est À JOUR (semé juste avant ici),
+    et une attente devenue inconditionnelle FIGERAIT ce test — il tient le
+    verrou dans le fil même qui attend. D'où le `timeout`, sur le précédent de
+    la tâche 1 : une marque ciblée, jamais un réglage global, pour qu'une faute
+    donne une ligne rouge bornée au lieu d'un job qui ne rend pas la main.
 
     Le verrou exclusif est tenu : la copie de la GRAINE est le seul repli
     possible — un verrou PARTAGÉ sur le vivant échouerait pour la même raison,
@@ -362,6 +372,222 @@ async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(
     assert "→" in sortie, "l'alarme nomme son remède"
     # Le leveur est neutre ; c'est CET appelant qui dit ce que son repli juge.
     assert "ne concerne que la graine" in sortie, sortie
+
+
+def _frontiere_dans_un_fil(phase: str):
+    """Lance `controler_session(phase)` dans un FIL, et rend (fini, résultat).
+
+    Dans un fil, parce que ce test tient le verrou de façon synchrone : une
+    frontière qui attend l'exclusif depuis le fil du test figerait le test au
+    lieu de le faire échouer. L'exception est CAPTURÉE et non masquée — le test
+    la lit comme un résultat.
+    """
+    fini = threading.Event()
+    resultat: list = []
+
+    def frontiere():
+        try:
+            resultat.append(asyncio.run(ffp.controler_session(phase)))
+        except BaseException as panne:
+            resultat.append(panne)
+        finally:
+            fini.set()
+
+    threading.Thread(target=frontiere, daemon=True).start()
+    return fini, resultat
+
+
+def _frontiere_sous_verrou_tenu(vivant: str, phase: str = "les tronçons"):
+    """Tient l'exclusif du vivant, lance la frontière dans un fil, relâche, et
+    rend (a-t-elle attendu, résultat).
+
+    La fenêtre de 0,5 s EST la mesure : un repli sur la graine rend en quelques
+    millisecondes (une copie de sept fichiers vides, sans verrou), donc une
+    frontière qui n'a pas rendu au bout de 0,5 s attend. Une assertion d'ORDRE
+    pure ne suffirait pas : essayée ailleurs sur cette branche, la course entre
+    fils y laissait survivre la mutation.
+    """
+    with tc.verrou_profil(vivant, exclusif=True, bloquant=False) as pris:
+        assert pris, "le test doit tenir le verrou, sinon il ne teste rien"
+        fini, resultat = _frontiere_dans_un_fil(phase)
+        attend_encore = not fini.wait(timeout=0.5)
+    assert fini.wait(timeout=15), (
+        "la frontière n'a pas abouti après le relâchement du verrou")
+    return attend_encore, resultat
+
+
+@pytest.mark.timeout(20)
+def test_un_vivant_perime_sous_verrou_attend_au_lieu_de_se_rabattre(
+        monkeypatch, graine, capsys):
+    """Le repli n'est juste que si le vivant est À JOUR avec la graine.
+
+    Deux pannes mesurées à la revue de branche quand il ne l'est pas. Un run
+    SANS AUCUN RÉSULTAT : toute la phase qui suit repose sur l'invariante « la
+    sonde de frontière a semé avant qu'aucun worker ne tourne » — un worker ne
+    sème jamais —, donc un repli sur un vivant non semé fait lever chaque
+    recherche et rendre `panel:exception` à chaque panneau. Et une étiquette
+    DÉFINITIVE sur le mauvais profil : `declarer_origine` étiquette 24 h de
+    cache de prix et pour toujours les CSV sur la foi d'une graine FRAÎCHE,
+    alors que les workers copieront un vivant plus ancien. L'arbitrage R2
+    chiffrait son coût dans la direction inoffensive (vivant renouvelé depuis) ;
+    c'est ici le cas inverse, celui où la règle de fraîcheur voulait ressemer et
+    où le verrou l'en a empêché.
+
+    Donc : la frontière ATTEND l'exclusif, borné par la passe de l'autre
+    processus (~48 s pour une sonde, jusqu'à ~78 s pour un `check_profil
+    --panneau`), prix qu'un worker paie déjà pour la même raison de coût. R1
+    n'est pas rouvert : le non bloquant reste la règle quand le vivant est à
+    jour, qui est le cas ordinaire — c'est le test voisin
+    (`..._sonde_par_copie_...`) qui l'épingle.
+    """
+    travaux = _firefox_double(monkeypatch, VIVANTE)
+    vivant = tc.chemin_profil_vivant()
+    assert tc.semis_incomplet(str(graine), vivant), (
+        "le vivant doit être périmé, sinon ce test ne teste rien")
+
+    attend_encore, resultat = _frontiere_sous_verrou_tenu(vivant)
+
+    assert attend_encore, (
+        "la frontière s'est rabattue au lieu d'attendre : la phase part sur un "
+        "vivant non semé, où chaque recherche lèvera")
+    assert resultat == [prix.OTA], resultat
+    assert not tc.semis_incomplet(str(graine), vivant), (
+        "l'attente n'a rien acheté : le vivant n'a pas été semé")
+    assert travaux == [vivant], (
+        "la sonde a ouvert autre chose que le vivant lui-même")
+    assert _journal()[-1]["profil_juge"] == "vivant", (
+        "le verdict porte sur la graine alors que les workers liront le vivant")
+    sortie = capsys.readouterr().out
+    assert "attend" in sortie.lower(), "une attente de ~48 s muette"
+    assert "→" in sortie, "l'alarme nomme son remède"
+
+
+@pytest.mark.timeout(20)
+def test_un_semis_interrompu_sous_verrou_attend_aussi(monkeypatch, graine):
+    """La SECONDE cause de décalage, celle que la première ne couvre pas.
+
+    Un vivant ABSENT est périmé sur les deux critères à la fois (marque absente
+    = graine plus fraîche, entrées absentes = semis incomplet), donc un test
+    qui n'exerce que lui laisse survivre un juge qui aurait oublié
+    `semis_incomplet` — mesuré : la mutation a survécu à la suite entière. Ici
+    la marque est INTACTE et des entrées manquent : exactement la fenêtre que le
+    vidage du ressemis ouvre (un processus mort entre le vidage et la copie), et
+    le cas « ressemis interrompu suivi d'une contention » que la revue nomme.
+
+    Les deux préconditions sont assertées AVANT le reste, et dans cet ordre :
+    sans la première, ce test pourrait passer par la route de la fraîcheur et
+    ne prouverait rien de ce qu'il annonce.
+    """
+    travaux = _firefox_double(monkeypatch, VIVANTE)
+    vivant = tc.chemin_profil_vivant()
+    tc.semer(str(graine), vivant)
+    tc._vider_le_vivant(vivant)             # le ressemis interrompu
+    assert tc.graine_plus_fraiche(str(graine), vivant) is False, (
+        "la marque a disparu : ce test passerait par la fraîcheur, pas par le "
+        "semis incomplet")
+    assert tc.semis_incomplet(str(graine), vivant) is True
+
+    attend_encore, resultat = _frontiere_sous_verrou_tenu(vivant)
+
+    assert attend_encore, (
+        "la frontière s'est rabattue sur un vivant vidé : chaque recherche de "
+        "la phase lèvera faute de profil de travail")
+    assert resultat == [prix.OTA], resultat
+    assert not tc.semis_incomplet(str(graine), vivant), (
+        "l'attente n'a rien acheté : le vivant n'a pas été ressemé")
+    assert travaux == [vivant], (
+        "la sonde a ouvert autre chose que le vivant lui-même")
+    assert _journal()[-1]["profil_juge"] == "vivant"
+
+
+@pytest.mark.timeout(20)
+def test_une_graine_plus_fraiche_sous_verrou_attend_aussi(monkeypatch, graine):
+    """LE CAS D'I2 LUI-MÊME : la règle de fraîcheur voulait ressemer, et le
+    verrou l'en a empêché.
+
+    Le vivant est COMPLET (le semis n'est pas en cause) mais la graine a bougé
+    depuis — le propriétaire s'est reconnecté et a recopié. Un repli jugerait
+    cette graine FRAÎCHE et étiquetterait 24 h de cache de prix et pour toujours
+    les CSV sur son verdict, alors que les workers copieraient le vivant
+    ANCIEN. C'est la direction coûteuse, et c'est celle que l'énoncé de coût de
+    R2 omettait. La décision R2 reste bonne : le repli copie bien la graine —
+    c'est son DÉCLENCHEMENT qui devait être borné.
+
+    `semis_incomplet` est asserté FAUX d'abord : sans cela ce test passerait par
+    l'autre route et ne prouverait rien de ce qu'il annonce.
+    """
+    travaux = _firefox_double(monkeypatch, VIVANTE)
+    vivant = tc.chemin_profil_vivant()
+    tc.semer(str(graine), vivant)
+    avant = tc.fraicheur_graine(str(graine))
+    (graine / "prefs.js").write_text("// la session recopiée à la main\n")
+    assert tc.fraicheur_graine(str(graine)) > avant, (
+        "la graine n'a pas bougé : rien à ressemer, le test ne teste rien")
+    assert tc.semis_incomplet(str(graine), vivant) is False, (
+        "le vivant est incomplet : ce test passerait par l'autre route")
+    assert tc.graine_plus_fraiche(str(graine), vivant) is True
+
+    attend_encore, resultat = _frontiere_sous_verrou_tenu(vivant)
+
+    assert attend_encore, (
+        "la frontière s'est rabattue : son verdict porte sur une graine "
+        "fraîche, et les workers liront un vivant plus ancien")
+    assert resultat == [prix.OTA], resultat
+    assert not tc.graine_plus_fraiche(str(graine), vivant), (
+        "l'attente n'a rien acheté : le vivant n'a pas été ressemé")
+    assert (Path(vivant) / "prefs.js").read_text() == (
+        "// la session recopiée à la main\n"), "le ressemis n'a pas pris"
+    assert _journal()[-1]["profil_juge"] == "vivant"
+
+
+async def test_un_verrou_increable_ne_fait_pas_attendre_mais_dit_ce_qui_manque(
+        monkeypatch, graine, capsys):
+    """`VerrouIndisponible` a DEUX causes, et l'attente ne vaut que pour une.
+
+    Un verrou TENU se libère à la fin de la passe de l'autre processus ; un
+    fichier de verrou qu'on ne peut pas CRÉER ne se libérera jamais, et
+    l'attendre appellerait `os.open` sur ce même chemin impossible — donc une
+    `OSError` nue qui traverserait les quatorze sites d'appel et tuerait le run,
+    exactement la régression de robustesse corrigée un étage plus bas. On se
+    rabat, et comme le vivant reste périmé on DIT ce que ce repli ne couvre
+    pas : sans cette ligne, I1 et I2 redeviennent silencieux dans le seul cas où
+    l'attente ne peut rien.
+
+    Les deux refus sont INJECTÉS (patron de `_mouchard_semis`) : ce qui est sous
+    test est la politique de l'appelant, pas la fabrication d'un verrou
+    impossible, déjà couverte par `test_gardien`.
+    """
+    modes = _sondes(monkeypatch, VIVANTE)
+    vivant = tc.chemin_profil_vivant()
+    assert tc.semis_incomplet(str(graine), vivant), (
+        "le vivant doit être périmé, sinon la ligne résiduelle n'a pas lieu")
+    attentes = []
+
+    async def attente_observee(chemin):
+        attentes.append(chemin)
+        return True
+
+    async def refus_de_creation(_phase, _graine):
+        raise tc.VerrouIndisponible(
+            "fichier de verrou impossible à créer (IsADirectoryError)",
+            tenu=False)
+
+    monkeypatch.setattr(ffp, "_attendre_le_verrou_du_vivant", attente_observee)
+    monkeypatch.setattr(ffp, "_passe_de_frontiere", refus_de_creation)
+
+    assert await ffp.controler_session("les tronçons") == prix.OTA
+
+    assert attentes == [], (
+        "on a attendu un verrou que PERSONNE ne tient : l'attente lèvera la "
+        "même OSError et tuera le run")
+    assert modes == [False], "le repli n'a pas sondé une copie de la graine"
+    assert _journal()[-1]["profil_juge"] == "graine"
+    sortie = capsys.readouterr().out
+    assert "ne concerne que la graine" in sortie
+    assert "pas à jour" in sortie, (
+        "le repli se tait sur un vivant périmé : la phase refusera ses "
+        "recherches sans que rien ne l'ait dit")
+    assert "→" in sortie, "l'alarme nomme son remède"
 
 
 async def test_un_ressemis_refuse_note_le_mort_constate_sans_juger_la_graine(

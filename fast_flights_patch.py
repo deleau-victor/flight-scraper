@@ -26,9 +26,10 @@ import fast_flights.flights_impl as fl_impl
 
 from scrapers import journal_session, prix
 from scrapers.transport_connecte import (
-    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV, VerrouIndisponible,
-    chemin_profil_vivant, contexte_connecte, contexte_vivant,
-    profil_de_travail_sans_semis, raison_profil_inutilisable, semer,
+    CONSENTEMENT, NAVIGATION_FIREFOX_MS, PROFIL_ENV,
+    VerrouIndisponible, chemin_profil_vivant, contexte_connecte,
+    contexte_vivant, graine_plus_fraiche, profil_de_travail_sans_semis,
+    raison_profil_inutilisable, semer, semis_incomplet, verrou_profil_async,
 )
 
 
@@ -292,6 +293,105 @@ def _noter_frontiere(phase: str, issue: str, detail: str, *,
     return regime_courant()
 
 
+def _vivant_a_jour(graine: str) -> bool:
+    """Le vivant porte-t-il ce que la graine porte ? C'est ce qui rend juste un
+    repli sur une copie de la graine.
+
+    Deux causes de décalage, indépendantes (`profil_de_travail` les traite déjà
+    comme telles) : un semis incomplet laisse une marque absente mais une graine
+    immobile ; une graine retouchée laisse un vivant complet. Que des `stat`.
+
+    Une `OSError` rend `True` — « à jour », donc pas d'attente. On ne fait pas
+    attendre un run entier sur une preuve qu'on n'a pas pu lire ; le juge unique
+    (`raison_profil_inutilisable`) parlera à la frontière suivante.
+    """
+    vivant = chemin_profil_vivant()
+    try:
+        return not (semis_incomplet(graine, vivant)
+                    or graine_plus_fraiche(graine, vivant))
+    except OSError:
+        return True
+
+
+async def _attendre_le_verrou_du_vivant(vivant: str) -> bool:
+    """Attend que l'exclusif du vivant se libère, puis le relâche aussitôt ;
+    rend s'il a été obtenu.
+
+    ATTENDRE PLUTÔT QUE SE RABATTRE, et seulement quand le vivant n'est pas à
+    jour avec la graine (voir `controler_session`). La borne est la passe de
+    l'autre processus : ~48 s pour une sonde de frontière (`_retirer_verrous`,
+    lancement de Firefox, `goto` plafonné à 45 s, 3 s d'attente de redirection)
+    et jusqu'à ~78 s pour un `check_profil --panneau`, qui enchaîne deux `goto`
+    de 30 s et 18 s d'attente. Un worker paie déjà cette attente pour la même
+    raison de coût (`_copier_sous_verrou`).
+
+    `verrou_profil_async` et non `verrou_profil` : quatre sondes `await` dans
+    une boucle déjà en marche (`main.py` 458, 460, 557, 559), et un `flock`
+    bloquant appelé là figerait la boucle entière. Seule l'acquisition passe par
+    un thread.
+
+    ON NE GARDE PAS LE VERROU, et c'est le prix de l'attente : `semer` et
+    `contexte_vivant` prennent le LEUR, et deux `open()` du même fichier dans un
+    même processus s'excluent — le tenir ici gèlerait la passe qu'on attend de
+    pouvoir faire. Reste donc une fenêtre de quelques microsecondes entre le
+    relâchement et la reprise, où un troisième processus peut gagner la course :
+    l'appelant se rabat alors comme avant, en le disant.
+    """
+    async with verrou_profil_async(vivant, exclusif=True, bloquant=True) as pris:
+        # `pris` est toujours vrai en bloquant. On le rend quand même : ignorer
+        # la valeur ferait, le jour où quelqu'un passe ce verrou en non
+        # bloquant, une attente qui n'attend pas et ne le dit pas — la faute
+        # déjà commise deux fois sur cette branche.
+        return pris
+
+
+async def _passe_de_frontiere(phase: str, graine: str) -> str:
+    """Une passe sur le profil VIVANT : sonde, ressemis si la session est
+    CONSTATÉE morte, re-sonde, notation. Rend le régime.
+
+    Extraite de `controler_session` pour que l'attente du verrou puisse la
+    REJOUER entière : une attente qui ne rejouerait que la sonde perdrait le
+    ressemis, et un second corps de ressemis finirait par diverger du premier.
+
+    Laisse sortir `VerrouIndisponible` : l'arbitrage « attendre ou se rabattre »
+    appartient à l'appelant, qui est le seul à savoir si le vivant est à jour.
+    """
+    issue, detail = await _constater_session(graine, gardien=True)
+    if issue == _MORTE:
+        try:
+            semer(graine, chemin_profil_vivant())
+        except (VerrouIndisponible, OSError) as refus:
+            # LE REMÈDE PEUT MANQUER ; LE CONSTAT RESTE VRAI. Deux refus
+            # distincts sont traités ici, et aucun des deux ne doit sortir :
+            #
+            #   * le verrou perdu ENTRE la sonde et le ressemis. Il ne se
+            #     traite pas comme un verrou perdu AVANT la sonde : ici la
+            #     session du vivant a été CONSTATÉE morte, et c'est le
+            #     vivant que les copieurs liront (tâche 6). Juger la graine
+            #     à la place pourrait déclarer `ota` sur un profil dont on
+            #     sait la session morte — la direction coûteuse, celle qui
+            #     laisse une étiquette fausse dans des CSV qui n'expirent
+            #     pas ;
+            #   * une `OSError` du semis : `copytree` (dont `shutil.Error`
+            #     dérive), `makedirs`, `chmod`, l'écriture de la marque.
+            #     AUCUN des quatorze sites d'appel n'enveloppe
+            #     `controler_session`, donc la laisser sortir tuerait le run
+            #     — et la sonde de clôture tourne dans le `rapporter()`
+            #     garanti du bilan, où elle masquerait l'exception
+            #     d'origine d'un run déjà en échec. Même arbitrage qu'un
+            #     étage plus bas, où `elaguer` est avalé et DIT : une panne
+            #     de l'entretien ne jette pas un verdict obtenu.
+            #
+            # On n'élargit PAS à `Exception` : le `RuntimeError` nu de
+            # `_refuser_un_profil_etranger` doit continuer de remonter, une
+            # erreur de propriété n'étant pas une panne de disque.
+            return _noter_frontiere(
+                phase, issue, f"{detail} ; ressemis impossible : {refus}",
+                profil_juge="vivant")
+        issue, detail = await _constater_session(graine, gardien=True)
+    return _noter_frontiere(phase, issue, detail, profil_juge="vivant")
+
+
 async def controler_session(phase: str) -> str:
     """Constate la session, déclare l'origine des prix à venir, rend le régime.
 
@@ -320,9 +420,24 @@ async def controler_session(phase: str) -> str:
     verdict ne concerne alors que la graine, et c'est le journal qui le dit
     (`profil_juge`).
 
-    Ne prend aucun verrou lui-même : `_sonder_session(gardien=True)` et `semer`
-    prennent le leur, et deux `open()` du même fichier dans un même processus
-    s'excluent.
+    MAIS CE REPLI N'EST JUSTE QUE SI LE VIVANT EST À JOUR AVEC LA GRAINE, et
+    c'est ce que la revue de branche a mesuré. Quand il ne l'est pas, le repli
+    rend normalement et laisse DEUX pannes derrière lui : la phase qui suit
+    repose sur l'invariante « la frontière a semé avant qu'aucun worker ne
+    tourne » (un worker ne sème jamais), donc chaque recherche lève et chaque
+    panneau rend `panel:exception` ; et `declarer_origine` étiquette 24 h de
+    cache de prix et DÉFINITIVEMENT les CSV sur la foi d'une graine fraîche,
+    alors que les workers copieront un vivant plus ancien. L'arbitrage R2
+    chiffrait ce coût du côté inoffensif (vivant renouvelé depuis) ; c'est le cas
+    INVERSE, celui où la règle de fraîcheur voulait ressemer et où le verrou l'en
+    a empêché. Donc : dans les deux cas où le vivant n'est pas à jour (semis
+    incomplet, graine plus fraîche), la frontière ATTEND l'exclusif et rejoue sa
+    passe. R1 reste entier — le non bloquant reste la règle quand le vivant est à
+    jour, c'est-à-dire le cas ordinaire.
+
+    Ne prend aucun verrou lui-même : `_sonder_session(gardien=True)`, `semer` et
+    l'attente prennent le leur, et deux `open()` du même fichier dans un même
+    processus s'excluent.
     """
     raison = raison_profil_inutilisable()
     if raison:
@@ -336,39 +451,7 @@ async def controler_session(phase: str) -> str:
         return regime_courant()
     graine = os.environ[PROFIL_ENV]
     try:
-        issue, detail = await _constater_session(graine, gardien=True)
-        if issue == _MORTE:
-            try:
-                semer(graine, chemin_profil_vivant())
-            except (VerrouIndisponible, OSError) as refus:
-                # LE REMÈDE PEUT MANQUER ; LE CONSTAT RESTE VRAI. Deux refus
-                # distincts sont traités ici, et aucun des deux ne doit sortir :
-                #
-                #   * le verrou perdu ENTRE la sonde et le ressemis. Il ne se
-                #     traite pas comme un verrou perdu AVANT la sonde : ici la
-                #     session du vivant a été CONSTATÉE morte, et c'est le
-                #     vivant que les copieurs liront (tâche 6). Juger la graine
-                #     à la place pourrait déclarer `ota` sur un profil dont on
-                #     sait la session morte — la direction coûteuse, celle qui
-                #     laisse une étiquette fausse dans des CSV qui n'expirent
-                #     pas ;
-                #   * une `OSError` du semis : `copytree` (dont `shutil.Error`
-                #     dérive), `makedirs`, `chmod`, l'écriture de la marque.
-                #     AUCUN des quatorze sites d'appel n'enveloppe
-                #     `controler_session`, donc la laisser sortir tuerait le run
-                #     — et la sonde de clôture tourne dans le `rapporter()`
-                #     garanti du bilan, où elle masquerait l'exception
-                #     d'origine d'un run déjà en échec. Même arbitrage qu'un
-                #     étage plus bas, où `elaguer` est avalé et DIT : une panne
-                #     de l'entretien ne jette pas un verdict obtenu.
-                #
-                # On n'élargit PAS à `Exception` : le `RuntimeError` nu de
-                # `_refuser_un_profil_etranger` doit continuer de remonter, une
-                # erreur de propriété n'étant pas une panne de disque.
-                return _noter_frontiere(
-                    phase, issue, f"{detail} ; ressemis impossible : {refus}",
-                    profil_juge="vivant")
-            issue, detail = await _constater_session(graine, gardien=True)
+        return await _passe_de_frontiere(phase, graine)
     except VerrouIndisponible as refus:
         # La RE-sonde aussi peut tomber ici, et le repli y reste juste — à un
         # détail près qu'il faut dire : le vivant vient d'être dérivé de la
@@ -379,14 +462,48 @@ async def controler_session(phase: str) -> str:
         # ne part pas d'une autre session, puisque la graine est la seule chose
         # dont on sème. Le verdict porte donc sur la graine, et c'est
         # exactement ce que la colonne `profil_juge` consigne.
+        if refus.tenu and not _vivant_a_jour(graine):
+            # ATTENDRE, parce qu'ici le repli serait faux et coûteux : voir la
+            # docstring. Rien n'a encore été chargé — un vivant périmé fait
+            # échouer `semer` AVANT que Firefox ne démarre —, donc l'attente ne
+            # dépense aucune page du budget anti-bridage.
+            print(f"ℹ️  {refus}\n"
+                  f"   Le profil vivant n'est pas à jour avec la graine, donc "
+                  f"j'attends l'exclusif au lieu de me rabattre : un repli "
+                  f"laisserait « {phase} » sans profil de travail et "
+                  f"étiquetterait ses prix sur la graine. L'attente est bornée "
+                  f"par la passe de l'autre processus — ~48 s pour une sonde de "
+                  f"frontière, jusqu'à ~78 s pour un `check_profil --panneau`. "
+                  f"→ si cela dure plus longtemps, un second run ou un outil "
+                  f"lancé à la main tient « {os.path.normpath(chemin_profil_vivant())}"
+                  f".verrou » : laisse-le finir ou arrête-le.")
+            if await _attendre_le_verrou_du_vivant(chemin_profil_vivant()):
+                try:
+                    return await _passe_de_frontiere(phase, graine)
+                except VerrouIndisponible as encore:
+                    # La course perdue dans la fenêtre de quelques
+                    # microsecondes du relâchement. On se rabat comme avant
+                    # plutôt que de boucler : une attente qui se rejoue sans
+                    # borne tiendrait le run en otage, et le cas est rare.
+                    refus = encore
         # Le message du leveur est neutre : c'est ICI qu'on dit ce que CE repli
         # fait, et que son verdict ne parle que de la graine.
         print(f"ℹ️  {refus}\n"
               f"   Session contrôlée sur une copie de la GRAINE avant {phase} : "
               f"ce verdict ne concerne que la graine.")
+        if not _vivant_a_jour(graine):
+            # L'attente n'a pas pu avoir lieu (verrou non CRÉABLE) ou a perdu la
+            # course. Le repli rend quand même un verdict vrai sur la graine,
+            # mais il faut dire ce qu'il ne couvre pas, sinon la panne est
+            # silencieuse — c'est I1 et I2 tels qu'ils ont été mesurés.
+            print(f"⚠️  Et le profil vivant n'est pas à jour avec la graine : "
+                  f"les recherches de « {phase} » liront un vivant plus ancien "
+                  f"que ce verdict, ou le refuseront s'il est incomplet (un "
+                  f"worker ne sème jamais). → relance quand le processus qui "
+                  f"tient le verrou aura fini ; `check_profil` dira ce qui "
+                  f"manque.")
         issue, detail = await _constater_session(graine, gardien=False)
         return _noter_frontiere(phase, issue, detail, profil_juge="graine")
-    return _noter_frontiere(phase, issue, detail, profil_juge="vivant")
 
 
 #: Les prix d'une page de résultats.
