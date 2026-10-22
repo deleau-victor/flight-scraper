@@ -30,9 +30,7 @@ vivant sous verrou partagé et le dit.
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
-import tempfile
 import dataclasses
 from dataclasses import dataclass
 
@@ -180,27 +178,16 @@ async def _sonder_sur_copie(vivant: str, legs=None) -> Verdict:
     La graine ne convient pas : elle peut avoir expiré ce matin pendant que le
     gardien entretient le vivant depuis des heures, et le verdict dirait
     « EXPIRÉE » d'un run qui obtient ses prix d'agence. Le propriétaire se
-    reconnecterait pour rien. On attend donc le verrou (bloquant, jusqu'à ~48 s :
-    la passe d'une sonde de frontière), exactement comme un worker : pour un
-    outil lancé à la main, attendre pour une réponse vraie vaut mieux que
-    répondre tout de suite à côté. Partagé et non exclusif : jamais on ne gèle
-    les workers du run, qui tiennent le leur en même temps que nous.
+    reconnecterait pour rien. On attend donc le verrou comme un worker, et
+    `contexte_connecte` le fait pour nous : copie sous partagé bloquant (parce
+    que `vivant` EST le vivant), lancement, furtif, et surtout le comptage du
+    chargement de page, point unique du dépôt. Ne pas le réimplémenter ici : on
+    y perdrait le comptage, et on s'appuierait sur des indirections de test.
     """
-    from playwright.async_api import async_playwright
+    from scrapers.transport_connecte import contexte_connecte
 
-    from scrapers.transport_connecte import (
-        _appliquer_furtif, _copier_sous_verrou, _lancer,
-    )
-
-    with tempfile.TemporaryDirectory() as travail:
-        copie = await _copier_sous_verrou(vivant, os.path.join(travail, "profil"))
-        async with async_playwright() as pw:
-            ctx = await _lancer(pw, copie)
-            try:
-                await _appliquer_furtif(ctx)
-                return await _mesurer(ctx, legs)
-            finally:
-                await ctx.close()
+    async with contexte_connecte(vivant) as ctx:
+        return await _mesurer(ctx, legs)
 
 
 async def _sonder(legs=None) -> Verdict:
@@ -209,11 +196,16 @@ async def _sonder(legs=None) -> Verdict:
     Trois cas, nommés dans la sortie :
     - exclusif libre : ouverture directe (`contexte_vivant`, la passe du
       gardien : semis si la graine est plus fraîche, élagage). Hors run, lancer
-      ce script en est une, à la main : seul cas où quelque chose est renouvelé ;
-    - exclusif tenu (une sonde de frontière, ou un semis) : copie du vivant sous
-      verrou partagé bloquant, verdict vrai, rien de renouvelé ;
+      ce script en est une, à la main : seul cas où quelque chose est entretenu ;
+    - exclusif tenu : copie du vivant sous verrou partagé bloquant, verdict vrai,
+      rien de renouvelé ;
     - vivant absent ou incomplet : `profil_de_travail_sans_semis` lève et nomme
       son remède. On ne retombe PAS sur la graine, qui ne prédit pas le run.
+
+    On ne réémet pas le message de `VerrouIndisponible` : il est écrit pour la
+    sonde de frontière, dont le repli copie la GRAINE et qui renvoie vers « un
+    check_profil lancé à la main » — ici l'outil lui-même. Une exception
+    prescrit ce que son appelant fait ; chaque appelant dit donc le sien.
     """
     from scrapers.transport_connecte import (
         VerrouIndisponible, chemin_profil_vivant, contexte_vivant,
@@ -224,30 +216,44 @@ async def _sonder(legs=None) -> Verdict:
     try:
         async with contexte_vivant() as ctx:
             ouvert = True
-            print(f"  jugé : le profil vivant {chemin_profil_vivant()}, "
-                  f"ouvert directement.")
+            print(f"  jugé : le profil vivant {chemin_profil_vivant()}, ouvert "
+                  f"directement (passe de gardien à la main : entretenu, élagué, "
+                  f"resemé si la graine était plus fraîche).")
             return await _mesurer(ctx, legs)
-    except VerrouIndisponible as raison:
+    except VerrouIndisponible:
         if ouvert:
             raise
         # Résolu HORS de tout verrou (contrat), et avant de parler : si le
         # vivant manque, c'est le remède du résolveur qu'on veut lire.
         vivant = profil_de_travail_sans_semis()
-        print(f"  ⚠️  {raison}\n"
-              f"  jugé : une COPIE du profil vivant {vivant}, prise sous verrou "
-              f"partagé — j'attends la fin de la passe en cours (jusqu'à ~48 s). "
-              f"Rien ne sera renouvelé ; le verdict reste celui du vivant.")
-    return await _sonder_sur_copie(vivant, legs)
+        # `flush` : sous redirection stdout est bufferisé par blocs, et
+        # l'annonce n'apparaîtrait qu'à la fin, quand elle ne sert plus.
+        #
+        # Deux fenêtres, mesurées sur les délais du code et non devinées : ~48 s
+        # si une sonde de frontière tient l'exclusif (un `goto` de 45 s + 3 s), et
+        # jusqu'à ~78 s si c'est un `check_profil --panneau` (`goto` 30 s + 3 s,
+        # second `goto` 30 s, attente de panneau 15 s), plus le lancement de
+        # Firefox et l'élagage. Annoncer ~48 s seulement serait faux de trente
+        # secondes pour le second cas.
+        print(f"  ⚠️  le verrou exclusif du profil vivant {vivant} est tenu par "
+              f"un autre processus (une sonde de frontière du run, ou un autre "
+              f"`check_profil`).\n"
+              f"  jugé : une COPIE du profil vivant, prise sous verrou partagé — "
+              f"j'attends la fin de la passe en cours : ~48 s pour une sonde de "
+              f"frontière, jusqu'à ~78 s pour un `check_profil --panneau`. "
+              f"Rien ne sera renouvelé ; le verdict reste celui du vivant.",
+              flush=True)
+        return await _sonder_sur_copie(vivant, legs)
 
 
 def main() -> int:
-    profil = os.environ.get("FLIGHT_SCRAPER_FIREFOX_PROFILE")
-    if not profil:
-        print("profil:absent — FLIGHT_SCRAPER_FIREFOX_PROFILE n'est pas "
-              "défini. Le scraper tournerait en anonyme : 4 vendeurs.")
-        return 1
-    if not os.path.isdir(profil):
-        print(f"profil:introuvable — {profil}")
+    # Le juge UNIQUE de la graine : la précondition, et ce que le remède nomme.
+    # Ne pas en refaire les tests ici, ils divergeraient à la prochaine condition.
+    from scrapers.transport_connecte import raison_profil_inutilisable
+
+    raison = raison_profil_inutilisable()
+    if raison is not None:
+        print(f"profil:inutilisable — {raison}")
         return 1
 
     legs = None

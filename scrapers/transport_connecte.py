@@ -708,9 +708,12 @@ async def _copier_sous_verrou(profil: str, cible: str) -> str:
     tient son exclusif pendant TOUTE sa passe : `_retirer_verrous`, le lancement
     de Firefox, le `page.goto` plafonné par `NAVIGATION_FIREFOX_MS` (45 s) et
     les 3 s d'attente de redirection, soit jusqu'à ~48 s. `check_profil` en est un
-    aussi, hors run : il ouvre le vivant sous le même exclusif non bloquant
-    (`contexte_vivant`), donc un worker qui tombe sur lui attend la durée d'une
-    passe de sonde, pas davantage.
+    aussi, hors run, sous le même exclusif non bloquant (`contexte_vivant`), et
+    sa fenêtre est PLUS LONGUE : avec `--panneau`, sa mesure enchaîne un `goto`
+    de 30 s, 3 s d'attente, un second `goto` de 30 s et 15 s d'attente du
+    panneau, soit jusqu'à ~78 s. La première version de cette phrase disait
+    « la durée d'une passe de sonde, pas davantage » : faux de ~30 s pour
+    l'invocation que `copier_profil` recommande.
 
     Attendre ~48 s vaut quand même mieux qu'échouer, et pour une raison de
     COÛT, pas de confort : un worker qui renonce perd l'offre, donc le

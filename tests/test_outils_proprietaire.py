@@ -7,10 +7,14 @@ graine ne prédit plus la session du run : le piège que le registre du
 appauvris sur 161 lectures le 2026-10-17).
 
 AUCUN test ici ne lance Firefox ni ne charge une page Google : le compte est
-déjà passé une fois sous un bridage de volume. Le navigateur est doublé à deux
-endroits seulement, `playwright.async_api.async_playwright` (qui ne démarre
-rien) et `transport_connecte._lancer` (qui ne rend qu'un contexte factice).
-Le verrou, le semis et le profil vivant, eux, sont les vrais, sous `tmp_path`.
+déjà passé une fois sous un bridage de volume. Les doublures, TOUTES :
+`playwright.async_api.async_playwright` (qui ne démarre rien),
+`transport_connecte._lancer` (qui ne rend qu'un contexte factice),
+`transport_connecte._appliquer_furtif` (sans effet), `sys.argv`,
+`copier_profil._firefox_tourne` et, dans quelques tests, des enveloppes
+d'observation (`_copier_sous_verrou`, `compter_chargement`, `print`) qui
+délèguent au réel. Le verrou, le semis et le profil vivant, eux, sont les
+vrais, sous `tmp_path`.
 """
 
 import os
@@ -113,27 +117,36 @@ def navigateur(monkeypatch):
 @pytest.fixture
 def copie_en_attente(monkeypatch):
     """Un événement levé quand `check_profil` ATTEND le verrou partagé pour copier
-    le vivant ; le vrai `_copier_sous_verrou` s'exécute ensuite."""
+    le vivant, et un journal d'ORDRE ; le vrai `_copier_sous_verrou` s'exécute
+    ensuite. L'ordre (attente, relâchement, copie terminée) ne dépend pas de
+    l'horloge murale : une copie sans verrou finirait avant le relâchement."""
     en_attente = threading.Event()
+    journal: list[str] = []
+    terminee = threading.Event()
     reel = tc._copier_sous_verrou
 
     async def observe(profil, cible):
+        journal.append("attente")
         en_attente.set()
-        return await reel(profil, cible)
+        resultat = await reel(profil, cible)
+        journal.append("copie terminee")
+        terminee.set()
+        return resultat
 
     monkeypatch.setattr(tc, "_copier_sous_verrou", observe)
-    return en_attente
+    return en_attente, journal, terminee
 
 
-def _main_pendant_verrou(vivant, *, exclusif, delai=10, relacher_apres=None):
+def _main_pendant_verrou(vivant, *, exclusif, delai=10, relacher_apres=None,
+                         journal=None, terminee=None):
     """Lance `check_profil.main()` PENDANT que ce test tient le verrou du vivant.
 
     Dans un fil, avec un délai : un `check_profil` qui attendrait ce verrou à tort
     figerait le test entier au lieu de le faire échouer. `relacher_apres` est un
-    `Event` : on tient le verrou jusqu'à ce que `check_profil` y soit en attente
-    (et on constate alors qu'il n'a pas fini), puis on le relâche. Le verrou est
-    relâché dans tous les cas avant de conclure, pour que le fil pendu puisse finir.
-    Rend (fini, code, fini_avant_relachement).
+    `Event` : on tient le verrou jusqu'à ce que `check_profil` y soit en attente,
+    puis on note « relachement » dans `journal` et on le relâche. Le verrou est
+    relâché dans tous les cas avant de conclure, pour que le fil pendu puisse
+    finir. Rend (fini, code, fini_avant_relachement).
     """
     fini = threading.Event()
     resultat = []
@@ -150,7 +163,12 @@ def _main_pendant_verrou(vivant, *, exclusif, delai=10, relacher_apres=None):
         if relacher_apres is not None:
             assert relacher_apres.wait(timeout=delai), \
                 "check_profil n'a pas atteint la copie sous verrou partagé"
-            avant = fini.wait(timeout=0.5)
+            # Une copie SANS verrou finirait en quelques ms : l'événement la
+            # voit tout de suite, sans attendre le délai. Seule une machine
+            # chargée de plus de 0,5 s ferait survivre cette mutation.
+            assert not terminee.wait(timeout=0.5), \
+                "la copie s'est terminée alors que l'exclusif était tenu"
+            journal.append("relachement")
         else:
             avant = fini.wait(timeout=delai)
     rendu = fini.wait(timeout=delai)
@@ -170,6 +188,7 @@ def test_check_profil_juge_le_profil_vivant(graine_et_vivant, navigateur,
     assert code == 0, sortie
     assert [o["dir"] for o in navigateur] == [vivant]
     assert "COPIE" not in sortie, "le repli ne doit pas avoir parlé"
+    assert "entretenu" in sortie, "le contraste avec la copie : ici on renouvelle"
 
 
 def test_check_profil_ouvre_directement_quand_le_verrou_est_libre(
@@ -184,21 +203,34 @@ def test_check_profil_ouvre_directement_quand_le_verrou_est_libre(
 
 
 def test_check_profil_se_rabat_sur_une_copie_si_un_run_tient_le_verrou(
-        graine_et_vivant, navigateur, copie_en_attente, capsys):
+        graine_et_vivant, navigateur, copie_en_attente, capsys, monkeypatch):
     """Une sonde de frontière tient l'EXCLUSIF : on attend le partagé, comme un
     worker, et on juge une copie du VIVANT — pas de la graine, qui peut avoir
     expiré ce matin pendant que le gardien entretient le vivant."""
+    en_attente, journal, terminee = copie_en_attente
     graine, vivant = graine_et_vivant
     avant = sorted(os.listdir(graine))
-    rendu, code, fini_avant = _main_pendant_verrou(
-        vivant, exclusif=True, relacher_apres=copie_en_attente)
+    # L'AUTRE garde ne peut pas tirer : le vivant est complet et la graine n'est
+    # pas plus fraîche, donc ce n'est pas un semis refusé qui déclenche le repli.
+    assert not tc.semis_incomplet(str(graine), vivant)
+    assert not tc.graine_plus_fraiche(str(graine), vivant)
+
+    lignes = []
+    vrai_print = print
+
+    def print_observe(*a, **k):
+        lignes.append((" ".join(map(str, a)), k.get("flush", False)))
+        vrai_print(*a, **k)
+
+    monkeypatch.setattr("builtins.print", print_observe)
+    rendu, code, _ = _main_pendant_verrou(
+        vivant, exclusif=True, relacher_apres=en_attente, journal=journal,
+        terminee=terminee)
+    monkeypatch.undo()
     sortie = capsys.readouterr().out
     assert rendu, "check_profil ne s'est jamais terminé"
-    assert not fini_avant, "il devait ATTENDRE le verrou, pas répondre à côté"
-    # L'autre garde n'a PAS parlé : c'est bien le verrou du vivant, et non un
-    # semis refusé, qui a déclenché le repli.
-    assert "semis refusé" not in sortie, sortie
-    assert "déjà tenu" in sortie, sortie
+    assert journal == ["attente", "relachement", "copie terminee"], \
+        "la copie doit ATTENDRE le relâchement du verrou exclusif"
     (ouverture,) = navigateur
     assert ouverture["dir"] not in (vivant, str(graine)), \
         "une copie jetable, ni le vivant tenu par le run ni la graine"
@@ -206,10 +238,34 @@ def test_check_profil_se_rabat_sur_une_copie_si_un_run_tient_le_verrou(
     assert sorted(os.listdir(graine)) == avant, "la graine reste en lecture seule"
     assert "COPIE du profil vivant" in sortie, "il doit DIRE ce qu'il a jugé"
     assert "Rien ne sera renouvelé" in sortie
-    assert "~48 s" in sortie, "et dire qu'il attend"
+    # Le message de `contexte_vivant` est écrit pour la sonde de frontière : il
+    # prescrit un repli sur la graine et d'attendre « un check_profil », qui est
+    # ici l'outil lui-même. Le réémettre contredirait le verdict à une ligne.
+    assert "ne concerne que la graine" not in sortie, sortie
+    assert "check_profil lancé à la main" not in sortie, sortie
+    # Les DEUX fenêtres d'attente, pas un seul ordre de grandeur.
+    assert "~48 s" in sortie and "~78 s" in sortie, sortie
+    attente = [(t, f) for t, f in lignes if "j'attends" in t]
+    assert attente and all(f for _, f in attente), \
+        "annonce non vidée : sous redirection elle n'apparaît qu'à la fin"
     # La copie porte le marqueur du vivant : verdict vivant, donc succès. Une
     # copie de la graine, sans marqueur, donnerait « EXPIRÉE » et 1.
     assert code == 0, sortie
+
+
+def test_le_repli_compte_son_chargement_de_page(graine_et_vivant, navigateur,
+                                                copie_en_attente, monkeypatch):
+    """Le repli charge une page Google : elle doit passer par le point de
+    comptage unique (`contexte_connecte`), le dispositif qui a vu venir le
+    bridage du 2026-10-18."""
+    en_attente, journal, terminee = copie_en_attente
+    graine, vivant = graine_et_vivant
+    comptes = []
+    monkeypatch.setattr(tc, "compter_chargement",
+                        lambda: comptes.append(1) or len(comptes))
+    _main_pendant_verrou(vivant, exclusif=True, relacher_apres=en_attente,
+                         journal=journal, terminee=terminee)
+    assert comptes == [1]
 
 
 def test_check_profil_ne_gele_pas_les_workers_d_un_run(graine_et_vivant,
@@ -241,6 +297,20 @@ def test_check_profil_sans_vivant_utilisable_nomme_le_remede_sans_retomber_sur_l
     assert code == 1
     assert "relance un run" in sortie, sortie
     assert navigateur == [], "aucun profil ouvert, la graine encore moins"
+
+
+def test_main_s_en_remet_au_juge_unique_de_la_graine(navigateur, monkeypatch,
+                                                    capsys):
+    """Une troisième condition ajoutée à `raison_profil_inutilisable` doit
+    arrêter `check_profil` avec son remède, pas lui faire échouer une copie."""
+    # Seul le PREMIER appel (celui de `main`) refuse : les appels suivants, plus
+    # bas dans `contexte_vivant`, ne doivent pas pouvoir porter le message à sa place.
+    reponses = iter(["RAISON-DU-JUGE-UNIQUE"])
+    monkeypatch.setattr(tc, "raison_profil_inutilisable",
+                        lambda: next(reponses, None))
+    assert check_profil.main() == 1
+    assert "RAISON-DU-JUGE-UNIQUE" in capsys.readouterr().out
+    assert navigateur == []
 
 
 def test_check_profil_ne_recharge_pas_google_si_la_mesure_echoue_apres_l_ouverture(
@@ -280,7 +350,7 @@ def test_copier_profil_dit_que_le_vivant_sera_re_derive(monkeypatch, capsys):
     sortie = _copier_en_sandbox(monkeypatch, capsys)
     assert tc.chemin_profil_vivant() in sortie
     assert "frontière" in sortie, "il doit dire QUAND, sans quoi rien ne change"
-    assert "PAS" not in sortie, "variable concordante : aucune alerte"
+    assert "⚠️" not in sortie, "variable concordante : aucune alerte"
 
 
 def test_copier_profil_ne_promet_rien_si_la_variable_est_absente(monkeypatch,
@@ -302,3 +372,18 @@ def test_copier_profil_ne_promet_rien_si_la_variable_designe_un_autre_chemin(
     assert f"pointe {tc.PROFIL_ENV} sur {copier_profil.CIBLE}" in sortie, \
         "le remède"
     assert "sera re-dérivé" not in sortie, "il ne doit pas promettre un effet"
+
+
+def test_copier_profil_reste_importable_sans_le_transport():
+    """L'outil de dernier recours du propriétaire doit copier même si le paquet
+    du scraper n'est pas importable : l'import n'est fait qu'où on en a besoin."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    racine = Path(__file__).resolve().parent.parent
+    code = ("import sys; sys.modules['scrapers.transport_connecte'] = None; "
+            "import copier_profil; print('importable')")
+    r = subprocess.run([sys.executable, "-c", code], cwd=racine,
+                       capture_output=True, text=True, timeout=60)
+    assert "importable" in r.stdout, r.stderr

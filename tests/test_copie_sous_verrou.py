@@ -448,8 +448,8 @@ async def test_un_worker_attend_le_verrou_au_lieu_d_echouer(vivant, monkeypatch)
     frontière, et elle tient son exclusif pendant TOUTE sa passe — jusqu'à
     ~48 s (`NAVIGATION_FIREFOX_MS` = 45 s, plus 3 s d'attente de redirection).
     Ce n'est pas « moins d'une seconde », comme l'affirmait la première version
-    de ce test. `check_profil` n'est pas un tenant : il ne prend aucun verrou
-    avant la tâche 7. L'attente reste sans borne et muette, assumé : la
+    de ce test. `check_profil` en est un aussi, hors run, et sa fenêtre va
+    jusqu'à ~78 s avec `--panneau`. L'attente reste sans borne et muette, assumé : la
     contention est inter-processus seulement, aucune phase de workers ne
     chevauchant une frontière dans un même processus.
 

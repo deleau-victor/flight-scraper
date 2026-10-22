@@ -22,8 +22,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from scrapers.transport_connecte import PROFIL_ENV, chemin_profil_vivant
-
 #: Les sept fichiers qui portent la session. Liste établie le
 #: 2026-10-10 : c'est le minimum qui rend les 13 vendeurs, et rien de
 #: plus — un profil complet pèse 41 Mo et embarque des caches inutiles.
@@ -79,6 +77,11 @@ def _dire_ce_que_le_run_fera_de_cette_copie() -> None:
     autre répertoire, et affirmer un re-dérivé qui n'arrivera jamais ferait
     attendre un effet pour rien. `realpath` des deux côtés, comme partout.
     """
+    # Importé ICI et non en tête : cet outil est le dernier recours du
+    # propriétaire, et il doit copier même si le paquet du scraper ne s'importe
+    # pas — seule cette ligne d'information en dépend.
+    from scrapers.transport_connecte import PROFIL_ENV, chemin_profil_vivant
+
     lu = os.environ.get(PROFIL_ENV)
     if not lu:
         print(f"  ⚠️  {PROFIL_ENV} n'est pas défini : le scraper ne lira PAS "
