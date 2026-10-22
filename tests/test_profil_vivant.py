@@ -1,8 +1,9 @@
 """Le profil vivant : chemin, semis, fraîcheur, élagage.
 
 Aucun test ne nomme ni ne lit un fichier de cookie : la graine est bâtie avec
-`copier_profil.FICHIERS` (fichiers vides), et la fraîcheur se lit sur le
-`mtime` du RÉPERTOIRE.
+`copier_profil.FICHIERS` (fichiers vides), et la fraîcheur se lit sur des
+métadonnées seulement : le plus récent `mtime` entre le répertoire de la graine
+et ses entrées copiables de premier niveau (jamais un contenu).
 """
 
 import os
@@ -163,8 +164,11 @@ def test_une_graine_plus_ancienne_que_la_marque_n_est_pas_plus_fraiche(
         graine, tmp_path):
     vivant = tmp_path / "v"
     tc.semer(str(graine), str(vivant))
-    st = os.stat(graine)
-    os.utime(graine, ns=(st.st_atime_ns, st.st_mtime_ns - 5_000_000_000))
+    # TOUT recule de 5 s : entrées copiables et répertoire, sans quoi une
+    # entrée restée au présent rendrait la graine « plus fraîche » à juste titre.
+    for chemin in [graine, *(graine / n for n in tc._entrees_copiables(str(graine)))]:
+        st = os.stat(chemin)
+        os.utime(chemin, ns=(st.st_atime_ns, st.st_mtime_ns - 5_000_000_000))
     assert tc.graine_plus_fraiche(str(graine), str(vivant)) is False
 
 
@@ -188,6 +192,8 @@ def test_la_marque_est_a_cote_du_vivant_et_porte_le_mtime_de_la_graine(
     vivant = tmp_path / "v"
     tc.semer(str(graine), str(vivant))
     marque = Path(str(vivant) + ".semence")
+    # Pin le PLACEMENT et le contenu de la marque ; il ne garantit pas le `max`
+    # (ici le répertoire est déjà le plus récent) : voir le test du geste réel.
     attendu = max(os.stat(e).st_mtime_ns
                   for e in [graine, *(graine / n for n in ("storage",
                   *copier_profil.FICHIERS, "sessionstore.jsonlz4"))])
@@ -279,11 +285,15 @@ def test_l_elagage_delie_un_lien_sans_le_suivre(graine, tmp_path):
     assert not os.path.lexists(vivant / "cache2")
 
 
-def test_l_elagage_epargne_le_verrou_a_cote_du_profil(graine, tmp_path):
+def test_le_verrou_est_a_cote_du_profil_et_non_dedans(graine, tmp_path):
+    """Pin le PLACEMENT du verrou (`_prendre_verrou`), pas `elaguer` : un
+    `listdir(vivant)` ne peut pas voir `<vivant>.verrou`. Dedans, l'élagage ou
+    un ressemis pourraient le supprimer pendant qu'on le tient."""
     vivant = tc.profil_de_travail()
     with tc.verrou_profil(vivant, exclusif=True):
         tc.elaguer(vivant)
-    assert os.path.exists(vivant + ".verrou")
+    assert "vivant.verrou" in os.listdir(os.path.dirname(vivant))
+    assert not [n for n in os.listdir(vivant) if n.endswith(".verrou")]
 
 
 def test_la_graine_n_est_pas_touchee_par_un_semis(graine, monkeypatch):
@@ -357,3 +367,68 @@ def test_une_graine_inutilisable_prime_sur_un_vivant_inutilisable(
     monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, str(fichier))
     monkeypatch.delenv(tc.PROFIL_ENV, raising=False)
     assert tc.profil_de_travail() is None
+
+
+def test_elaguer_refuse_un_repertoire_sans_marque_de_semence(tmp_path):
+    """La marque, écrite en dernier par `semer`, prouve que le répertoire est
+    le nôtre. Sans elle (`FLIGHT_SCRAPER_LIVE_PROFILE` posé sur le vrai profil
+    Firefox du propriétaire), l'élagage détruirait historique et sauvegardes."""
+    etranger = tmp_path / "vrai-profil"
+    (etranger / "bookmarkbackups").mkdir(parents=True)
+    (etranger / "places.sqlite").write_bytes(b"historique")
+    with pytest.raises(RuntimeError, match="→"):
+        tc.elaguer(str(etranger))
+    assert (etranger / "bookmarkbackups").exists()
+    assert (etranger / "places.sqlite").exists()
+
+
+def test_elaguer_refuse_un_lien(graine, tmp_path):
+    vivant = tc.profil_de_travail()
+    lien = tmp_path / "lien"
+    lien.symlink_to(vivant)
+    # La marque du lien existe : seule la garde de lien peut refuser.
+    Path(str(lien) + ".semence").write_text(
+        Path(vivant + ".semence").read_text())
+    (Path(vivant) / "cache2").mkdir()
+    with pytest.raises(RuntimeError, match="→"):
+        tc.elaguer(str(lien))
+    assert (Path(vivant) / "cache2").exists()
+
+
+@pytest.mark.timeout(10)
+def test_semer_sous_le_verrou_deja_tenu_leve_au_lieu_de_geler(graine, tmp_path):
+    """Deux `open()` du même fichier dans un même processus s'excluent : un
+    appelant qui tient déjà l'exclusif (contrat d'`elaguer`) puis appelle
+    `semer` gèlerait en silence. Il doit lire une erreur."""
+    vivant = str(tmp_path / "v")
+    with tc.verrou_profil(vivant, exclusif=True):
+        with pytest.raises(RuntimeError, match="→"):
+            tc.semer(str(graine), vivant)
+
+
+@pytest.mark.timeout(10)
+def test_profil_de_travail_sous_le_verrou_deja_tenu_leve(graine):
+    vivant = tc.chemin_profil_vivant()
+    with tc.verrou_profil(vivant, exclusif=True):
+        with pytest.raises(RuntimeError, match="→"):
+            tc.profil_de_travail()
+
+
+def test_un_chemin_relatif_est_rendu_absolu(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, "vivant-relatif")
+    assert tc.chemin_profil_vivant() == str(tmp_path / "vivant-relatif")
+
+
+def test_semer_accepte_un_chemin_relatif(graine, tmp_path, monkeypatch):
+    """`dirname("vivant")` est `""` : `makedirs("")` lèverait une OSError nue."""
+    monkeypatch.chdir(tmp_path)
+    tc.semer(str(graine), "vivant-direct")
+    assert (tmp_path / "vivant-direct").is_dir()
+    assert (tmp_path / "vivant-direct.semence").is_file()
+
+
+def test_profil_de_travail_avec_un_vivant_relatif_se_seme(graine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(tc.PROFIL_VIVANT_ENV, "vivant-relatif")
+    assert tc.profil_de_travail() == str(tmp_path / "vivant-relatif")

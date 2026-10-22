@@ -253,12 +253,13 @@ _VIVANT_DEFAUT = "~/.config/flight-scraper/profil-vivant"
 def chemin_profil_vivant() -> str:
     """Le profil vivant : `PROFIL_VIVANT_ENV`, sinon `_VIVANT_DEFAUT`.
 
-    `normpath` pour la même raison que dans `_prendre_verrou` : la marque de
+    `abspath` (qui normalise) : un chemin relatif ferait lever `makedirs("")`, et
+    pour la même raison que dans `_prendre_verrou` : la marque de
     semence se construit par suffixe, et un `/` final la ferait tomber DANS le
     profil, là où l'élagage et le ressemis passent.
     """
     brut = os.environ.get(PROFIL_VIVANT_ENV) or os.path.expanduser(_VIVANT_DEFAUT)
-    return os.path.normpath(brut)
+    return os.path.abspath(brut)
 
 
 def raison_vivant_inutilisable() -> str | None:
@@ -344,28 +345,36 @@ def semer(graine: str, vivant: str) -> None:
 
     Le vivant est créé en `0700` : il porte des cookies de session vivants.
     `chmod` APRÈS la copie, car `copytree` recopie les droits du répertoire
-    source sur la cible. Le verrou est pris BLOQUANT : une sonde qui copie
-    encore sous verrou partagé doit finir avant qu'on écrase. S'il n'était
-    pourtant pas tenu (`verrou_profil` rend `False` et exécute quand même son
-    corps), on lève au lieu de semer à découvert.
+    source sur la cible.
+
+    CONTRAT DE VERROU : `semer` et `profil_de_travail` PRENNENT le verrou ;
+    `elaguer` EXIGE qu'il soit déjà tenu. Ne jamais appeler l'un sous l'autre :
+    deux `open()` du même fichier dans un même processus s'excluent, donc un
+    appelant qui tient déjà l'exclusif et appelle `semer` gèlerait en silence.
+    Le verrou est pris NON BLOQUANT pour cette raison : un gel muet devient un
+    `RuntimeError` qui se lit (verrou tenu par une sonde qui copie, ou par
+    l'appelant lui-même). S'il n'est pas tenu, on lève au lieu de semer à
+    découvert (`verrou_profil` rend `False` et exécute quand même son corps).
 
     La marque est écrite en DERNIER : un semis interrompu n'en laisse pas, et
     se refait. Elle porte la fraîcheur lue AVANT la copie : une graine
     retouchée pendant le semis paraîtra plus fraîche au run suivant.
     """
     fraicheur = _fraicheur_graine(graine)
-    os.makedirs(os.path.dirname(os.path.normpath(vivant)), exist_ok=True)
-    with verrou_profil(vivant, exclusif=True) as pris:
+    os.makedirs(os.path.dirname(os.path.normpath(vivant)) or ".", exist_ok=True)
+    with verrou_profil(vivant, exclusif=True, bloquant=False) as pris:
         if not pris:
             raise RuntimeError(
                 f"verrou exclusif du profil vivant « {vivant} » non pris : "
-                f"semis refusé. → relance ; si cela persiste, cherche un "
-                f"processus qui tient « {os.path.normpath(vivant)}.verrou ».")
+                f"semis refusé. → relance ; si cela persiste, un processus "
+                f"tient « {os.path.normpath(vivant)}.verrou » (ou l'appelant "
+                f"le tient déjà : `semer` prend son verrou lui-même, ne "
+                f"l'appelle pas sous `verrou_profil`).")
         os.makedirs(vivant, mode=0o700, exist_ok=True)
         _copie_de_travail(graine, vivant)
         os.chmod(vivant, 0o700)
         marque = _semence(vivant)
-        os.makedirs(os.path.dirname(marque), exist_ok=True)
+        os.makedirs(os.path.dirname(marque) or ".", exist_ok=True)
         tmp = marque + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
@@ -397,9 +406,28 @@ def elaguer(vivant: str) -> int:
     erreur coûte le login. Même liste, jamais une seconde ; premier niveau
     seulement, et un lien est délié sans être suivi.
 
-    Ne prend PAS le verrou : l'appelant (le gardien) tient déjà l'exclusif, et
-    un second `flock` sur un autre descripteur s'attendrait lui-même.
+    CONTRAT DE VERROU : ne prend PAS le verrou, l'appelant (le gardien) doit
+    déjà tenir l'exclusif — un second `flock` sur un autre descripteur
+    s'attendrait lui-même. Donc jamais sous `semer` ni `profil_de_travail`,
+    qui prennent le leur.
+
+    PREUVE DE PROPRIÉTÉ : `vivant` vient d'une variable d'environnement posée à
+    la main ; pointée sur le vrai profil Firefox du propriétaire, l'élagage y
+    détruirait historique et sauvegardes de marque-pages, sans retour. La
+    marque que `semer` écrit en DERNIER dit que ce répertoire est le nôtre : sans
+    elle, on refuse. Un lien est refusé aussi : on ne détruit pas ce qu'il vise.
     """
+    if os.path.islink(vivant):
+        raise RuntimeError(
+            f"élagage refusé : « {vivant} » est un lien. → pointe "
+            f"{PROFIL_VIVANT_ENV} vers le répertoire lui-même.")
+    if not os.path.isfile(_semence(vivant)):
+        raise RuntimeError(
+            f"élagage refusé : « {vivant} » ne porte pas la marque de semence "
+            f"« {_semence(vivant)} », donc rien ne prouve que ce répertoire "
+            f"soit le profil vivant. → vérifie que {PROFIL_VIVANT_ENV} ne "
+            f"pointe pas sur ton profil Firefox ; sinon relance un run pour "
+            f"qu'il le sème.")
     supprimes = 0
     for nom in os.listdir(vivant):
         if not any(fnmatch.fnmatch(nom, m) for m in _HORS_SESSION):
@@ -420,6 +448,8 @@ def profil_de_travail() -> str | None:
     causes indépendantes (un semis interrompu laisse une marque absente mais
     une graine immobile ; une graine retouchée laisse un vivant complet).
     `None` exactement quand `raison_profil_inutilisable` parle : un seul juge.
+    Prend le verrou exclusif (via `semer`) : ne pas l'appeler sous un verrou
+    déjà tenu sur le vivant.
 
     Deux conditions DISTINCTES, deux réponses : une graine inutilisable est une
     situation prévue (`None`, le repli anonyme que le panneau tolère) ; un
