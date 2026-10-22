@@ -52,8 +52,13 @@ toutes les 5 mn mon profil firefox ».
 2. **Zéro chargement de page supplémentaire sur le chemin normal.** Le gardien
    n'est pas un nouveau mécanisme : ce sont les sondes de frontière qui
    existent déjà, à qui l'on cesse de jeter leur bénéfice. *Une* exception,
-   assumée et bornée : un ressemis coûte une sonde de plus (voir « Le
-   ressemis »), et un ressemis n'arrive qu'à la mort d'une session.
+   assumée : un ressemis coûte une sonde de plus (voir « Le ressemis »).
+   CORRECTION DU 2026-10-22, après la revue de branche : j'avais écrit
+   « assumée et BORNÉE », et elle ne l'était pas. La condition de
+   déclenchement — une session morte — est vraie à TOUTES les frontières
+   d'un run dont la graine a expiré, donc le coût n'était pas « une sonde »
+   mais jusqu'à quatorze, face à un budget de 250. Borne rétablie dans le
+   code : on ne ressème pas depuis une graine inchangée qui a déjà échoué.
 3. **Le profil de référence du propriétaire n'est plus jamais écrit.** Il
    devient une *graine*, en lecture seule. (Leçon du 2026-10-17 : le profil
    préparé était passé de 7 fichiers à 51 et de quelques Mo à 41.)
@@ -111,11 +116,15 @@ Ce qui ferait de ce projet un échec même en fonctionnant.
   jamais « session renouvelée ».
 - **Une fausse alarme `compagnie`.** `_noter_regime(COMPAGNIE)` n'imprime pas
   seulement : il appelle `prix.declarer_origine(COMPAGNIE)`, que les écrivains
-  de cache lisent (TTL de 7 et 30 jours — c'est la panne corrigée par
-  `bee820f`), et il incrémente `_basculements`, qui ne redescend jamais et
+  de cache lisent (24 h dans le cache de prix, `CACHE_TTL_HOURS`, et
+  DÉFINITIVEMENT dans les CSV via `models.py` — vérifié le 2026-10-22 ;
+  l'attribution initiale « 7 et 30 jours » était fausse, ces TTL sont ceux de
+  la validité des routes et de la découverte de hubs, qui ne portent aucune
+  origine de prix), et il incrémente `_basculements`, qui ne redescend jamais et
   fait refuser le certificat « agence sur tout le run » pour tout le reste du
   run. Déclarer `compagnie` pour un profil qu'on vient de remplacer, ou parce
-  qu'un verrou était pris, coûterait une semaine de cache empoisonné. Toute
+  qu'un verrou était pris, étiquette le cache de prix pour 24 h et les CSV
+  pour toujours. Toute
   décision de cette spec penche de ce côté-là.
 
 ## Contraintes
@@ -192,8 +201,8 @@ le fait sous verrou partagé.
 **Repli quand le verrou est pris.** Le gardien sonde alors sur une copie
 jetable, comme aujourd'hui : le verdict reste **vrai**, seul le renouvellement
 est perdu, et une ligne le dit. Renoncer en déclarant `compagnie` serait une
-fausse alarme — voir l'anti-objectif correspondant : une semaine de cache
-étiqueté par un verrou. `_sonder_session` conserve donc **deux chemins**, et
+fausse alarme — voir l'anti-objectif correspondant : des CSV étiquetés
+« compagnie » pour toujours parce qu'un verrou était pris. `_sonder_session` conserve donc **deux chemins**, et
 reste la couture de test que `test_bascule_regime`, `test_bilan_de_run` et
 `test_certificat_regime` monkeypatchent.
 
@@ -205,9 +214,12 @@ sonder le vivant ─ vivant ─> noter ota
                  └─ mort ──> ressemer depuis la graine ─> re-sonder ─> noter le verdict final
 ```
 
-Coût : une sonde de plus, et seulement quand une session meurt. Le prix de
-l'ordre inverse serait une phase entière étiquetée `compagnie` dans des caches
-à 7 et 30 jours, l'alarme et son remède imprimés pour un profil qu'on vient
+Coût : une sonde de plus par graine NOUVELLE dont la session est morte — et
+non une par frontière : ressemer depuis une graine inchangée qui vient de
+rendre un verdict mort ne peut structurellement rien soigner, et la répétition
+coûterait jusqu'à quatorze chargements par run. Le prix de
+l'ordre inverse serait une phase entière étiquetée `compagnie` dans le cache
+de prix et dans les CSV, l'alarme et son remède imprimés pour un profil qu'on vient
 justement de remplacer, et le certificat perdu pour tout le reste du run. Le
 ressemis se déclenche sur un **verdict**, jamais sur une horloge : un ressemis
 périodique écraserait les cookies renouvelés, c'est-à-dire le projet.
@@ -347,8 +359,9 @@ prouve rien sur la graine », rendu exécutable.
 
 | risque | remède | coût s'il arrive | détection |
 |---|---|---|---|
-| Firefox meurt en cours d'écriture → `cookies.sqlite` déchiré dans le vivant | ressemis depuis la graine | une sonde de plus | le verdict de frontière |
+| Firefox meurt en cours d'écriture → base déchirée dans le vivant | ressemis depuis la graine, qui **vide** le vivant avant de copier | une sonde de plus | le verdict de frontière |
 | le profil vivant gonfle sans borne | élagage après fermeture | de l'espace disque | la taille du répertoire |
 | un worker copie pendant que le gardien écrit | verrou partagé / exclusif | une attente, bruyante | le verrou bloque au lieu de déchirer |
 | le gardien épingle une session morte | ressemis sur verdict et sur fraîcheur de graine | un run dégradé | le verdict de frontière |
-| le verrou est pris au moment de la sonde | repli sur copie jetable, dit en une ligne | le renouvellement de cette passe | la ligne de journal (« copie de repli ») |
+| le verrou est pris au moment de la sonde, et le vivant est À JOUR | repli sur copie jetable, dit en une ligne | le renouvellement de cette passe | la ligne de journal (`profil_juge`) |
+| le verrou est pris et le vivant N'EST PAS à jour (semis incomplet, ou graine plus fraîche) | **attendre** l'exclusif, ~48 s pour une sonde et jusqu'à ~78 s pour un `check_profil --panneau` | du temps | la ligne de journal |

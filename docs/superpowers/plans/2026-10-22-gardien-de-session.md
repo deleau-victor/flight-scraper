@@ -56,7 +56,7 @@ le code.
    d'exception. → tâche 2.
 4. **Le verrou ne peut pas être créé** (répertoire parent absent, permissions).
    Attendu : on le dit et on se rabat sur la copie — **jamais** `compagnie`,
-   dont le prix est une semaine de cache étiqueté. → tâche 4.
+   dont le prix est un étiquetage `compagnie` définitif dans les CSV. → tâche 4.
 5. **Une seconde sonde dans le même run trouve les `_VERROUS` laissés par la
    première** si Firefox n'a pas fermé proprement. Attendu : la seconde passe
    quand même. → tâche 4.
@@ -466,7 +466,7 @@ async def test_un_verrou_pendant_ne_bloque_pas_la_sonde_suivante(...):
 
 async def test_un_verrou_increable_leve_VerrouIndisponible(...):
     """Review Focus 4 : dire, pour que l'appelant se rabatte — et non
-    déclarer `compagnie`, qui coûte une semaine de cache étiqueté."""
+    déclarer `compagnie`, qui étiquette les CSV pour toujours."""
 
 async def test_la_sonde_en_mode_gardien_passe_par_le_contexte_vivant(...):
 async def test_la_sonde_sans_gardien_copie_comme_avant(...):
@@ -544,8 +544,8 @@ héritent du gardien par là, et c'est pourquoi le verrou de la tâche 1 doit
 ```python
 async def test_une_session_morte_ressème_puis_re_sonde_avant_de_noter(...):
     """L'ordre est le cœur de la tâche. Noter d'abord étiquetterait une phase
-    entière `compagnie` dans des caches à 7 et 30 jours (`prix.declarer_origine`,
-    lu par les écrivains de cache), imprimerait le remède pour un profil qu'on
+    entière `compagnie` dans le cache de prix (24 h) et dans les CSV (pour
+    toujours) via `prix.declarer_origine`, imprimerait le remède pour un profil qu'on
     vient de remplacer, et perdrait le certificat pour tout le reste du run."""
     # sondes = [mort, vivant] -> prix.origine_courante() == prix.OTA
     # et aucune alarme « session EXPIRÉE » sur la sortie
@@ -557,7 +557,7 @@ async def test_le_ressemis_coute_une_sonde_de_plus_et_elle_est_comptee(...):
     """L'exception assumée à « zéro chargement de plus »."""
 
 async def test_un_verrou_pris_sonde_par_copie_et_ne_declare_jamais_compagnie(...):
-    """Une fausse alarme vaut une semaine de cache empoisonné."""
+    """Une fausse alarme étiquette les CSV « compagnie » pour toujours."""
     assert prix.origine_courante() == prix.OTA
     assert "copie-de-repli" in derniere_ligne_du_journal
 
@@ -589,7 +589,7 @@ journal omise quand le régime ne change pas ; `profil_juge` figé à
 
 ```bash
 git add fast_flights_patch.py tests/test_controle_gardien.py
-git commit -m "feat(gardien): ressemer avant de noter, pour ne pas etiqueter une semaine de cache"
+git commit -m "feat(gardien): ressemer avant de noter, pour ne pas etiqueter les CSV"
 ```
 
 ---
