@@ -118,6 +118,13 @@ GOOGLE_FLIGHTS_CSV = f"{DATA_DIR}/google_flights.csv"
 SELF_TRANSFER_CSV = f"{DATA_DIR}/self_transfer.csv"
 FINAL_RANKING_CSV = f"{DATA_DIR}/final_ranking.csv"
 
+#: Combien de chaînes absentes le filet tente de résoudre par run. Chaque
+#: tentative coûte UNE page sur le compte Google. Base mesurée au run du
+#: 2026-11-06 : 6 offres perdues faute de chaîne épinglable, donc 2× de marge,
+#: loin du budget de 298. Au-delà, l'offre garde son étiquette `not-pinnable`
+#: et le run dit combien ont été sautées.
+FILET_MAX_RESOLUTIONS = 12
+
 # ============ PHASE 1 — CALENDAR PICKER ============
 USE_CALENDAR_PHASE = True
 TOP_COMBOS_PHASE2 = 25

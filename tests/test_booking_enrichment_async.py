@@ -586,14 +586,21 @@ async def test_a_return_known_from_an_earlier_run_is_neither_refetched_nor_erase
     assert enriched.segments_retour == known
 
 
-async def test_a_partial_outbound_is_announced_and_never_fetched():
-    fetch = _router({})
+async def test_a_partial_outbound_is_announced_and_never_priced():
+    """Jamais TARIFÉ : aucun panneau lu pour un vol qu'on ne peut épingler.
+
+    Depuis le filet (spec §4, troisième temps), une page de RECHERCHE part
+    pour tenter de résoudre la chaîne — c'est son objet. L'assertion porte
+    donc sur ce que ce test protège vraiment : aucun `/booking?`, donc aucun
+    prix lu sur un itinéraire différent de celui qu'on a classé.
+    """
+    fetch = _router({}, default="<html></html>")
     enriched, warnings = await enrich_offer_async(
         offer(segments="MAD-BOG-AV-51-20270428"),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
-    assert fetch.calls == []
+    assert not any("/booking?" in u for u in fetch.calls), fetch.calls
     assert any(w.startswith("not-pinnable") for w in warnings)
     assert enriched.prix_reservable == enriched.prix_billet
 
@@ -624,21 +631,25 @@ async def test_a_not_pinnable_offer_carries_its_stage():
 
 async def test_a_chain_that_never_reaches_the_destination_is_not_priced():
     """Une chaîne CDG→MAD→CDG sur une offre classée CDG→LIM décrit un autre
-    voyage : aucun fetch, et la raison est annoncée."""
+    voyage : aucun PANNEAU lu, et la raison est annoncée.
+
+    Le filet dépense une page de recherche pour tenter de résoudre — c'est son
+    objet. Ce qui reste interdit, et que ce test garde, c'est de LIRE UN PRIX
+    sur cet autre voyage."""
     other_trip = self_transfer_segments_field([
         [VY_LEG],
         [TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
             SegmentRef(from_iata="MAD", to_iata="CDG", carrier="VY",
                        number="8473", date=D2),))],
     ])
-    fetch = _router({})
+    fetch = _router({}, default="<html></html>")
     enriched, _ = await enrich_offer_async(
         offer(segments=other_trip, self_transfer=True,
               from_airport="CDG", to_airport="LIM"),
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
-    assert fetch.calls == []
+    assert not any("/booking?" in u for u in fetch.calls), fetch.calls
     assert enriched.prix_reservable == enriched.prix_billet
     assert enriched.enrichment_stage.startswith("not-pinnable:")
 
@@ -1087,3 +1098,107 @@ async def test_un_panneau_sans_aucun_vendeur_ne_declenche_pas_de_capture():
         throttle=_no_throttle, capturer=capturer,
     )
     assert appele == [], "aucun vendeur : aucune capture"
+
+
+# ════════ le filet : tenter la résolution avant d'abandonner l'offre ════════
+#
+# Mesuré au run du 2026-11-06 : 6 offres sur 60 tentées abandonnées en
+# `not-pinnable`, dont la moins chère à 653 € quand la gagnante est à 641 €.
+# Le filet s'insère au site `if not tickets:` et nulle part ailleurs — c'est
+# ce qui le borne à ~6 requêtes par run au lieu de 770.
+
+#: Une amorce qui ne couvre PAS le voyage MAD→LIM : l'état exact que laisse
+#: le repli de `extract_segments_from_html`.
+AMORCE_SEULE = self_transfer_segments_field([[TfsLeg(
+    date=D1, from_iata="MAD", to_iata="BOG",
+    segments=(SegmentRef(from_iata="MAD", to_iata="BOG", carrier="AV",
+                         number="47", date=D1),))]])
+
+
+def _offre_sans_chaine():
+    """Offre MAD→LIM dont la chaîne est tronquée à MAD→BOG."""
+    return offer(segments=AMORCE_SEULE)
+
+
+def _filet_qui_reussit():
+    async def filet(offre):
+        return outbound_segments_field(OUT_LEG), ()
+    return filet
+
+
+def _filet_qui_echoue():
+    async def filet(offre):
+        return "", ("chaine:sans-issue MAD→LIM 2027-04-28",)
+    return filet
+
+
+def _filet_qui_rend_une_chaine_non_contigue(appels):
+    """Résout quelque chose, que `tickets_for_offer` refuse quand même."""
+    async def filet(offre):
+        appels.append(offre)
+        return AMORCE_SEULE, ()
+    return filet
+
+
+def _filet_compteur(appels):
+    async def filet(offre):
+        appels.append(offre)
+        return "", ("chaine:sans-issue MAD→LIM 2027-04-28",)
+    return filet
+
+
+async def test_une_offre_non_epinglable_passe_par_le_filet_avant_d_abandonner():
+    enrichie, _ = await enrich_offer_async(
+        _offre_sans_chaine(), locale="en-US", requirement="checked",
+        fetch=_router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML}),
+        throttle=_no_throttle, resoudre_chaine=_filet_qui_reussit())
+    assert enrichie.enrichment_stage == "ok", enrichie.enrichment_stage
+
+
+async def test_un_filet_qui_echoue_laisse_l_etiquette_not_pinnable():
+    enrichie, warns = await enrich_offer_async(
+        _offre_sans_chaine(), locale="en-US", requirement="checked",
+        fetch=_router({}), throttle=_no_throttle,
+        resoudre_chaine=_filet_qui_echoue())
+    assert enrichie.enrichment_stage.startswith("not-pinnable")
+    assert any("chaine:sans-issue" in w for w in warns), warns
+
+
+async def test_une_chaine_resolue_mais_toujours_refusee_ne_redepense_pas():
+    """Review Focus 5 : résolue mais non épinglable — un seul passage."""
+    appels = []
+    enrichie, _ = await enrich_offer_async(
+        _offre_sans_chaine(), locale="en-US", requirement="checked",
+        fetch=_router({}), throttle=_no_throttle,
+        resoudre_chaine=_filet_qui_rend_une_chaine_non_contigue(appels))
+    assert enrichie.enrichment_stage.startswith("not-pinnable")
+    assert len(appels) == 1, "le filet ne se rejoue pas"
+
+
+async def test_au_dela_du_bornage_aucune_requete_n_est_emise(monkeypatch):
+    """Review Focus 4. Le bornage est lu PAR ATTRIBUT au moment de l'appel :
+    importé par valeur, ce `monkeypatch` n'aurait aucun effet et le test
+    passerait sans rien éprouver."""
+    import config
+
+    from scrapers import booking_enrichment
+
+    monkeypatch.setattr(config, "FILET_MAX_RESOLUTIONS", 1)
+    appels = []
+    for _ in range(3):
+        await enrich_offer_async(
+            _offre_sans_chaine(), locale="en-US", requirement="checked",
+            fetch=_router({}), throttle=_no_throttle,
+            resoudre_chaine=_filet_compteur(appels))
+    assert len(appels) == 1, appels
+    assert booking_enrichment.filet_sautees() == 2
+
+
+async def test_le_filet_compte_ce_qu_il_a_recupere():
+    from scrapers import booking_enrichment
+
+    await enrich_offer_async(
+        _offre_sans_chaine(), locale="en-US", requirement="checked",
+        fetch=_router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML}),
+        throttle=_no_throttle, resoudre_chaine=_filet_qui_reussit())
+    assert booking_enrichment.filet_resolutions() == 1

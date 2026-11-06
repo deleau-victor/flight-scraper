@@ -254,10 +254,93 @@ async def _real_throttle() -> None:
 Throttle = Callable[[], Awaitable[None]]
 
 
+_filet_tentatives = 0
+_filet_resolutions = 0
+_filet_sautees = 0
+
+
+def filet_resolutions() -> int:
+    """Combien de chaînes absentes le filet a RÉCUPÉRÉES dans ce process.
+
+    Public parce que `main` le rapporte : sans ce compte le mécanisme est
+    invisible et personne ne saura s'il sert encore. Même raison que
+    `lectures_evitees`.
+    """
+    return _filet_resolutions
+
+
+def filet_sautees() -> int:
+    """Combien d'offres le BORNAGE a privées de filet dans ce process."""
+    return _filet_sautees
+
+
+def _filet_de_production(fetch):
+    """Le filet par défaut, construit avec LE TRANSPORT DE L'APPELANT.
+
+    Pas `fetch_html_async` directement : la requête du filet échapperait
+    alors à la couture `fetch=` dont tous les tests de l'enrichissement se
+    servent, donc au garde-fou réseau — un test qui injecte un routeur verrait
+    le filet partir sur le vrai Google.
+    """
+    from scrapers.filet_chaines import (
+        _resoudre_par_requete, resoudre_chaine_async,
+    )
+
+    async def filet(offre):
+        async def resoudre(premier, o):
+            return await _resoudre_par_requete(premier, o, fetch=fetch)
+        return await resoudre_chaine_async(offre, resoudre=resoudre)
+
+    return filet
+
+
+async def _tenter_le_filet(offer, resoudre_chaine, fetch, throttle):
+    """Le filet, borné, au SEUL endroit où une offre serait abandonnée.
+
+    Rend `(offre, billets, avertissements)`. Des billets vides signifient que
+    l'appelant garde son étiquette `not-pinnable` : un échec du filet n'est
+    jamais bloquant.
+
+    Le bornage porte sur les TENTATIVES et non sur les succès — chacune coûte
+    une page, et borner les succès ne bornerait rien les jours où le filet
+    échoue souvent, soit les jours où il faut le plus le borner.
+
+    `config.FILET_MAX_RESOLUTIONS` est lu PAR ATTRIBUT, au moment de l'appel :
+    importé par valeur, le bornage ne serait pas réglable et son test
+    passerait sans rien éprouver.
+    """
+    global _filet_tentatives, _filet_resolutions, _filet_sautees
+    import config
+
+    route = f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
+    if _filet_tentatives >= config.FILET_MAX_RESOLUTIONS:
+        _filet_sautees += 1
+        return offer, (), (f"chaine:filet-borne {route} — "
+                           f"{config.FILET_MAX_RESOLUTIONS} tentatives "
+                           f"déjà faites dans ce run",)
+
+    _filet_tentatives += 1
+    await throttle()
+    champ, avert = await (resoudre_chaine or _filet_de_production(fetch))(offer)
+    if not champ:
+        return offer, (), tuple(avert)
+
+    resolue = replace(offer, segments=champ)
+    tickets = tickets_for_offer(resolue)
+    if not tickets:
+        # Résolue mais toujours refusée : on ne rejoue PAS. La requête est
+        # dépensée, et une seconde ne rendrait pas une autre chaîne.
+        return offer, (), tuple(avert) + (
+            f"chaine:resolue-mais-refusee {route}",)
+
+    _filet_resolutions += 1
+    return resolue, tickets, tuple(avert)
+
+
 async def enrich_offer_async(
     offer: FlightOffer, *, locale: str, requirement: str,
     fetch=fetch_html_async, throttle: Throttle = _real_throttle,
-    capturer=None, memo=None,
+    capturer=None, memo=None, resoudre_chaine=None,
 ) -> tuple[FlightOffer, tuple[str, ...]]:
     """Lit tous les billets d'une offre, ou aucun.
 
@@ -273,6 +356,14 @@ async def enrich_offer_async(
     la mesure (spec §11).
     """
     tickets = tickets_for_offer(offer)
+    filet_avert: tuple[str, ...] = ()
+    if not tickets:
+        # Le filet, troisieme temps de la spec §4 : tenter une resolution
+        # avant d'abandonner. C'est le SEUL site ou il se declenche, et c'est
+        # ce qui le borne a ~6 requetes par run — `enrich_offer_async` n'est
+        # appelee que pour les offres de la coupe affichee.
+        offer, tickets, filet_avert = await _tenter_le_filet(
+            offer, resoudre_chaine, fetch, throttle)
     if not tickets:
         stage = (
             f"not-pinnable:{offer.from_airport}→{offer.to_airport}"
@@ -281,7 +372,7 @@ async def enrich_offer_async(
         return (
             replace(offer, prix_reservable=offer.prix_billet,
                     enrichment_stage=stage),
-            (stage,),
+            (stage,) + filet_avert,
         )
 
     panels, warnings = [], []
