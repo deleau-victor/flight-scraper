@@ -57,6 +57,9 @@ class Verdict:
     #: `None` quand aucun panneau n'a été chargé : le mode rapide ne doit
     #: rien affirmer sur un compte qu'il n'a pas mesuré.
     vendeurs: int | None = None
+    #: Quel gabarit Google a servi, mesuré et non déduit du compte. `None`
+    #: quand aucun panneau n'a été chargé.
+    gabarit_pauvre: bool | None = None
 
     @property
     def pret(self) -> bool:
@@ -76,8 +79,56 @@ class Verdict:
         return self.vendeurs >= SEUIL_PANNEAU_RICHE
 
 
+def _pourquoi_le_panneau_est_pauvre(vendeurs: int,
+                                   gabarit_pauvre: bool | None) -> str:
+    """Un panneau pauvre, DEUX causes, des remèdes opposés.
+
+    L'ancien gabarit n'a jamais porté plus de ~4 vendeurs et il tombe ~20 %
+    du temps avec une session parfaitement saine : attendre n'y changera rien
+    s'il est devenu le régime, et une occurrence isolée ne prouve rien. Un
+    gabarit RICHE rempli de 2 vendeurs n'est pas ce tirage — là, le bridage
+    par volume redevient l'hypothèse vivante.
+
+    Le message ne prescrit plus de délai chiffré. « Laisser reposer quelques
+    heures » a envoyé le propriétaire attendre dix-neuf jours, après quoi le
+    panneau rendait toujours 2 vendeurs sans qu'un seul run ait tourné. Un
+    remède chiffré faux est pire que pas de remède : il ferme la question.
+    """
+    tete = (f"session vivante, navigateur non détecté, et pourtant "
+            f"{vendeurs} vendeur(s)")
+    if gabarit_pauvre:
+        return (
+            f"{tete} : Google a servi l'ANCIEN gabarit.\n"
+            f"  → il n'a jamais porté plus de ~4 vendeurs, et il tombe ~20 % "
+            f"du temps avec une session saine (mesuré le 2026-10-17 : 4, 13, "
+            f"13, 13, 13). UNE occurrence ne prouve donc rien.\n"
+            f"  → ce qui trancherait : refaire CE contrôle quelques fois, "
+            f"espacé, un seul chargement chacun. L'ancien gabarit à chaque "
+            f"fois = un RÉGIME, et l'attente n'y fera rien ; un retour à ~13 "
+            f"= c'était le tirage.\n"
+            f"  → le bridage par VOLUME (~2 500 chargements le 2026-10-18) "
+            f"reste possible, mais rien ici ne l'établit.")
+    if gabarit_pauvre is False:
+        return (
+            f"{tete} sur le gabarit RICHE : la structure est la bonne, le "
+            f"contenu est dégradé. Ce n'est donc PAS le tirage connu à ~20 %, "
+            f"qui ne concerne que l'ancien gabarit.\n"
+            f"  → cause la plus probable : un bridage lié au VOLUME. Le "
+            f"2026-10-18, ~2 500 chargements de panneau en une journée depuis "
+            f"un seul compte ont précédé exactement ce symptôme, y compris "
+            f"dans le navigateur personnel du propriétaire.\n"
+            f"  → refaire CE contrôle avant de relancer un run complet.")
+    return (
+        f"{tete} : le panneau est PAUVRE malgré les deux facteurs, et le "
+        f"gabarit servi n'a pas été mesuré.\n"
+        f"  → cause possible : un bridage lié au VOLUME (~2 500 chargements "
+        f"le 2026-10-18 ont précédé ce symptôme). Possible, pas établi.\n"
+        f"  → refaire CE contrôle avant de relancer un run complet.")
+
+
 def juger(url_finale: str, *, webdriver: bool,
-          vendeurs: int | None = None) -> Verdict:
+          vendeurs: int | None = None,
+          gabarit_pauvre: bool | None = None) -> Verdict:
     """Le verdict, séparé de toute navigation — donc testable.
 
     Seule `myaccount.google.com` atteste la session. Une redirection
@@ -97,22 +148,24 @@ def juger(url_finale: str, *, webdriver: bool,
                   "Google sert 4 vendeurs à un navigateur piloté.\n"
                   "  → le furtif n'est pas appliqué au contexte")
     elif vendeurs is not None and vendeurs < SEUIL_PANNEAU_RICHE:
-        resume = (
-            f"session vivante, navigateur non détecté, et pourtant "
-            f"{vendeurs} vendeur(s) : le panneau est PAUVRE malgré les "
-            f"deux facteurs.\n"
-            f"  → cause la plus probable : un bridage lié au VOLUME. Le "
-            f"2026-10-18, ~2 500 chargements de panneau en une journée "
-            f"depuis un seul compte ont précédé exactement ce symptôme, "
-            f"y compris dans le navigateur personnel du propriétaire.\n"
-            f"  → laisser reposer quelques heures, puis refaire CE "
-            f"contrôle avant de relancer un run complet.")
+        resume = _pourquoi_le_panneau_est_pauvre(vendeurs, gabarit_pauvre)
     elif vendeurs is not None:
+        # Le gabarit est MESURÉ, plus déduit du compte. L'ancien message
+        # affirmait « le gabarit riche est servi » dès que le compte passait
+        # le seuil — vrai en pratique, mais une déduction là où on a la
+        # mesure, et un mensonge sur des données contradictoires.
+        if gabarit_pauvre:
+            servi = (" — mais sur l'ANCIEN gabarit, ce qui est "
+                     "contradictoire : à vérifier")
+        elif gabarit_pauvre is False:
+            servi = " sur le gabarit riche"
+        else:
+            servi = ""
         resume = (f"session vivante, navigateur non détecté, "
-                  f"{vendeurs} vendeurs — le gabarit riche est servi")
+                  f"{vendeurs} vendeurs{servi}")
     else:
         resume = "session VIVANTE et navigateur non détecté — 13 vendeurs attendus"
-    return Verdict(vivante, furtif, resume, vendeurs)
+    return Verdict(vivante, furtif, resume, vendeurs, gabarit_pauvre)
 
 
 def legs_de_controle(offres):
@@ -153,11 +206,13 @@ async def _mesurer(ctx, legs=None) -> Verdict:
     automatise = await page.evaluate("() => navigator.webdriver")
 
     vendeurs = None
+    gabarit_pauvre = None
     if legs is not None:
         # UNE page. Le contrôle doit pouvoir se refaire souvent sans peser :
         # c'est précisément le volume qui est en cause.
         from scrapers.booking_panel import (
-            PANEL_READY, booking_url, build_tfs, parse_booking_options,
+            PANEL_READY, booking_url, build_tfs, gabarit_pauvre_servi,
+            parse_booking_options,
         )
 
         await page.goto(
@@ -167,9 +222,15 @@ async def _mesurer(ctx, legs=None) -> Verdict:
             await page.locator(PANEL_READY).first.wait_for(timeout=15000)
         except Exception:
             pass
-        vendeurs = len(parse_booking_options(await page.content()))
+        # UN seul `content()` : le HTML sert au compte ET au gabarit. Le
+        # relire coûterait un aller-retour, et deux lectures pourraient
+        # tomber sur deux états de la page.
+        html = await page.content()
+        vendeurs = len(parse_booking_options(html))
+        gabarit_pauvre = gabarit_pauvre_servi(html)
 
-    return juger(url_session, webdriver=automatise, vendeurs=vendeurs)
+    return juger(url_session, webdriver=automatise, vendeurs=vendeurs,
+                 gabarit_pauvre=gabarit_pauvre)
 
 
 async def _sonder_sur_copie(vivant: str, legs=None) -> Verdict:

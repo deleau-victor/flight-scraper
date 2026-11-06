@@ -1790,6 +1790,19 @@ def _session_inoperante(html: str) -> bool:
     return LexborHTMLParser(html).css_first("div.UUyzUc") is not None
 
 
+def gabarit_pauvre_servi(html: str) -> bool:
+    """Nom PUBLIC de `_session_inoperante`, pour les autres modules.
+
+    `check_profil` doit pouvoir NOMMER le gabarit servi au lieu de le déduire
+    du nombre de vendeurs : l'ancien gabarit et un gabarit riche mal rempli
+    rendent le même compte et demandent des remèdes OPPOSÉS — attendre ne
+    ramènera jamais 13 vendeurs sur un gabarit qui n'en a jamais porté plus de
+    quatre. Importer le nom privé d'un module à l'autre serait la dette déjà
+    consignée pour `check_profil._REMEDE` ; une ligne publique la évite.
+    """
+    return _session_inoperante(html)
+
+
 def _cause_courte(message: str) -> str:
     """La première ligne ACTIONNABLE de `str(exception)`.
 

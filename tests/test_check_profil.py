@@ -139,3 +139,160 @@ def test_une_offre_sans_segments_est_passee(_=None):
                     "LIM-MAD-AV-48-20270524+MAD-CDG-IB-591-20270525"),
     ])
     assert legs is not None, "la seconde offre est épinglable"
+
+
+# ════════ le GABARIT servi entre dans le verdict ════════
+#
+# Le 2026-11-06, `--panneau` a rendu « 2 vendeurs → cause la plus probable :
+# un bridage lié au VOLUME → laisser reposer quelques heures ». Dix-neuf
+# jours s'étaient écoulés depuis le 2026-10-18 sans qu'un run tourne, et le
+# panneau rendait encore 2 vendeurs : le remède chiffré était faux.
+#
+# Deux causes se cachaient derrière un seul nombre, avec des remèdes
+# OPPOSÉS : l'ancien gabarit (qui n'a jamais porté plus de ~4 vendeurs, et
+# qui tombe ~20 % du temps avec une session saine) ou le gabarit riche
+# rempli de 2 vendeurs (qui n'est pas ce tirage). Le discriminant était
+# déjà calculé dans `booking_panel` et jeté une ligne trop tôt.
+
+
+def test_le_gabarit_entre_dans_le_verdict():
+    v = juger("https://myaccount.google.com/", webdriver=False, vendeurs=2,
+              gabarit_pauvre=True)
+    assert v.gabarit_pauvre is True
+
+
+def test_le_gabarit_pauvre_est_nomme_et_le_tirage_avec():
+    """Nommer l'ancien gabarit sans nommer le tirage ferait sur-lire une
+    occurrence isolée — c'est 20 % des réponses sur une session saine."""
+    v = juger("https://myaccount.google.com/", webdriver=False, vendeurs=2,
+              gabarit_pauvre=True)
+    assert "ancien gabarit" in v.resume.lower()
+    assert "20" in v.resume, "le taux du tirage doit être chiffré"
+
+
+def test_le_gabarit_pauvre_ne_prescrit_plus_une_attente_chiffree():
+    """« laisser reposer quelques heures » a envoyé le propriétaire
+    attendre dix-neuf jours. Un remède chiffré faux est pire que pas de
+    remède : il ferme la question."""
+    v = juger("https://myaccount.google.com/", webdriver=False, vendeurs=2,
+              gabarit_pauvre=True)
+    assert "heures" not in v.resume.lower()
+
+
+def test_un_gabarit_riche_avec_peu_de_vendeurs_ecarte_le_tirage():
+    """Le tirage à ~20 % porte sur le GABARIT. Un gabarit riche rempli de
+    2 vendeurs n'en est donc pas un, et le bridage redevient l'hypothèse
+    vivante — sur un seul échantillon."""
+    v = juger("https://myaccount.google.com/", webdriver=False, vendeurs=2,
+              gabarit_pauvre=False)
+    assert "riche" in v.resume.lower()
+    assert "volume" in v.resume.lower() or "bridage" in v.resume.lower()
+    assert "tirage" in v.resume.lower(), (
+        "le tirage doit être explicitement ÉCARTÉ, pas passé sous silence")
+    assert "a servi l'ancien gabarit" not in v.resume.lower(), (
+        "l'ancien gabarit n'a PAS été servi : ne pas l'affirmer")
+
+
+def test_le_verdict_ne_deduit_plus_le_gabarit_du_compte():
+    """L'ancien message AFFIRMAIT « le gabarit riche est servi » dès que le
+    compte dépassait le seuil — une déduction, alors que le gabarit est
+    désormais mesuré. Sur des données contradictoires elle mentirait."""
+    v = juger("https://myaccount.google.com/", webdriver=False, vendeurs=11,
+              gabarit_pauvre=True)
+    assert "le gabarit riche est servi" not in v.resume.lower()
+
+
+def test_sans_panneau_charge_aucun_gabarit_n_est_affirme():
+    """Le mode rapide ne charge rien : il ne doit rien dire du gabarit."""
+    v = juger("https://myaccount.google.com/", webdriver=False)
+    assert v.gabarit_pauvre is None
+    assert "gabarit" not in v.resume.lower()
+
+
+# ════════ le CÂBLAGE : le gabarit sort bien du HTML du panneau ════════
+#
+# `_mesurer` n'était exercé par AUCUN test — seulement remplacé par une
+# doublure dans `test_outils_proprietaire`. Mutation vérifiée le
+# 2026-11-06 : remplacer `gabarit_pauvre_servi(html)` par `None` laissait
+# les 1231 tests verts avec la fonctionnalité MORTE en production. C'est le
+# motif qui a traversé cette branche — un test qui a l'air d'épingler un
+# comportement et ne l'épingle pas.
+
+
+class _CtxDePanneau:
+    """Un contexte dont la page rend une capture de panneau fixée.
+
+    Aucun réseau : `goto` n'ouvre rien, `content` rend la capture. L'URL
+    reste sur myaccount, donc la session est jugée vivante et le verdict ne
+    varie que sur le facteur mesuré ici — le gabarit.
+    """
+
+    def __init__(self, html):
+        self._html = html
+
+    async def new_page(self):
+        html = self._html
+
+        class Locator:
+            @property
+            def first(self):
+                return self
+
+            async def wait_for(self, **k):
+                pass
+
+        class Page:
+            url = "https://myaccount.google.com/"
+
+            async def goto(self, url, **k):
+                pass
+
+            async def wait_for_timeout(self, ms):
+                pass
+
+            async def evaluate(self, script):
+                return False
+
+            def locator(self, selector):
+                return Locator()
+
+            async def content(self):
+                return html
+
+        return Page()
+
+
+def test_le_gabarit_du_verdict_est_derive_du_HTML_du_panneau():
+    """Les DEUX gabarits dans le même test, et c'est voulu : un seul cas
+    serait tué par une constante (`gabarit_pauvre = True`). Le couple exige
+    que la valeur SORTE du HTML."""
+    import asyncio
+    import pathlib
+
+    import check_profil
+    from scrapers.booking_panel import TfsLeg
+
+    legs = [TfsLeg(date="2027-04-28", from_iata="MAD", to_iata="LIM")]
+    pauvre = (pathlib.Path(__file__).parent / "fixtures"
+              / "booking_panel_vendors.html").read_text(encoding="utf-8")
+    riche = pauvre.replace("UUyzUc", "AnvSgb")
+
+    v_pauvre = asyncio.run(check_profil._mesurer(_CtxDePanneau(pauvre), legs))
+    v_riche = asyncio.run(check_profil._mesurer(_CtxDePanneau(riche), legs))
+
+    assert v_pauvre.gabarit_pauvre is True
+    assert v_riche.gabarit_pauvre is False
+    assert v_pauvre.vendeurs == v_riche.vendeurs, (
+        "même contenu parsable : seul le marqueur de gabarit change")
+    assert "ancien gabarit" in v_pauvre.resume.lower()
+
+
+def test_sans_legs_aucun_panneau_n_est_charge_ni_juge():
+    """Le mode rapide : pas de panneau, donc ni compte ni gabarit."""
+    import asyncio
+
+    import check_profil
+
+    v = asyncio.run(check_profil._mesurer(_CtxDePanneau("<html></html>")))
+    assert v.vendeurs is None
+    assert v.gabarit_pauvre is None

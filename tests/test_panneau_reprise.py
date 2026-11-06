@@ -475,3 +475,41 @@ async def test_le_fusible_s_annonce_une_fois(monkeypatch, capsys):
 
     texte = capsys.readouterr().out
     assert texte.count("fusible") == 1, texte
+
+
+# ════════ le gabarit servi, nommable par qui n'est pas du module ════════
+#
+# `check_profil` doit pouvoir DIRE quel gabarit Google a servi, au lieu de
+# le déduire du nombre de vendeurs. Le prédicat existait déjà en privé ;
+# ce nom public est son seul point d'entrée pour un autre module, parce
+# qu'importer un nom privé entre modules est une dette déjà consignée
+# ailleurs dans ce dépôt (`check_profil._REMEDE`).
+
+
+def test_le_gabarit_pauvre_est_reconnu():
+    from scrapers.booking_panel import gabarit_pauvre_servi
+
+    assert gabarit_pauvre_servi(PAUVRE) is True
+
+
+def test_le_gabarit_riche_n_est_pas_pauvre():
+    from scrapers.booking_panel import gabarit_pauvre_servi
+
+    assert gabarit_pauvre_servi(RICHE) is False
+
+
+def test_le_nom_de_classe_dans_une_feuille_de_style_ne_suffit_pas():
+    """La faute du 2026-10-10, qui a coûté deux conclusions fausses.
+
+    `UUyzUc` figure dans les feuilles de style des DEUX gabarits, donc un
+    test de CHAÎNE est vrai partout. Seul l'ÉLÉMENT discrimine.
+    """
+    from scrapers.booking_panel import gabarit_pauvre_servi
+
+    riche_avec_la_classe_en_style = (
+        '<html><head><style>.UUyzUc{display:none}</style></head>'
+        '<body><div class="AnvSgb"><div class="gN1nAc">x</div></div></body>'
+        '</html>')
+    assert "UUyzUc" in riche_avec_la_classe_en_style, (
+        "la fixture doit bien porter la chaîne, sinon le test ne prouve rien")
+    assert gabarit_pauvre_servi(riche_avec_la_classe_en_style) is False
