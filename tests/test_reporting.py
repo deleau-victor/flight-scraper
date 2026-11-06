@@ -368,3 +368,30 @@ def test_deux_offres_google_ont_chacune_leur_mention():
               prix_billet=700.0)
     panels = _render_self_transfer_blocks([a, b])
     assert sum("non vérifié" in p.renderable.plain for p in panels[1:3]) == 2
+
+
+# ════════ les liens de réservation, un par billet ════════
+#
+# L'encadré « À LIRE » dit depuis toujours « à réserver en 2 billets
+# séparés » — sans jamais donner de quoi le faire. Le propriétaire devait
+# ouvrir le CSV, où il ne trouvait qu'un lien sur trois (2026-11-06).
+
+
+def test_les_liens_de_reservation_sont_rendus_un_par_billet():
+    f = offer(self_transfer=True, source="self_transfer", prix_billet=600.0,
+              liens_reservation=("CDG→MAD:https://exemple.test/1 | "
+                                 "MAD→LIM:https://exemple.test/2 | "
+                                 "MAD→CDG:https://exemple.test/3"))
+    corps = _render_self_transfer_blocks([f])[1].renderable.plain
+    for route, url in (("CDG→MAD", "https://exemple.test/1"),
+                       ("MAD→LIM", "https://exemple.test/2"),
+                       ("MAD→CDG", "https://exemple.test/3")):
+        assert route in corps, corps
+        assert url in corps, corps
+
+
+def test_sans_liens_aucune_section_de_reservation_n_est_rendue():
+    """Une section vide ferait croire à une panne de capture."""
+    f = offer(self_transfer=True, source="self_transfer", prix_billet=600.0)
+    corps = _render_self_transfer_blocks([f])[1].renderable.plain
+    assert "Réservation" not in corps

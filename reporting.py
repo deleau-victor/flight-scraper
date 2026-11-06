@@ -666,6 +666,17 @@ def _render_self_transfer_blocks(flights: list[FlightOffer]) -> list[Panel]:
             for line in f.legs_detail.split(" | "):
                 body.append(f"   • {line}\n", style="dim")
 
+        # L'encadré « À LIRE » dit « à réserver en billets séparés » : sans
+        # les liens, il demandait au propriétaire d'ouvrir le CSV, où il n'en
+        # trouvait qu'un sur trois. Un par billet, préfixé par sa route.
+        if f.liens_reservation:
+            body.append("\n\n🔗 Réservation, un lien par billet :\n",
+                        style="bold")
+            for entree in f.liens_reservation.split(" | "):
+                route, _, url = entree.partition(":")
+                body.append(f"   • {route}  ", style="dim")
+                body.append(f"{url}\n", style="blue underline")
+
         title = (
             f"#{i} · €{_prix_retenu(f):.0f} retenu"
             f" · {f.from_airport} → {f.to_airport}"

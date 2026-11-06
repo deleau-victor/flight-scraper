@@ -512,3 +512,80 @@ def test_apply_panels_honours_a_stage_when_panels_were_read():
     )
     assert enriched.enrichment_stage == "degraded:1/1 billets"
     assert enriched.prix_reservable == 571.0
+
+
+# ════════ un lien PAR BILLET, parce qu'on réserve par billet ════════
+#
+# Trouvé le 2026-11-06 par le propriétaire, sur une offre réelle à 641 €
+# et trois vendeurs : le CSV ne portait qu'une URL, et son `tfs` ne pinçait
+# que CDG→MAD IB590 — un tiers du voyage. Impossible de réserver l'offre,
+# impossible même de vérifier son prix.
+#
+# `offer_booking_urls` (pluriel) existait, testée, et n'était appelée par
+# PERSONNE en production : `apply_panels` prenait le singulier, qui rend
+# `urls[0]`. Le chemin du PRIX lisait bien les trois billets (la somme des
+# panneaux) ; seul le chemin du LIEN tronquait.
+
+
+def _offre_a_trois_billets():
+    """CDG→MAD (IB), MAD⇄LIM (PU, aller-retour), MAD→CDG (IB).
+
+    Trois achats distincts, comme le dit `self_transfer_segments_field` : le
+    long-courrier A/R est UN contrat, donc trois billets et non quatre.
+    """
+    def tronc(frm, to, jour, c, n):
+        return TfsLeg(date=jour, from_iata=frm, to_iata=to,
+                      segments=(SegmentRef(frm, to, c, n, jour),))
+
+    champ = self_transfer_segments_field([
+        [tronc("CDG", "MAD", D1, "IB", "3400")],
+        [tronc("MAD", "LIM", D1, "PU", "301"),
+         tronc("LIM", "MAD", D2, "PU", "302")],
+        [tronc("MAD", "CDG", D2, "IB", "3401")],
+    ])
+    assert champ, "la fixture doit être épinglable, sinon le test ne prouve rien"
+    return offer(from_airport="CDG", to_airport="LIM", self_transfer=True,
+                 escale="MAD (self-transfer)", segments=champ)
+
+
+def test_une_offre_self_transfer_porte_un_lien_par_billet():
+    enrichie = apply_panels(_offre_a_trois_billets(), [PANEL, PANEL, PANEL],
+                            requirement="checked")
+    liens = enrichie.liens_reservation.split(" | ")
+    assert len(liens) == 3, enrichie.liens_reservation
+    assert all("/travel/flights/" in l for l in liens)
+
+
+def test_chaque_lien_est_prefixe_par_la_route_de_son_billet():
+    """Même raison que `baggage_detail` : sans la route, on ne peut pas
+    savoir QUEL billet un lien réserve."""
+    enrichie = apply_panels(_offre_a_trois_billets(), [PANEL, PANEL, PANEL],
+                            requirement="checked")
+    liens = enrichie.liens_reservation.split(" | ")
+    assert [l.split(":http")[0] for l in liens] == [
+        "CDG→MAD", "MAD→LIM", "MAD→CDG"]
+
+
+def test_les_trois_liens_sont_DISTINCTS():
+    """Trois fois la même URL serait aussi faux qu'une seule : chaque billet
+    pince ses propres segments."""
+    enrichie = apply_panels(_offre_a_trois_billets(), [PANEL, PANEL, PANEL],
+                            requirement="checked")
+    liens = enrichie.liens_reservation.split(" | ")
+    assert len(set(liens)) == 3, liens
+
+
+def test_booking_url_reste_le_premier_lien():
+    """Le champ historique ne change pas : ses consommateurs n'ont pas à
+    bouger pour un champ qui s'ajoute."""
+    enrichie = apply_panels(_offre_a_trois_billets(), [PANEL, PANEL, PANEL],
+                            requirement="checked")
+    premier = enrichie.liens_reservation.split(" | ")[0]
+    assert enrichie.booking_url == premier.split(":", 1)[1]
+
+
+def test_une_offre_non_enrichie_garde_ses_liens_intacts():
+    original = offer(segments=outbound_segments_field(OUT_LEG),
+                     liens_reservation="MAD→LIM:https://exemple.test/avant")
+    assert apply_panels(original, [], requirement="checked"
+                        ).liens_reservation == "MAD→LIM:https://exemple.test/avant"

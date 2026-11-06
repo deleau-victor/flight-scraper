@@ -75,6 +75,13 @@ class FlightOffer:
     #: Vide quand la capture n'a pas eu lieu ou a échoué : un lien est
     #: ADDITIF, son absence ne retire jamais l'offre du classement.
     liens_ota: str = ""
+    #: Un lien de réservation PAR BILLET, préfixé par la route du billet et
+    #: joint par « | » — même format que `baggage_detail`, et pour la même
+    #: raison : sur une offre self-transfer à trois billets, un lien sans sa
+    #: route ne dit pas ce qu'il réserve. `booking_url` ci-dessus n'en porte
+    #: que le PREMIER ; jusqu'au 2026-11-06 c'était le seul conservé, et une
+    #: offre à trois achats n'était donc ni réservable ni vérifiable.
+    liens_reservation: str = ""
     #: La SORTE du prix de `prix_billet` : « ota » (prix d'agence) ou
     #: « compagnie » (session morte, ou jeton absent) — cf. `scrapers/prix.py`.
     #: Vide quand elle est inconnue : une offre relue d'un CSV antérieur, par

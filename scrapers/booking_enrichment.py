@@ -19,7 +19,7 @@ from scrapers.booking_panel import (
     BookingPanel, MemoPanneaux, SegmentRef, TfsLeg, _cause_courte, build_tfs,
     fetch_html_async,
     fetch_panel_async, format_booking_options, format_segment_refs, is_pinnable,
-    offer_booking_url, parse_segment_refs_field, resolve_return_segments_async,
+    offer_booking_urls, parse_segment_refs_field, resolve_return_segments_async,
     self_transfer_legs,
 )
 from utils import calculate_score, compute_baggage_penalty
@@ -176,7 +176,7 @@ def apply_panels(
     # `offer` porte déjà `segments_retour` à ce stade : l'appelant le lui a
     # posé juste avant. Calculer le lien ICI plutôt que dans l'appelant
     # garantit qu'il décrit l'offre telle qu'elle sera rendue.
-    link = offer_booking_url(offer, locale=config.BOOKING_PANEL_LOCALE)
+    urls = offer_booking_urls(offer, locale=config.BOOKING_PANEL_LOCALE)
 
     tickets = tickets_for_offer(offer)
     # C'est `enrich_offer_async` (Task 10) qui garantit le tout-ou-rien : elle
@@ -196,6 +196,15 @@ def apply_panels(
         [f"{t.legs[0].from_iata}→{t.legs[0].to_iata}" for t in tickets]
         or [f"{offer.from_airport}→{offer.to_airport}"] * len(panels)
     )
+
+    # Un lien PAR BILLET, préfixé par sa route — même motif que `detail`
+    # ci-dessous. `offer_booking_url` (singulier) rendait `urls[0]`, donc sur
+    # une offre à trois billets deux liens sur trois étaient calculés puis
+    # JETÉS : l'encadré du rapport disait « à réserver en billets séparés »
+    # sans donner de quoi le faire. Trouvé le 2026-11-06 sur une offre réelle.
+    # `zip` tronque volontairement : une chaîne non épinglable rend `()`, donc
+    # aucun lien, jamais un lien qui décrirait un autre voyage.
+    liens = " | ".join(f"{r}:{u}" for r, u in zip(routes, urls))
 
     bookable = sum(panel.cheapest.price for panel in panels)
     vendors = " + ".join(panel.cheapest.vendor for panel in panels)
@@ -217,7 +226,8 @@ def apply_panels(
         booking_options=format_booking_options([p.options for p in panels]),
         baggage_penalty=penalty,
         baggage_detail=detail,
-        booking_url=link,
+        booking_url=urls[0] if urls else "",
+        liens_reservation=liens,
         enrichment_stage=stage or "ok",
         score=calculate_score(
             bookable, offer.duree_min, offer.nb_escales,
