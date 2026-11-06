@@ -163,3 +163,35 @@ def test_la_mise_en_garde_precede_les_tables(
     assert TABLES in sortie
     assert sortie.index("1 compagnie") < sortie.index(TABLES)
     assert sortie.index("Régime de prix") < sortie.index(TABLES)
+
+
+# ════════ le filet, rapporté — sans quoi le mécanisme est invisible ════════
+#
+# Même raison que `lectures_evitees` : « sans ce compte l'économie reste
+# invisible et personne ne saura si le mécanisme sert encore ».
+
+
+def test_le_rapport_dit_ce_que_le_filet_a_recupere(capsys, monkeypatch):
+    import main
+    from scrapers import booking_enrichment
+
+    monkeypatch.setattr(booking_enrichment, "filet_resolutions", lambda: 4)
+    monkeypatch.setattr(booking_enrichment, "filet_sautees", lambda: 2)
+    main._rapporter_plancher()
+
+    lignes = [l for l in capsys.readouterr().out.splitlines()
+              if "filet" in l.lower()]
+    assert len(lignes) == 1, lignes
+    assert "4" in lignes[0] and "2" in lignes[0], lignes[0]
+
+
+def test_sans_filet_declenche_aucune_ligne_n_est_imprimee(capsys, monkeypatch):
+    """Une ligne à zéro ferait croire à une panne. Le silence est
+    l'information — même convention que le taux de panneaux appauvris."""
+    import main
+    from scrapers import booking_enrichment
+
+    monkeypatch.setattr(booking_enrichment, "filet_resolutions", lambda: 0)
+    monkeypatch.setattr(booking_enrichment, "filet_sautees", lambda: 0)
+    main._rapporter_plancher()
+    assert "filet" not in capsys.readouterr().out.lower()

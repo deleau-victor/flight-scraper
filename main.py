@@ -421,11 +421,24 @@ def enrich_with_booking_panels(final: list, request) -> list:
     if evitees:
         print(f"♻️  {evitees} lecture(s) de panneau évitée(s) par le mémo")
 
-    # Le PLANCHER, par cause. « 12 sur 73 » ne dit pas quoi corriger ;
-    # « 6 chaînes absentes, 8 reprises appauvri, 4 reprises timeout » le
-    # dit. Une offre perdue en silence est un échec du critère
-    # d'acceptation, même si le taux global est bon.
+    _rapporter_plancher()
+    return enriched
+
+
+def _rapporter_plancher() -> None:
+    """Le PLANCHER, par cause, et ce que le filet en a récupéré.
+
+    Extrait de `enrich_with_booking_panels` pour être testable seul, comme
+    `_rapporter_equivalence` ci-dessous. Ne lit que des compteurs de process,
+    d'où l'absence d'argument.
+
+    « 12 sur 73 » ne dit pas quoi corriger ; « 6 chaînes absentes, 8 reprises
+    appauvri, 4 reprises timeout » le dit. Une offre perdue en silence est un
+    échec du critère d'acceptation, même si le taux global est bon.
+    """
     import fast_flights_patch
+
+    from scrapers import booking_enrichment, booking_panel
 
     # Les chaînes portent leur PART. Le compteur dénombre des lignes de
     # vol analysées sur toutes les pages du run — plusieurs milliers —
@@ -444,7 +457,16 @@ def enrich_with_booking_panels(final: list, request) -> list:
     ]
     if postes:
         print(f"📉 plancher : {', '.join(postes)}")
-    return enriched
+
+    # Le filet, rapporté comme le mémo l'est : sans ce compte le mécanisme
+    # est invisible et personne ne saura s'il sert encore. Zéro des deux ne
+    # mérite pas de ligne — le silence est l'information, même convention
+    # que le taux de panneaux appauvris.
+    recuperees = booking_enrichment.filet_resolutions()
+    sautees = booking_enrichment.filet_sautees()
+    if recuperees or sautees:
+        print(f"🕸️  filet : {recuperees} chaîne(s) récupérée(s), "
+              f"{sautees} sautée(s) faute de bornage")
 
 
 def _rapporter_equivalence(enrichies: list) -> None:
