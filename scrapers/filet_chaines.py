@@ -109,3 +109,47 @@ async def resoudre_chaine_async(offer, *, resoudre) -> tuple[str, tuple[str, ...
                     f"{len(distincts)} voyages possibles, aucun retenu",)
 
     return champs[0], ()
+
+
+async def _resoudre_par_requete(
+    premier: SegmentRef, offer, *, fetch=None,
+) -> tuple[tuple[SegmentRef, ...], ...]:
+    """Résolveur réel : demande la route et la date, rend les lignes énumérées.
+
+    Il n'ÉPINGLE rien, et c'est forcé : si l'amorce couvrait le tronçon,
+    `is_pinnable` ne l'aurait pas refusée et il n'y aurait pas de filet à
+    déclencher. On demande donc le voyage entier en aller simple, et c'est
+    l'amorce qui IDENTIFIE la bonne ligne — chez l'appelant, dans
+    `_champ_si_couvrant`.
+
+    La garde porte donc sur l'identifiabilité et non sur l'épinglabilité :
+    sans transporteur ni numéro, aucune ligne énumérée ne peut être appariée,
+    et partir quand même ferait lire l'itinéraire d'un autre vol.
+
+    `fetch` est la couture de test, comme dans `_resoudre_long_courrier`. Par
+    défaut `booking_panel.fetch_html_async`, résolu AU MOMENT DE L'APPEL et
+    non lié à l'import : c'est lui qui ouvre un `contexte_connecte`, donc lui
+    qui compte la page sur le compte Google. Le filet ne compte pas —
+    `transport_connecte` dit « compté ICI, en un seul point : compter aussi
+    dans l'appelant ferait double compte ».
+
+    `throttle` n'est pas attendu ici mais chez l'appelant, qui le possède et
+    l'attend avant chacun de ses fetchs (cf. registre, Task 2).
+    """
+    from scrapers import booking_panel as bp
+
+    if not (premier.carrier and premier.number):
+        raise ValueError(
+            "amorce non identifiable (transporteur ou numéro absent)")
+
+    leg = bp.TfsLeg(date=offer.depart_date, from_iata=offer.from_airport,
+                    to_iata=offer.to_airport, segments=())
+    url = bp.search_url(bp.build_tfs([leg], trip="one-way"), locale="en-US")
+    html = await (fetch or bp.fetch_html_async)(url, bp.ROWS_READY)
+
+    # Une ligne sans segment ne peut rien apparier ; la garder ferait gonfler
+    # le compte de continuations que `chaine:sans-issue` rapporte.
+    return tuple(
+        chaine for ligne in bp.parse_itinerary_rows(html)
+        if (chaine := tuple(getattr(ligne, "segments", ()) or ()))
+    )

@@ -11,8 +11,11 @@ nommé. Deviner tarifierait un autre vol, qui est le défaut d'origine de §4.
 import pytest
 
 from models import FlightOffer
-from scrapers.booking_panel import SegmentRef, TfsLeg, format_segment_refs
-from scrapers.filet_chaines import resoudre_chaine_async
+from scrapers import booking_panel
+from scrapers.booking_panel import (
+    SegmentRef, TfsLeg, build_tfs, format_segment_refs, search_url,
+)
+from scrapers.filet_chaines import _resoudre_par_requete, resoudre_chaine_async
 
 D1 = "2027-04-28"
 
@@ -113,3 +116,92 @@ async def test_un_resolveur_qui_leve_nomme_son_type_sans_bloquer():
     assert champ == ""
     assert any("TimeoutError" in a for a in avert)
     assert all(len(a) < 200 for a in avert), "cause tronquée à 60 caractères"
+
+
+# ════════ le résolveur réel : il IDENTIFIE la ligne, il n'épingle pas ════════
+#
+# L'amorce ne couvre pas le voyage — c'est le problème qu'on résout — donc
+# `is_pinnable` la refuserait toujours. La requête cherche le voyage entier
+# sans rien épingler, et l'amorce sert à reconnaître la bonne ligne parmi
+# celles que Google énumère. Détail dans le registre, Task 2.
+
+
+def _fetch_qui_rend(html):
+    async def fetch(url, ready):
+        return html
+    return fetch
+
+
+def _fetch_compteur(urls):
+    async def fetch(url, ready):
+        urls.append(url)
+        return "<html></html>"
+    return fetch
+
+
+async def test_l_url_cherche_le_voyage_entier_sans_rien_epingler():
+    """Assertion EXACTE plutôt qu'un `in` : le `tfs` est du protobuf encodé,
+    donc on ne peut pas y chercher « CDG ». On compare à l'URL construite des
+    mêmes entrées, ce qui pince la route, la date ET l'absence d'épinglage."""
+    vues = {}
+
+    async def fetch(url, ready):
+        vues["url"] = url
+        return "<html></html>"
+
+    amorce = _seg("CDG", "MAD", "IB", "590")
+    offre = _offre(premier=amorce)
+    await _resoudre_par_requete(amorce, offre, fetch=fetch)
+
+    attendu = search_url(build_tfs(
+        [TfsLeg(date=offre.depart_date, from_iata="CDG", to_iata="LIM",
+                segments=())], trip="one-way"), locale="en-US")
+    assert vues["url"] == attendu
+
+
+async def test_le_transport_par_defaut_est_celui_qui_COMPTE(monkeypatch):
+    """Contrainte globale, pincée par la propriété qui la rend vraie.
+
+    Le filet ne compte pas lui-même : `fetch_html_async` ouvre un
+    `contexte_connecte`, qui compte à l'ouverture et dit « compter aussi dans
+    l'appelant ferait double compte ». Ce qui doit donc être vrai, c'est que le
+    transport par défaut soit CELUI-LÀ.
+    """
+    appels = []
+
+    async def faux(url, ready):
+        appels.append(url)
+        return "<html></html>"
+
+    monkeypatch.setattr(booking_panel, "fetch_html_async", faux)
+    amorce = _seg("CDG", "MAD", "IB", "590")
+    await _resoudre_par_requete(amorce, _offre(premier=amorce))
+    assert len(appels) == 1, "le transport par défaut n'a pas été appelé"
+
+
+async def test_une_amorce_non_identifiable_leve_AVANT_toute_requete():
+    """Sans transporteur ni numéro, aucune ligne énumérée ne peut être
+    appariée : partir quand même ferait lire l'itinéraire d'un autre vol."""
+    urls = []
+    muette = _seg("CDG", "MAD", "", "")
+    with pytest.raises(ValueError, match="amorce non identifiable"):
+        await _resoudre_par_requete(
+            muette, _offre(premier=_seg("CDG", "MAD", "IB", "590")),
+            fetch=_fetch_compteur(urls))
+    assert urls == [], "aucune requête ne doit partir"
+
+
+async def test_les_segments_des_lignes_lues_sont_ceux_rendus(monkeypatch):
+    """Le câblage : sans ce test la valeur de retour n'est éprouvée par rien,
+    et c'est l'angle mort qui a produit trois défauts le 2026-11-06."""
+    chaine = (_seg("CDG", "MAD", "IB", "590"), _seg("MAD", "LIM", "AV", "49"))
+
+    class Ligne:
+        segments = chaine
+
+    monkeypatch.setattr(booking_panel, "parse_itinerary_rows",
+                        lambda html: [Ligne()])
+    amorce = _seg("CDG", "MAD", "IB", "590")
+    rendu = await _resoudre_par_requete(
+        amorce, _offre(premier=amorce), fetch=_fetch_qui_rend("<html></html>"))
+    assert rendu == (chaine,)
