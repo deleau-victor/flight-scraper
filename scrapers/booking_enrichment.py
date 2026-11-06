@@ -312,7 +312,23 @@ async def _tenter_le_filet(offer, resoudre_chaine, fetch, throttle):
     global _filet_tentatives, _filet_resolutions, _filet_sautees
     import config
 
+    from scrapers.filet_chaines import amorce_de
+
     route = f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
+
+    # Les deux refus GRATUITS, avant le bornage et avant le throttle : ni
+    # l'un ni l'autre ne coûte une page, et les compter laissait tout le
+    # budget consommable par des refus gratuits (revue, Importantes 2 et 4).
+    if offer.self_transfer:
+        # `self_transfer_legs` exige que la chaîne revienne à l'aéroport de
+        # départ : un tronçon aller seul, le seul que ce filet sait produire,
+        # ne le fera jamais. Récupérer une construction self-transfer demande
+        # de résoudre le tronçon MANQUANT, ce qui est un autre chantier.
+        return offer, (), (f"chaine:filet-inapplicable-self-transfer {route}",)
+    if amorce_de(offer) is None:
+        return offer, (), (f"chaine:sans-amorce {route} — aucun segment à "
+                           f"épingler",)
+
     if _filet_tentatives >= config.FILET_MAX_RESOLUTIONS:
         _filet_sautees += 1
         return offer, (), (f"chaine:filet-borne {route} — "

@@ -29,12 +29,17 @@ from scrapers.booking_panel import (
 )
 
 
-def _amorce(offer) -> SegmentRef | None:
+def amorce_de(offer) -> SegmentRef | None:
     """Le premier segment que le repli a laissé dans `offer.segments`.
 
     `None` quand même lui manque : il n'y a alors rien à épingler, et une
     requête sans segment rendrait la liste générale des vols — on prendrait
     l'itinéraire d'un autre voyage pour le nôtre.
+
+    PUBLIQUE parce que l'appelant doit pouvoir refuser AVANT de consommer son
+    bornage et son throttle : un refus sans amorce ne coûte aucune page, et le
+    compter laissait tout le budget consommable par des refus gratuits — 6 cas
+    sur 6 au run du 2026-11-06 (revue, Importante 4).
     """
     billets = parse_segment_refs_field(offer.segments)
     if not billets or not billets[0] or not billets[0][0]:
@@ -76,7 +81,7 @@ async def resoudre_chaine_async(offer, *, resoudre) -> tuple[str, tuple[str, ...
     """
     route = f"{offer.from_airport}→{offer.to_airport} {offer.depart_date}"
 
-    amorce = _amorce(offer)
+    amorce = amorce_de(offer)
     if amorce is None:
         return "", (f"chaine:sans-amorce {route} — aucun segment à épingler",)
 

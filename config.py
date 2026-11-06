@@ -118,12 +118,20 @@ GOOGLE_FLIGHTS_CSV = f"{DATA_DIR}/google_flights.csv"
 SELF_TRANSFER_CSV = f"{DATA_DIR}/self_transfer.csv"
 FINAL_RANKING_CSV = f"{DATA_DIR}/final_ranking.csv"
 
-#: Combien de chaînes absentes le filet tente de résoudre par run. Chaque
-#: tentative coûte UNE page sur le compte Google. Base mesurée au run du
-#: 2026-11-06 : 6 offres perdues faute de chaîne épinglable, donc 2× de marge,
-#: loin du budget de 298. Au-delà, l'offre garde son étiquette `not-pinnable`
-#: et le run dit combien ont été sautées.
-FILET_MAX_RESOLUTIONS = 12
+#: Combien de chaînes absentes le filet tente de résoudre par run.
+#:
+#: Une tentative coûte UNE page, mais une tentative qui RÉUSSIT en coûte
+#: TROIS : la recherche du filet, puis la résolution du retour, puis le
+#: panneau — deux chargements que cette offre ne payait pas du tout quand
+#: elle était abandonnée sans être lue. Douze récupérations valent donc ~36
+#: chargements, pas douze (revue du 2026-11-06, Importante 5).
+#:
+#: Et il n'y a pas de marge où en prendre : le run du 2026-11-06 a chargé 350
+#: pages pour un budget de 298, soit 52 de trop, sur un compte déjà bridé une
+#: fois par le volume. `charge` avertit mais n'arrête rien. D'où 4, qui plafonne
+#: le filet à ~12 chargements. Au-delà, l'offre garde son étiquette
+#: `not-pinnable` et le run dit combien ont été sautées.
+FILET_MAX_RESOLUTIONS = 4
 
 # ============ PHASE 1 — CALENDAR PICKER ============
 USE_CALENDAR_PHASE = True

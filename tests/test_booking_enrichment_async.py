@@ -601,6 +601,10 @@ async def test_a_partial_outbound_is_announced_and_never_priced():
         throttle=_no_throttle,
     )
     assert not any("/booking?" in u for u in fetch.calls), fetch.calls
+    # Le filet de PRODUCTION (`resoudre_chaine=None`) : sans cette ligne,
+    # retirer `or _filet_de_production(fetch)` laissait tous les tests verts
+    # — revue du 2026-11-06, Importante 7.
+    assert any("/search?" in u for u in fetch.calls), fetch.calls
     assert any(w.startswith("not-pinnable") for w in warnings)
     assert enriched.prix_reservable == enriched.prix_billet
 
@@ -1202,3 +1206,49 @@ async def test_le_filet_compte_ce_qu_il_a_recupere():
         fetch=_router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML}),
         throttle=_no_throttle, resoudre_chaine=_filet_qui_reussit())
     assert booking_enrichment.filet_resolutions() == 1
+
+
+# ════════ refuser AVANT de dépenser ════════
+#
+# Revue du 2026-11-06, Importantes 2 et 4. Le bornage existe pour plafonner
+# des CHARGEMENTS ; une offre sans amorce et une offre self-transfer n'en
+# coûtent aucun, et les compter laissait tout le budget consommable par des
+# refus gratuits — 6 cas sur 6 dans le run mesuré.
+
+
+async def test_une_offre_self_transfer_est_refusee_avant_de_depenser():
+    """`self_transfer_legs` exige que la chaîne revienne à l'aéroport de
+    départ : un tronçon aller seul ne le fera jamais. Le refus doit donc
+    arriver avant la requête, pas après."""
+    from scrapers import booking_enrichment
+
+    appels = []
+    enrichie, warns = await enrich_offer_async(
+        offer(segments=AMORCE_SEULE, self_transfer=True),
+        locale="en-US", requirement="checked", fetch=_router({}),
+        throttle=_no_throttle, resoudre_chaine=_filet_compteur(appels))
+    assert appels == [], "le filet ne doit pas être appelé"
+    assert any("self-transfer" in w for w in warns), warns
+    assert enrichie.enrichment_stage.startswith("not-pinnable")
+    assert booking_enrichment.filet_sautees() == 0, "ce n'est pas un bornage"
+
+
+async def test_sans_amorce_le_bornage_n_est_PAS_consomme(monkeypatch):
+    """Le cas 6/6 du run mesuré. Trois offres sans amorce ne doivent pas
+    priver de filet la quatrième, qui elle en a une."""
+    import config
+
+    monkeypatch.setattr(config, "FILET_MAX_RESOLUTIONS", 1)
+    appels = []
+    for _ in range(3):
+        await enrich_offer_async(
+            offer(segments=""), locale="en-US", requirement="checked",
+            fetch=_router({}), throttle=_no_throttle,
+            resoudre_chaine=_filet_compteur(appels))
+    assert appels == [], "aucun filet sur une offre sans amorce"
+
+    await enrich_offer_async(
+        _offre_sans_chaine(), locale="en-US", requirement="checked",
+        fetch=_router({}), throttle=_no_throttle,
+        resoudre_chaine=_filet_compteur(appels))
+    assert len(appels) == 1, "le budget avait été mangé par des refus gratuits"
