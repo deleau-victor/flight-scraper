@@ -25,7 +25,7 @@ def _seg(frm, to, carrier, number, date=D1):
                       number=number, date=date)
 
 
-def _offre(*, premier):
+def _offre(*, premier, nb_escales=1):
     """Une offre CDG→LIM dont `segments` ne porte que l'amorce.
 
     C'est l'état exact que laisse le repli de `extract_segments_from_html`
@@ -44,7 +44,8 @@ def _offre(*, premier):
         retour_date="2027-05-21", retour_jour="Fri", nuits=23,
         from_airport="CDG", to_airport="LIM",
         prix_billet=918.0, prix_str="€918", compagnies="Iberia",
-        escale="1 stop", duree_min=1455, duree_fmt="24h15", nb_escales=1,
+        escale="1 stop", duree_min=1455, duree_fmt="24h15",
+        nb_escales=nb_escales,
         segments=champ,
     )
 
@@ -191,17 +192,111 @@ async def test_une_amorce_non_identifiable_leve_AVANT_toute_requete():
     assert urls == [], "aucune requête ne doit partir"
 
 
-async def test_les_segments_des_lignes_lues_sont_ceux_rendus(monkeypatch):
-    """Le câblage : sans ce test la valeur de retour n'est éprouvée par rien,
-    et c'est l'angle mort qui a produit trois défauts le 2026-11-06."""
+async def test_le_resolveur_lit_le_BLOB_et_jamais_les_libelles_d_escale(
+        monkeypatch):
+    """Revue, Importante 3 — et le câblage, éprouvé du même coup.
+
+    `parse_itinerary_rows` ne complète une ligne que sur un hit EXACT de
+    `chain_key(premier, extract_layover_codes(...))`, et un `[]` d'escales est
+    la cause racine que §4 ouvre (« 515 vols, tous avec layover_codes = [] »).
+    Une offre arrive au filet PRÉCISÉMENT parce que cet appariement a échoué :
+    le refaire échouerait pareil, après avoir payé la page. Le blob `ds:1`,
+    lui, porte la chaîne entière et ne lit aucun libellé.
+    """
     chaine = (_seg("CDG", "MAD", "IB", "590"), _seg("MAD", "LIM", "AV", "49"))
 
-    class Ligne:
-        segments = chaine
+    def interdit(html):
+        raise AssertionError("parse_itinerary_rows ne doit plus être appelé")
 
-    monkeypatch.setattr(booking_panel, "parse_itinerary_rows",
-                        lambda html: [Ligne()])
+    monkeypatch.setattr(booking_panel, "parse_itinerary_rows", interdit)
+    monkeypatch.setattr(booking_panel, "parse_segment_index",
+                        lambda html: "INDEX")
+    monkeypatch.setattr(
+        booking_panel, "chaines_candidates",
+        lambda index, premier: (chaine,) if index == "INDEX" else ())
+
     amorce = _seg("CDG", "MAD", "IB", "590")
     rendu = await _resoudre_par_requete(
         amorce, _offre(premier=amorce), fetch=_fetch_qui_rend("<html></html>"))
     assert rendu == (chaine,)
+
+
+async def test_une_continuation_dont_les_escales_ne_collent_pas_est_refusee():
+    """Revue, Importante 6 : une seule continuation couvrante n'est une preuve
+    que sur CETTE page, et la requête du filet n'est pas celle qui a produit
+    l'offre. §4 documente que de vraies continuations divergent après un
+    premier segment partagé. `nb_escales` est porté par l'offre, gratuit.
+    """
+    champ, avert = await resoudre_chaine_async(
+        _offre(premier=_seg("CDG", "MAD", "IB", "590"), nb_escales=2),
+        resoudre=_resolveur([[_seg("CDG", "MAD", "IB", "590"),
+                              _seg("MAD", "LIM", "AV", "49")]]))
+    assert champ == "", "2 segments = 1 escale, l'offre en annonce 2"
+    assert any("chaine:sans-issue" in a for a in avert)
+
+
+# ════════ la prémisse : l'amorce doit SURVIVRE jusqu'à l'offre ════════
+#
+# Revue du 2026-11-06, Critique 1. `flight_to_offer` écrit
+# `offer.segments = outbound_segments_field(...)`, qui rend `""` exactement
+# pour les chaînes que `is_pinnable` refuse — donc l'amorce était détruite une
+# couche AU-DESSUS de l'offre, et le filet était inerte. Vérifié sur les 6
+# offres `not-pinnable` du run : `segments` vide 6/6.
+#
+# Cette fixture est construite COMME LA PRODUCTION construit une offre, et pas
+# par `self_transfer_segments_field` : une fixture que la production ne peut
+# pas produire ne prouve rien sur la production.
+
+
+class _VolNonCouvrant:
+    """Un vol dont la chaîne s'arrête à la première escale."""
+    name = "Iberia"
+    price = "€918"
+    duration = "24 hr 15 min"
+    stops = 1
+    departure = "5:20 PM on Wed, Apr 28"
+    arrival = "10:35 AM on Thu, Apr 29"
+    segments = (SegmentRef(from_iata="CDG", to_iata="MAD", carrier="IB",
+                           number="590", date=D1),)
+
+
+def _offre_de_production():
+    import datetime as _dt
+
+    from scrapers.fast_flights_scraper import flight_to_offer
+
+    return flight_to_offer(
+        _VolNonCouvrant(), _dt.date(2027, 4, 28), _dt.date(2027, 5, 21),
+        1455, "CDG", "LIM", "typical")
+
+
+def test_une_chaine_non_couvrante_laisse_segments_vide_mais_garde_l_amorce():
+    from scrapers.filet_chaines import amorce_de
+
+    offre = _offre_de_production()
+    assert offre.segments == "", (
+        "non couvrante : `segments` doit rester vide, c'est l'invariant "
+        "« épinglable » dont dépendent `tickets_for_offer` et "
+        "`offer_booking_urls`")
+    assert offre.segments_amorce, "mais l'amorce doit survivre ailleurs"
+    assert amorce_de(offre) == _VolNonCouvrant.segments[0]
+
+
+def test_une_chaine_couvrante_ne_pose_aucune_amorce():
+    """Rien à récupérer : l'offre est épinglable, le filet ne la verra jamais."""
+    import datetime as _dt
+
+    from scrapers.fast_flights_scraper import flight_to_offer
+
+    class VolDirect:
+        name, price, duration, stops = "Plus Ultra", "€676", "12 hr 10 min", 0
+        departure = "5:20 PM on Wed, Apr 28"
+        arrival = "10:35 AM on Thu, Apr 29"
+        segments = (SegmentRef(from_iata="CDG", to_iata="LIM", carrier="PU",
+                               number="301", date=D1),)
+
+    offre = flight_to_offer(VolDirect(), _dt.date(2027, 4, 28),
+                            _dt.date(2027, 5, 21), 730,
+                            "CDG", "LIM", "typical")
+    assert offre.segments, "couvrante : elle s'épingle"
+    assert offre.segments_amorce == "", "et n'a aucune amorce à porter"

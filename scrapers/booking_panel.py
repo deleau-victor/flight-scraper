@@ -439,6 +439,26 @@ class ChainIndex:
                 tuple[SegmentFacts, ...]]
 
 
+def chaines_candidates(
+    index: "ChainIndex", premier: SegmentRef,
+) -> tuple[tuple[SegmentRef, ...], ...]:
+    """Les chaînes du blob qui partagent ce premier segment.
+
+    Extraite de `resoudre_chaine`, qui en reste le consommateur principal, et
+    PUBLIQUE parce que le filet de résolution a besoin des CANDIDATES et non
+    du verdict : c'est lui qui nomme l'ambiguïté, pour la rapporter au run.
+    Une seule autorité d'appariement pour les deux, sinon elles divergeraient
+    en silence.
+
+    La signature ignore la DATE : deux itinéraires du même vol le même jour
+    partagent tout le reste, et c'est la paire (transporteur, numéro) qui
+    identifie le vol.
+    """
+    signature = (premier.from_iata, premier.to_iata,
+                 premier.carrier, premier.number)
+    return tuple(v for k, v in index.refs.items() if k[:4] == signature)
+
+
 def resoudre_chaine(
     index: "ChainIndex", premier: SegmentRef, escales: Sequence[str],
 ) -> tuple[tuple[SegmentRef, ...] | None, str | None]:
@@ -461,9 +481,7 @@ def resoudre_chaine(
     Rend `(chaîne, None)` en cas de succès, `(None, "ambigue")` ou
     `(None, "absente")` sinon.
     """
-    signature = (premier.from_iata, premier.to_iata,
-                 premier.carrier, premier.number)
-    candidats = [v for k, v in index.refs.items() if k[:4] == signature]
+    candidats = list(chaines_candidates(index, premier))
     if not candidats:
         return None, "absente"
     if len(candidats) == 1:

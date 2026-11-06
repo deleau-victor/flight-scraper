@@ -41,7 +41,12 @@ def amorce_de(offer) -> SegmentRef | None:
     compter laissait tout le budget consommable par des refus gratuits — 6 cas
     sur 6 au run du 2026-11-06 (revue, Importante 4).
     """
-    billets = parse_segment_refs_field(offer.segments)
+    # `segments` d'abord — une offre épinglable n'atteint jamais le filet,
+    # mais le lire garde la fonction utilisable hors de ce chemin. Puis
+    # `segments_amorce`, où `flight_to_offer` dépose la chaîne refusée :
+    # `segments` est vide précisément dans le cas qui nous intéresse.
+    billets = parse_segment_refs_field(
+        offer.segments or getattr(offer, "segments_amorce", ""))
     if not billets or not billets[0] or not billets[0][0]:
         return None
     return billets[0][0][0]
@@ -63,6 +68,14 @@ def _champ_si_couvrant(chaine: Sequence[SegmentRef], amorce: SegmentRef,
 
     segs = tuple(chaine)
     if not segs or segs[0] != amorce:
+        return ""
+    # CORROBORATION. Une seule continuation couvrante n'est une preuve que sur
+    # CETTE page, et la requête du filet n'est pas celle qui a produit l'offre.
+    # §4 documente que de vraies continuations divergent après un premier
+    # segment partagé (`VY8061` → `LL2611` ou `IB2611`) : si la page d'aller
+    # simple ne liste que l'autre, l'accepter ferait tarifer un vol différent
+    # avec l'étiquette `ok`. L'offre porte son compte d'escales, gratuitement.
+    if len(segs) != offer.nb_escales + 1:
         return ""
     return outbound_segments_field(TfsLeg(
         date=offer.depart_date, from_iata=offer.from_airport,
@@ -152,9 +165,13 @@ async def _resoudre_par_requete(
     url = bp.search_url(bp.build_tfs([leg], trip="one-way"), locale="en-US")
     html = await (fetch or bp.fetch_html_async)(url, bp.ROWS_READY)
 
-    # Une ligne sans segment ne peut rien apparier ; la garder ferait gonfler
-    # le compte de continuations que `chaine:sans-issue` rapporte.
-    return tuple(
-        chaine for ligne in bp.parse_itinerary_rows(html)
-        if (chaine := tuple(getattr(ligne, "segments", ()) or ()))
-    )
+    # Le BLOB, jamais les lignes. `parse_itinerary_rows` ne complète une
+    # ligne que sur un hit EXACT de `chain_key(premier, escales lues)`, et un
+    # `[]` d'escales est la cause racine que §4 ouvre : une offre arrive ici
+    # PRÉCISÉMENT parce que cet appariement a échoué, donc le refaire
+    # échouerait pareil après avoir payé la page. Le blob `ds:1` porte la
+    # chaîne entière de chaque itinéraire évalué et ne lit aucun libellé.
+    #
+    # On rend les CANDIDATES et non un verdict : c'est `resoudre_chaine_async`
+    # qui nomme l'ambiguïté, parce que c'est elle qui la rapporte au run.
+    return bp.chaines_candidates(bp.parse_segment_index(html), premier)

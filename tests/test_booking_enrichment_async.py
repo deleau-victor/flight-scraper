@@ -1252,3 +1252,44 @@ async def test_sans_amorce_le_bornage_n_est_PAS_consomme(monkeypatch):
         fetch=_router({}), throttle=_no_throttle,
         resoudre_chaine=_filet_compteur(appels))
     assert len(appels) == 1, "le budget avait été mangé par des refus gratuits"
+
+
+# ════════ de bout en bout : une offre de PRODUCTION atteint le filet ════════
+#
+# La revue du 2026-11-06 a montré que `AMORCE_SEULE` ci-dessus est un état que
+# la production ne peut PAS produire : `flight_to_offer` vide `segments` par
+# `outbound_segments_field`. Tous les tests du filet passaient donc sur une
+# fixture irréelle, pendant qu'en production il était inerte — 6 offres sur 6.
+# Ce test construit l'offre par le chemin de production, et c'est le seul qui
+# prouve que la réparation de la prémisse arrive jusqu'au filet.
+
+
+def _offre_de_production_non_epinglable():
+    import datetime as _dt
+
+    from scrapers.fast_flights_scraper import flight_to_offer
+
+    class VolNonCouvrant:
+        name, price, duration, stops = "Iberia", "€918", "24 hr 15 min", 1
+        departure = "5:20 PM on Wed, Apr 28"
+        arrival = "10:35 AM on Thu, Apr 29"
+        segments = (SegmentRef(from_iata="CDG", to_iata="MAD", carrier="IB",
+                               number="590", date=D1),)
+
+    return flight_to_offer(VolNonCouvrant(), _dt.date(2027, 4, 28),
+                           _dt.date(2027, 5, 21), 1455, "CDG", "LIM",
+                           "typical")
+
+
+async def test_une_offre_construite_PAR_LA_PRODUCTION_atteint_le_filet():
+    offre = _offre_de_production_non_epinglable()
+    assert offre.segments == "", "la production vide bien `segments`"
+
+    appels = []
+    await enrich_offer_async(
+        offre, locale="en-US", requirement="checked", fetch=_router({}),
+        throttle=_no_throttle, resoudre_chaine=_filet_compteur(appels))
+    assert len(appels) == 1, (
+        "le filet doit être appelé : sans l'amorce portée jusqu'à l'offre, "
+        "il renonce en silence sur toutes les offres qu'il existe pour "
+        "récupérer")
