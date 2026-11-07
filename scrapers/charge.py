@@ -30,6 +30,7 @@ ici.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 
 #: Pages chargées par phase, run à caches chauds (total : 166).
@@ -67,6 +68,49 @@ def _nouveau_compteur():
 _compteur = _nouveau_compteur()
 #: Pages d'un démarrage à froid, déjà ANNONCÉES avant la dépense.
 _froid_annonce = 0
+
+
+#: Ce que chaque BLOC a coûté, mesuré et non estimé. Le journal décompose
+#: déjà les phases par leurs frontières de session, mais tronçons et panneaux
+#: tombent entre deux frontières et restent agrégés — or c'est exactement là
+#: que l'estimation déborde :
+#:
+#:     phase              modèle   6 nov   7 nov
+#:     préfiltrage          12       49      13
+#:     calendrier            2        1       1
+#:     phase 2 Google       29       31      31
+#:     hubs                  0        1       1
+#:     tronçons+panneaux   135      267     304   ← 2× le modèle, deux fois
+#:
+#: Corriger `PAGES_PAR_PHASE` sans savoir lequel des deux déborde reviendrait
+#: à ajuster deux nombres sur un seul agrégat. Une frontière de journal en
+#: plus coûterait UNE PAGE (elle sonde la session) ; ce compteur n'en coûte
+#: aucune, parce qu'il ne demande rien au réseau.
+_pages_par_passe: dict[str, int] = {}
+
+
+def pages_par_passe() -> dict[str, int]:
+    """Ce que chaque bloc mesuré a chargé, dans ce process."""
+    return dict(_pages_par_passe)
+
+
+@contextlib.contextmanager
+def mesurer(nom: str):
+    """Compte les chargements d'un bloc, et CUMULE si on le rouvre.
+
+    Cumuler plutôt qu'écraser : l'enrichissement est appelé plusieurs fois
+    dans certains modes, et deux passes qui s'écrasent rendraient la
+    deuxième invisible.
+
+    `finally` : un run qui plante au milieu doit quand même dire ce qu'il a
+    dépensé — c'est précisément là qu'on veut le savoir.
+    """
+    debut = chargements()
+    try:
+        yield
+    finally:
+        _pages_par_passe[nom] = (
+            _pages_par_passe.get(nom, 0) + chargements() - debut)
 
 
 def budget() -> int:

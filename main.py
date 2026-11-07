@@ -235,9 +235,15 @@ def _annoncer_charge(request, phases, *, prefiltre: bool = False,
 
 def _run_self_transfer(google_results, request):
     """Hubs (découverte), puis tronçons : deux frontières, deux contrôles."""
+    from scrapers import charge
+
     hubs = resolve_hubs(request)
     _controler_session("les tronçons")
-    return run_self_transfer_builder(google_results, request, hubs=hubs)
+    # MESURÉ et non estimé : tronçons et panneaux tombent entre deux
+    # frontières de journal et restaient agrégés — le seul bloc où
+    # l'estimation déborde, 2× les deux runs.
+    with charge.mesurer("tronçons"):
+        return run_self_transfer_builder(google_results, request, hubs=hubs)
 
 
 def resolve_hubs(request) -> list[str]:
@@ -342,14 +348,17 @@ def enrich_with_booking_panels(final: list, request) -> list:
     if not config.USE_BOOKING_PANEL:
         return final
 
+    from scrapers import charge
+
     a_afficher = offres_a_afficher(final)
     try:
-        enriched, warnings = asyncio.run(enrich_offers_async(
-            final,
-            locale=config.BOOKING_PANEL_LOCALE,
-            requirement=request.baggage,
-            a_afficher=a_afficher,
-        ))
+        with charge.mesurer("panneaux"):
+            enriched, warnings = asyncio.run(enrich_offers_async(
+                final,
+                locale=config.BOOKING_PANEL_LOCALE,
+                requirement=request.baggage,
+                a_afficher=a_afficher,
+            ))
     except ValueError as e:
         # I2 — `_validate_before_spending_network` échoue AVANT le premier
         # fetch, mais ce point d'appel arrive APRÈS Phase 1/2 et le
@@ -463,6 +472,23 @@ def _rapporter_plancher() -> None:
     ]
     if postes:
         print(f"📉 plancher : {', '.join(postes)}")
+
+    # Ce que chaque bloc a RÉELLEMENT chargé, en face de ce que le modèle
+    # prévoyait. Sans cette ligne, l'écart reste un agrégat et `PAGES_PAR_PHASE`
+    # ne peut être corrigé qu'au jugé.
+    from scrapers import charge
+
+    mesure = charge.pages_par_passe()
+    if mesure:
+        postes_charge = [
+            f"{nom} {reel}"
+            + (f"/{charge.PAGES_PAR_PHASE[cle]} prévu"
+               if (cle := nom.replace("ç", "c")) in charge.PAGES_PAR_PHASE
+               else "")
+            for nom, reel in sorted(mesure.items())
+        ]
+        print(f"🧾 charge mesurée : {', '.join(postes_charge)} "
+              f"(total run {charge.chargements()})")
 
 
 

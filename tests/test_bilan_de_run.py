@@ -163,3 +163,92 @@ def test_la_mise_en_garde_precede_les_tables(
     assert TABLES in sortie
     assert sortie.index("1 compagnie") < sortie.index(TABLES)
     assert sortie.index("Régime de prix") < sortie.index(TABLES)
+
+
+# ════════ la charge MESURÉE, en face du modèle ════════
+#
+# L'estimateur tombe juste partout sauf sur tronçons+panneaux, agrégés entre
+# deux frontières de journal : 135 prévus, 267 puis 304 réels. Sans cette
+# ligne, l'écart reste un agrégat et `PAGES_PAR_PHASE` ne peut être corrigé
+# qu'au jugé.
+
+
+def test_le_rapport_met_la_charge_mesuree_en_face_du_modele(capsys, monkeypatch):
+    import main
+    from scrapers import charge
+
+    monkeypatch.setattr(charge, "pages_par_passe",
+                        lambda: {"tronçons": 237, "panneaux": 67})
+    main._rapporter_plancher()
+
+    ligne = [l for l in capsys.readouterr().out.splitlines() if "charge mesurée" in l]
+    assert len(ligne) == 1, ligne
+    assert "237" in ligne[0] and "67" in ligne[0]
+    # Le MODÈLE à côté du réel : un chiffre seul ne dit pas qu'il faut agir.
+    assert "105" in ligne[0] and "30" in ligne[0], ligne[0]
+
+
+def test_sans_bloc_mesure_aucune_ligne_de_charge(capsys, monkeypatch):
+    """Même convention que le filet et le plancher : le silence est
+    l'information."""
+    import main
+    from scrapers import charge
+
+    monkeypatch.setattr(charge, "pages_par_passe", dict)
+    main._rapporter_plancher()
+    assert "charge mesurée" not in capsys.readouterr().out
+
+
+def test_l_enrichissement_MESURE_vraiment_sa_charge(monkeypatch):
+    """Le CÂBLAGE, et non la fonction de mesure.
+
+    `charge.mesurer` peut être parfaite et n'envelopper personne : retirer
+    son `with` autour de l'enrichissement laissait les 1277 tests verts.
+    C'est la forme exacte du défaut qui a rendu le filet inerte, puis le
+    rechargement — on teste donc l'APPEL.
+    """
+    import main
+    import config
+    from scrapers import booking_enrichment, charge
+
+    monkeypatch.setattr(charge, "_compteur", charge._nouveau_compteur())
+    monkeypatch.setattr(charge, "_pages_par_passe", {})
+    monkeypatch.setattr(config, "USE_BOOKING_PANEL", True)
+    monkeypatch.setattr(main, "offres_a_afficher", lambda final, **k: final)
+
+    async def faux_enrichissement(offers, **kwargs):
+        for _ in range(7):
+            charge.compter_chargement()
+        return list(offers), []
+
+    monkeypatch.setattr(booking_enrichment, "enrich_offers_async",
+                        faux_enrichissement)
+
+    class _Requete:
+        baggage = "checked"
+
+    main.enrich_with_booking_panels([], _Requete())
+    assert charge.pages_par_passe().get("panneaux") == 7
+
+
+def test_les_troncons_MESURENT_vraiment_leur_charge(monkeypatch):
+    """Le câblage symétrique. Sans lui, retirer le `with` autour du
+    constructeur self-transfer laissait tout vert — et c'est justement le
+    bloc qu'on soupçonne de porter l'essentiel du dépassement."""
+    import main
+    from scrapers import charge
+
+    monkeypatch.setattr(charge, "_compteur", charge._nouveau_compteur())
+    monkeypatch.setattr(charge, "_pages_par_passe", {})
+    monkeypatch.setattr(main, "resolve_hubs", lambda request: ["MAD"])
+    monkeypatch.setattr(main, "_controler_session", lambda phase: None)
+
+    def faux_constructeur(google_results, request, *, hubs):
+        for _ in range(5):
+            charge.compter_chargement()
+        return []
+
+    monkeypatch.setattr(main, "run_self_transfer_builder", faux_constructeur)
+
+    main._run_self_transfer([], object())
+    assert charge.pages_par_passe().get("tronçons") == 5
