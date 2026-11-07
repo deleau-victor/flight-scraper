@@ -426,7 +426,7 @@ def enrich_with_booking_panels(final: list, request) -> list:
 
 
 def _rapporter_plancher() -> None:
-    """Le PLANCHER, par cause, et ce que le filet en a récupéré.
+    """Le PLANCHER, par cause : ce que le run a réellement PERDU.
 
     Extrait de `enrich_with_booking_panels` pour être testable seul, comme
     `_rapporter_equivalence` ci-dessous. Ne lit que des compteurs de process,
@@ -435,10 +435,16 @@ def _rapporter_plancher() -> None:
     « 12 sur 73 » ne dit pas quoi corriger ; « 6 chaînes absentes, 8 reprises
     appauvri, 4 reprises timeout » le dit. Une offre perdue en silence est un
     échec du critère d'acceptation, même si le taux global est bon.
+
+    Depuis le 2026-11-07, une chaîne que le blob `ds:1` ne résout pas n'entre
+    ICI que si le repli ne porte pas le voyage entier (`_repli_degrade`) :
+    `parse_segment_refs` lit désormais la chaîne complète de la ligne, donc
+    un blob muet ne coûte plus rien. Le compter faisait annoncer 4 pertes sur
+    une page dont les dix lignes étaient entières.
     """
     import fast_flights_patch
 
-    from scrapers import booking_enrichment, booking_panel
+    from scrapers import booking_panel
 
     # Les chaînes portent leur PART. Le compteur dénombre des lignes de
     # vol analysées sur toutes les pages du run — plusieurs milliers —
@@ -458,24 +464,6 @@ def _rapporter_plancher() -> None:
     if postes:
         print(f"📉 plancher : {', '.join(postes)}")
 
-    # Le filet, rapporté comme le mémo l'est : sans ce compte le mécanisme
-    # est invisible et personne ne saura s'il sert encore. Zéro des deux ne
-    # mérite pas de ligne — le silence est l'information, même convention
-    # que le taux de panneaux appauvris.
-    recuperees = booking_enrichment.filet_resolutions()
-    sautees = booking_enrichment.filet_sautees()
-    if recuperees or sautees:
-        print(f"🕸️  filet : {recuperees} chaîne(s) récupérée(s), "
-              f"{sautees} sautée(s) faute de bornage")
-
-    # Le rechargement de recherche, même convention : zéro des deux ne mérite
-    # pas de ligne. Les SANS GAIN sont la moitié qui décide — si elle domine,
-    # le remède coûte des pages sans rien rendre.
-    tentes = fast_flights_patch.rechargements_tentes()
-    sans_gain = fast_flights_patch.rechargements_sans_gain()
-    if tentes or sans_gain:
-        print(f"🔁 rechargement : {tentes} recherche(s) rechargée(s), "
-              f"{sans_gain} sans gain")
 
 
 def _rapporter_equivalence(enrichies: list) -> None:

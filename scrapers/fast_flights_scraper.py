@@ -298,22 +298,13 @@ def flight_to_offer(
     # l'attribut. Le champ vide signifie « non enrichissable », ce qui est la
     # bonne réponse dans ce cas.
     from scrapers.booking_enrichment import outbound_segments_field
-    from scrapers.booking_panel import TfsLeg, format_segment_refs
+    from scrapers.booking_panel import TfsLeg
 
     bruts = tuple(getattr(f, "segments", ()) or ())
     segments_field = outbound_segments_field(TfsLeg(
         date=date_aller.isoformat(), from_iata=dep, to_iata=arrival,
         segments=bruts,
     ))
-    # L'amorce, et SEULEMENT quand la chaîne vient d'être refusée. Sans elle,
-    # le filet de résolution n'a rien à apparier et renonce sur toutes les
-    # offres qu'il existe pour récupérer : mesuré 6 sur 6 au run du
-    # 2026-11-06, où il était donc inerte. Elle NE VA PAS dans `segments`,
-    # qui doit rester vide pour dire « non épinglable ».
-    amorce_field = "" if segments_field or not bruts else format_segment_refs(
-        [[TfsLeg(date=date_aller.isoformat(), from_iata=bruts[0].from_iata,
-                 to_iata=bruts[-1].to_iata, segments=bruts)]])
-
     from scrapers.booking_panel import format_segment_facts
 
     # Même `getattr` défensif que pour `segments` juste au-dessus, et pour la
@@ -349,7 +340,6 @@ def flight_to_offer(
         self_transfer=auto,
         tendance=current_price or "",
         segments=segments_field,
-        segments_amorce=amorce_field,
         segments_facts=facts_field,
         score=calculate_score(prix, duree_min, nb_escales, self_transfer=auto),
         # Un vol relu du cache porte l'origine de son ENTRÉE ; un vol frais,

@@ -49,14 +49,6 @@ class FlightOffer:
     # dans `segments`, dont le format joint ses valeurs par « - » et porte
     # l'épinglage (cf. spec §3.3).
     segments_facts: str = ""
-    # L'AMORCE : le premier segment d'une chaîne que `is_pinnable` a refusée.
-    # Portée à côté et non dans `segments`, parce que `segments` non vide est
-    # l'invariant « épinglable » dont dépendent `tickets_for_offer` et
-    # `offer_booking_urls` — y mettre une chaîne tronquée les ferait tarifer
-    # un AUTRE vol. Lue par le seul filet de résolution, qui a besoin de
-    # quelque chose à apparier. Vide quand la chaîne couvrait le tronçon (rien
-    # à récupérer) comme quand il n'y avait aucun segment du tout.
-    segments_amorce: str = ""
     # Les segments du RETOUR, découverts par `resolve_return_segments_async`
     # pendant l'enrichissement. Sans ce champ ils étaient jetés, et le lien
     # reconstructible ne pouvait mener qu'à la page de résultats.

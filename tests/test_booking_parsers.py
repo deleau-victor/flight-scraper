@@ -1311,3 +1311,75 @@ def test_chain_facts_warns_once_per_process(monkeypatch, capsys):
         booking_panel, capsys, "_chain_facts_warned", others,
         lambda: parse_segment_index(html), "lecture des faits en échec",
     )
+
+
+# ─── le PLANCHER ne compte que ce qui DÉGRADE ───
+#
+# Avant le 2026-11-07, toute chaîne que le blob `ds:1` ne résolvait pas était
+# comptée « absente », donc portée au plancher comme une offre perdue.
+# Depuis que `parse_segment_refs` lit la chaîne entière, le REPLI porte le
+# voyage complet : rien n'est perdu, et le plancher criait au loup — 4
+# « absente » sur la page que la production reçoit, dont les dix lignes
+# étaient complètes.
+
+
+def test_un_repli_qui_couvre_le_voyage_ne_degrade_rien():
+    from fast_flights_patch import _repli_degrade
+
+    repli = (SegmentRef(from_iata="ORY", to_iata="MAD", carrier="TO",
+                        number="4780", date="2027-04-29"),
+             SegmentRef(from_iata="MAD", to_iata="LIM", carrier="IB",
+                        number="125", date="2027-04-29"))
+    assert _repli_degrade(repli, ["MAD"], "LIM") is False
+
+
+def test_un_repli_qui_s_arrete_a_l_escale_DEGRADE():
+    """Et il dégrade même quand l'escale n'a pas pu être lue : c'est la
+    destination qui tranche, pas le compte des escales."""
+    from fast_flights_patch import _repli_degrade
+
+    repli = (SegmentRef(from_iata="ORY", to_iata="MAD", carrier="IB",
+                        number="576", date="2027-04-29"),)
+    assert _repli_degrade(repli, ["MAD"], "LIM") is True
+    assert _repli_degrade(repli, [], "LIM") is True, "escale illisible"
+
+
+def test_un_vol_direct_ne_degrade_rien():
+    from fast_flights_patch import _repli_degrade
+
+    direct = (SegmentRef(from_iata="CDG", to_iata="LIM", carrier="AF",
+                         number="500", date="2026-11-20"),)
+    assert _repli_degrade(direct, [], "LIM") is False
+
+
+def test_sans_destination_connue_on_compare_les_escales():
+    """Une page sans blob ne livre aucune destination : le repli de secours
+    est la comparaison segments/escales, franche sur ce qu'elle voit."""
+    from fast_flights_patch import _repli_degrade
+
+    tronque = (SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
+                          number="1340", date="2026-11-20"),)
+    assert _repli_degrade(tronque, ["AMS"], None) is True
+    assert _repli_degrade(tronque, [], None) is False
+
+
+def test_un_repli_VIDE_degrade_toujours():
+    from fast_flights_patch import _repli_degrade
+
+    assert _repli_degrade((), [], "LIM") is True
+    assert _repli_degrade((), [], None) is True
+
+
+def test_la_page_de_PRODUCTION_ne_porte_plus_aucun_plancher():
+    """Le câblage, sur la vraie page : ses 10 lignes sont complètes, donc
+    aucune ne doit figurer au plancher — alors que le blob `ds:1` en laisse
+    toujours 4 sans appariement."""
+    import fast_flights_patch as ffp
+
+    html = (FIXTURES / "recherche_regime_riche.html").read_text(encoding="utf-8")
+    ffp._chaines_examinees = 0
+    ffp._chaines_sans_appariement = {}
+    ffp.extract_segments_from_html(html, compter=True)
+
+    assert ffp.chaines_examinees() == 10
+    assert ffp.chaines_sans_appariement() == {}

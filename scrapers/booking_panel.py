@@ -466,11 +466,10 @@ def chaines_candidates(
 ) -> tuple[tuple[SegmentRef, ...], ...]:
     """Les chaînes du blob qui partagent ce premier segment.
 
-    Extraite de `resoudre_chaine`, qui en reste le consommateur principal, et
-    PUBLIQUE parce que le filet de résolution a besoin des CANDIDATES et non
-    du verdict : c'est lui qui nomme l'ambiguïté, pour la rapporter au run.
-    Une seule autorité d'appariement pour les deux, sinon elles divergeraient
-    en silence.
+    Extraite de `resoudre_chaine`, son seul consommateur depuis le retrait du
+    filet de résolution (2026-11-07). Reste séparée parce qu'elle sépare deux
+    questions — QUELS candidats, puis LEQUEL — et que les mélanger avait
+    produit une autorité d'appariement implicite.
 
     La signature ignore la DATE : deux itinéraires du même vol le même jour
     partagent tout le reste, et c'est la paire (transporteur, numéro) qui

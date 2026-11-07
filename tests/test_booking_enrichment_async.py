@@ -587,12 +587,15 @@ async def test_a_return_known_from_an_earlier_run_is_neither_refetched_nor_erase
 
 
 async def test_a_partial_outbound_is_announced_and_never_priced():
-    """Jamais TARIFÉ : aucun panneau lu pour un vol qu'on ne peut épingler.
+    """Jamais TARIFÉ, et désormais jamais CHARGÉ : une offre non épinglable
+    n'émet AUCUNE requête.
 
-    Depuis le filet (spec §4, troisième temps), une page de RECHERCHE part
-    pour tenter de résoudre la chaîne — c'est son objet. L'assertion porte
-    donc sur ce que ce test protège vraiment : aucun `/booking?`, donc aucun
-    prix lu sur un itinéraire différent de celui qu'on a classé.
+    Cette assertion a été affaiblie le 2026-11-06 pour le filet de
+    résolution, qui partait en chercher la chaîne par une page de recherche.
+    Le filet est retiré depuis que `parse_segment_refs` lit la chaîne
+    entière : il n'y a plus rien à aller chercher, donc la forme FORTE
+    revient — aucun chargement sur un compte bridé pour une offre qu'on ne
+    classera pas.
     """
     fetch = _router({}, default="<html></html>")
     enriched, warnings = await enrich_offer_async(
@@ -600,11 +603,7 @@ async def test_a_partial_outbound_is_announced_and_never_priced():
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
-    assert not any("/booking?" in u for u in fetch.calls), fetch.calls
-    # Le filet de PRODUCTION (`resoudre_chaine=None`) : sans cette ligne,
-    # retirer `or _filet_de_production(fetch)` laissait tous les tests verts
-    # — revue du 2026-11-06, Importante 7.
-    assert any("/search?" in u for u in fetch.calls), fetch.calls
+    assert fetch.calls == [], fetch.calls
     assert any(w.startswith("not-pinnable") for w in warnings)
     assert enriched.prix_reservable == enriched.prix_billet
 
@@ -635,11 +634,12 @@ async def test_a_not_pinnable_offer_carries_its_stage():
 
 async def test_a_chain_that_never_reaches_the_destination_is_not_priced():
     """Une chaîne CDG→MAD→CDG sur une offre classée CDG→LIM décrit un autre
-    voyage : aucun PANNEAU lu, et la raison est annoncée.
+    voyage : AUCUNE requête, et la raison est annoncée.
 
-    Le filet dépense une page de recherche pour tenter de résoudre — c'est son
-    objet. Ce qui reste interdit, et que ce test garde, c'est de LIRE UN PRIX
-    sur cet autre voyage."""
+    Cette assertion a été affaiblie le 2026-11-06 pour le filet de
+    résolution, qui dépensait une page de recherche pour tenter de résoudre.
+    Le filet retiré, la forme FORTE revient : on ne charge rien pour un
+    voyage qu'on ne classera pas."""
     other_trip = self_transfer_segments_field([
         [VY_LEG],
         [TfsLeg(date=D2, from_iata="MAD", to_iata="CDG", segments=(
@@ -653,7 +653,7 @@ async def test_a_chain_that_never_reaches_the_destination_is_not_priced():
         locale="en-US", requirement="checked", fetch=fetch,
         throttle=_no_throttle,
     )
-    assert not any("/booking?" in u for u in fetch.calls), fetch.calls
+    assert fetch.calls == [], fetch.calls
     assert enriched.prix_reservable == enriched.prix_billet
     assert enriched.enrichment_stage.startswith("not-pinnable:")
 
@@ -1104,154 +1104,12 @@ async def test_un_panneau_sans_aucun_vendeur_ne_declenche_pas_de_capture():
     assert appele == [], "aucun vendeur : aucune capture"
 
 
-# ════════ le filet : tenter la résolution avant d'abandonner l'offre ════════
-#
-# Mesuré au run du 2026-11-06 : 6 offres sur 60 tentées abandonnées en
-# `not-pinnable`, dont la moins chère à 653 € quand la gagnante est à 641 €.
-# Le filet s'insère au site `if not tickets:` et nulle part ailleurs — c'est
-# ce qui le borne à ~6 requêtes par run au lieu de 770.
-
-#: Une amorce qui ne couvre PAS le voyage MAD→LIM : l'état exact que laisse
-#: le repli de `extract_segments_from_html`.
-AMORCE_SEULE = self_transfer_segments_field([[TfsLeg(
-    date=D1, from_iata="MAD", to_iata="BOG",
-    segments=(SegmentRef(from_iata="MAD", to_iata="BOG", carrier="AV",
-                         number="47", date=D1),))]])
-
-
-def _offre_sans_chaine():
-    """Offre MAD→LIM dont la chaîne est tronquée à MAD→BOG."""
-    return offer(segments=AMORCE_SEULE)
-
-
-def _filet_qui_reussit():
-    async def filet(offre):
-        return outbound_segments_field(OUT_LEG), ()
-    return filet
-
-
-def _filet_qui_echoue():
-    async def filet(offre):
-        return "", ("chaine:sans-issue MAD→LIM 2027-04-28",)
-    return filet
-
-
-def _filet_qui_rend_une_chaine_non_contigue(appels):
-    """Résout quelque chose, que `tickets_for_offer` refuse quand même."""
-    async def filet(offre):
-        appels.append(offre)
-        return AMORCE_SEULE, ()
-    return filet
-
-
-def _filet_compteur(appels):
-    async def filet(offre):
-        appels.append(offre)
-        return "", ("chaine:sans-issue MAD→LIM 2027-04-28",)
-    return filet
-
-
-async def test_une_offre_non_epinglable_passe_par_le_filet_avant_d_abandonner():
-    enrichie, _ = await enrich_offer_async(
-        _offre_sans_chaine(), locale="en-US", requirement="checked",
-        fetch=_router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML}),
-        throttle=_no_throttle, resoudre_chaine=_filet_qui_reussit())
-    assert enrichie.enrichment_stage == "ok", enrichie.enrichment_stage
-
-
-async def test_un_filet_qui_echoue_laisse_l_etiquette_not_pinnable():
-    enrichie, warns = await enrich_offer_async(
-        _offre_sans_chaine(), locale="en-US", requirement="checked",
-        fetch=_router({}), throttle=_no_throttle,
-        resoudre_chaine=_filet_qui_echoue())
-    assert enrichie.enrichment_stage.startswith("not-pinnable")
-    assert any("chaine:sans-issue" in w for w in warns), warns
-
-
-async def test_une_chaine_resolue_mais_toujours_refusee_ne_redepense_pas():
-    """Review Focus 5 : résolue mais non épinglable — un seul passage."""
-    appels = []
-    enrichie, _ = await enrich_offer_async(
-        _offre_sans_chaine(), locale="en-US", requirement="checked",
-        fetch=_router({}), throttle=_no_throttle,
-        resoudre_chaine=_filet_qui_rend_une_chaine_non_contigue(appels))
-    assert enrichie.enrichment_stage.startswith("not-pinnable")
-    assert len(appels) == 1, "le filet ne se rejoue pas"
-
-
-async def test_au_dela_du_bornage_aucune_requete_n_est_emise(monkeypatch):
-    """Review Focus 4. Le bornage est lu PAR ATTRIBUT au moment de l'appel :
-    importé par valeur, ce `monkeypatch` n'aurait aucun effet et le test
-    passerait sans rien éprouver."""
-    import config
-
-    from scrapers import booking_enrichment
-
-    monkeypatch.setattr(config, "FILET_MAX_RESOLUTIONS", 1)
-    appels = []
-    for _ in range(3):
-        await enrich_offer_async(
-            _offre_sans_chaine(), locale="en-US", requirement="checked",
-            fetch=_router({}), throttle=_no_throttle,
-            resoudre_chaine=_filet_compteur(appels))
-    assert len(appels) == 1, appels
-    assert booking_enrichment.filet_sautees() == 2
-
-
-async def test_le_filet_compte_ce_qu_il_a_recupere():
-    from scrapers import booking_enrichment
-
-    await enrich_offer_async(
-        _offre_sans_chaine(), locale="en-US", requirement="checked",
-        fetch=_router({"/search?": RETURN_HTML, "/booking?": PANEL_HTML}),
-        throttle=_no_throttle, resoudre_chaine=_filet_qui_reussit())
-    assert booking_enrichment.filet_resolutions() == 1
-
-
 # ════════ refuser AVANT de dépenser ════════
 #
 # Revue du 2026-11-06, Importantes 2 et 4. Le bornage existe pour plafonner
 # des CHARGEMENTS ; une offre sans amorce et une offre self-transfer n'en
 # coûtent aucun, et les compter laissait tout le budget consommable par des
 # refus gratuits — 6 cas sur 6 dans le run mesuré.
-
-
-async def test_une_offre_self_transfer_est_refusee_avant_de_depenser():
-    """`self_transfer_legs` exige que la chaîne revienne à l'aéroport de
-    départ : un tronçon aller seul ne le fera jamais. Le refus doit donc
-    arriver avant la requête, pas après."""
-    from scrapers import booking_enrichment
-
-    appels = []
-    enrichie, warns = await enrich_offer_async(
-        offer(segments=AMORCE_SEULE, self_transfer=True),
-        locale="en-US", requirement="checked", fetch=_router({}),
-        throttle=_no_throttle, resoudre_chaine=_filet_compteur(appels))
-    assert appels == [], "le filet ne doit pas être appelé"
-    assert any("self-transfer" in w for w in warns), warns
-    assert enrichie.enrichment_stage.startswith("not-pinnable")
-    assert booking_enrichment.filet_sautees() == 0, "ce n'est pas un bornage"
-
-
-async def test_sans_amorce_le_bornage_n_est_PAS_consomme(monkeypatch):
-    """Le cas 6/6 du run mesuré. Trois offres sans amorce ne doivent pas
-    priver de filet la quatrième, qui elle en a une."""
-    import config
-
-    monkeypatch.setattr(config, "FILET_MAX_RESOLUTIONS", 1)
-    appels = []
-    for _ in range(3):
-        await enrich_offer_async(
-            offer(segments=""), locale="en-US", requirement="checked",
-            fetch=_router({}), throttle=_no_throttle,
-            resoudre_chaine=_filet_compteur(appels))
-    assert appels == [], "aucun filet sur une offre sans amorce"
-
-    await enrich_offer_async(
-        _offre_sans_chaine(), locale="en-US", requirement="checked",
-        fetch=_router({}), throttle=_no_throttle,
-        resoudre_chaine=_filet_compteur(appels))
-    assert len(appels) == 1, "le budget avait été mangé par des refus gratuits"
 
 
 # ════════ de bout en bout : une offre de PRODUCTION atteint le filet ════════
@@ -1281,15 +1139,3 @@ def _offre_de_production_non_epinglable():
                            "typical")
 
 
-async def test_une_offre_construite_PAR_LA_PRODUCTION_atteint_le_filet():
-    offre = _offre_de_production_non_epinglable()
-    assert offre.segments == "", "la production vide bien `segments`"
-
-    appels = []
-    await enrich_offer_async(
-        offre, locale="en-US", requirement="checked", fetch=_router({}),
-        throttle=_no_throttle, resoudre_chaine=_filet_compteur(appels))
-    assert len(appels) == 1, (
-        "le filet doit être appelé : sans l'amorce portée jusqu'à l'offre, "
-        "il renonce en silence sur toutes les offres qu'il existe pour "
-        "récupérer")

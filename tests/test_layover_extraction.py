@@ -829,10 +829,19 @@ def test_le_compteur_de_chaines_perdues_est_lisible():
     assert isinstance(chaines_sans_appariement(), dict)
 
 
-def test_une_chaine_absente_du_blob_est_comptee(monkeypatch):
-    """Une ligne dont la chaîne n'est pas dans le blob retombe sur son
-    premier segment — comportement d'avant, toujours correct pour un vol
-    direct — mais elle est désormais COMPTÉE."""
+def test_un_blob_MUET_ne_porte_plus_rien_au_plancher(monkeypatch):
+    """CORRIGÉ le 2026-11-07. Ce test affirmait l'inverse : « une chaîne
+    absente du blob est désormais COMPTÉE ».
+
+    Elle ne l'est plus, et c'est juste. Depuis que `parse_segment_refs` lit
+    la chaîne entière de l'attribut d'émissions, une ligne dont le blob ne
+    dit rien retombe sur une chaîne COMPLÈTE : rien n'est perdu, donc rien
+    ne doit figurer au plancher. Le compter faisait crier au loup — 4
+    « absente » sur la page de production, dont les dix lignes étaient
+    entières.
+
+    Le blob est ici vidé de force : même ainsi, le plancher reste muet.
+    """
     import fast_flights_patch as ffp
     from scrapers.booking_panel import ChainIndex
 
@@ -841,24 +850,33 @@ def test_une_chaine_absente_du_blob_est_comptee(monkeypatch):
         "scrapers.booking_panel.parse_segment_index",
         lambda html: ChainIndex(refs={}, facts={}))
 
+    ffp.extract_segments_from_html(_capture_reelle())
+    assert ffp.chaines_sans_appariement() == {}
+
+
+def test_une_seule_reponse_HTTP_n_est_examinee_qu_une_fois(monkeypatch):
+    """Le garde-fou que le test précédent portait, déplacé sur le compteur
+    qui subsiste.
+
+    Les deux patches de `parse_response` sont CHAÎNÉS : sur une seule
+    réponse, celui des escales et celui des segments appellent chacun
+    l'extraction. Compter des deux côtés doublerait le dénominateur du
+    plancher — et ce dénominateur sert à décider quoi corriger ensuite.
+    """
+    import fast_flights_patch as ffp
+
     html = _capture_reelle()
 
-    # La VALEUR, pas « > 0 ». Le plancher sert à décider quoi corriger
-    # ensuite ; à 2× il enverrait chercher un défaut d'ampleur double.
-    # Une SEULE réponse HTTP ne doit compter qu'une fois, même
-    # si les deux patches de `parse_response` sont chaînés et appellent
-    # chacun l'extraction. `extract_layovers_from_html` consomme
-    # `extract_segments_from_html` depuis la correction de l'appariement.
-    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(ffp, "_chaines_examinees", 0)
     ffp.extract_segments_from_html(html)
-    seul = ffp.chaines_sans_appariement().get("absente", 0)
+    seul = ffp.chaines_examinees()
     assert seul > 0, "le compteur doit compter quelque chose"
 
-    monkeypatch.setattr(ffp, "_chaines_sans_appariement", {})
+    monkeypatch.setattr(ffp, "_chaines_examinees", 0)
     ffp.extract_layovers_from_html(html)
     ffp.extract_segments_from_html(html)
-    assert ffp.chaines_sans_appariement()["absente"] == seul, (
-        "les deux patches chaînés comptent la même réponse deux fois")
+    assert ffp.chaines_examinees() == seul, (
+        "les deux patches chaînés examinent la même réponse deux fois")
 
 
 # ============ les escales se déduisent de la chaîne ============

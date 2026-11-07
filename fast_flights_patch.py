@@ -777,30 +777,7 @@ def patch_fast_flights_timeout(
             await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
             # Le marqueur vient trop tôt : les prix d'agence arrivent après.
             await attendre_prix_stables(page)
-
-            async def relire() -> str:
-                """Recharge la recherche et la relit, marqueurs compris.
-
-                Un SECOND chargement sur le compte, que `contexte_connecte`
-                n'a pas vu — il ne compte qu'à l'OUVERTURE du contexte. Même
-                geste et même raison que `_recharger` pour les panneaux, qui
-                compte aussi explicitement.
-
-                Ré-attendre `.eQ35Ce` PUIS les prix stables : une page
-                rechargée repart sans résultats, et lire son contenu tout de
-                suite rendrait une page vide — qu'on prendrait pour une
-                réponse plus pauvre, donc qu'on écarterait, rendant le
-                rechargement inutile en silence.
-                """
-                from scrapers.charge import compter_chargement
-
-                compter_chargement()
-                await page.reload(timeout=goto_timeout_ms)
-                await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
-                await attendre_prix_stables(page)
-                return await page.content()
-
-            return await page_appariee(await page.content(), relire=relire)
+            return await page.content()
 
     fl_pw.fetch_with_playwright = fetch_with_playwright_patched
     print(
@@ -1185,6 +1162,33 @@ def chaines_sans_appariement() -> dict[str, int]:
     return dict(_chaines_sans_appariement)
 
 
+def _repli_degrade(repli, escales, destination) -> bool:
+    """Le repli perd-il le voyage, ou le porte-t-il entier ?
+
+    `repli` est la chaîne lue dans l'attribut d'émissions de la LIGNE, celle
+    qu'on garde quand le blob `ds:1` ne résout pas. Depuis que
+    `parse_segment_refs` lit la chaîne entière (2026-11-07), elle est
+    complète dans tous les cas mesurés — 51 lignes sur 51, cinq captures.
+    Un blob muet ne coûte donc plus rien, et le porter au plancher ferait
+    CRIER AU LOUP : 4 « absente » sur la page que la production reçoit,
+    dont les dix lignes étaient complètes.
+
+    La règle est la DESTINATION quand la page la livre. Le vol direct est
+    alors traité par construction — il l'atteint — là où comparer segments
+    et escales devait l'exclure à la main. Et une ligne tronquée dont
+    l'escale est ILLISIBLE est quand même vue : c'est le cas le plus
+    trompeur, puisqu'elle a exactement la forme d'un direct.
+
+    REPLI quand la page ne livre aucune destination unique (blob absent) :
+    la comparaison segments/escales, franche sur ce qu'elle voit.
+    """
+    if not repli:
+        return True
+    if destination is not None:
+        return repli[-1].to_iata != destination
+    return len(repli) <= len(escales)
+
+
 def extract_segments_from_html(
     html: str, *, compter: bool = True,
 ) -> list[tuple]:
@@ -1212,6 +1216,12 @@ def extract_segments_from_html(
 
     index = booking_panel.parse_segment_index(html)
     parser = LexborHTMLParser(html)
+    # La destination de la page, déduite des chaînes COMPLÈTES du blob :
+    # elles finissent toutes au même aéroport. Elle sert à juger si un repli
+    # porte le voyage entier, et se calcule une fois pour toute la page.
+    arrivees = {c[-1].to_iata for c in index.refs.values() if c}
+    destination = arrivees.pop() if len(arrivees) == 1 else None
+
     out: list[tuple] = []
     for i, section in enumerate(
         parser.css('div[jsname="IWWDBc"], div[jsname="YdtKid"]')
@@ -1231,14 +1241,19 @@ def extract_segments_from_html(
             # premier segment, exactement comme `extract_layovers_from_html`
             # la lit pour les escales.
             cell = item.css_first(".BbR8Ec")
+            escales = extract_layover_codes(cell.text() if cell else "")
             chaine, cause = booking_panel.resoudre_chaine(
-                index, first_segments[0],
-                extract_layover_codes(cell.text() if cell else ""),
+                index, first_segments[0], escales,
             )
             if compter:
                 global _chaines_examinees
                 _chaines_examinees += 1
-            if chaine is None and compter:
+            # Le plancher ne compte QUE ce qui dégrade. Un blob muet dont le
+            # repli porte le voyage entier n'a rien coûté — et un plancher
+            # qui alarme sans dégât est le voyant collé que ce dépôt a déjà
+            # payé deux fois.
+            if (chaine is None and compter
+                    and _repli_degrade(first_segments, escales, destination)):
                 # Le comptage a UN propriétaire. Les deux patches de
                 # `parse_response` sont CHAÎNÉS : sur une seule réponse
                 # HTTP, celui des escales et celui des segments
@@ -1252,161 +1267,6 @@ def extract_segments_from_html(
             # plutôt que d'épingler un itinéraire différent.
             out.append(chaine if chaine is not None else first_segments)
     return out
-
-
-# Compteurs de PROCESS, comme ceux du filet. Sans eux, un rechargement qui ne
-# gagne rien est une page dépensée EN SILENCE — c'est exactement ce qui est
-# arrivé au premier tir réel, le 2026-11-07, sur la capture du régime riche.
-# Un gain est une bonne nouvelle ; une dépense inutile est un coût, et c'est
-# le coût qui doit remonter.
-_rechargements_tentes = 0
-_rechargements_sans_gain = 0
-
-# Deux drapeaux et non un : avec un seul, un premier rechargement RÉUSSI
-# aurait consommé l'annonce et tous les échecs suivants seraient muets — le
-# défaut qu'on répare ici, déplacé d'un cran.
-_recherche_rechargee_warned = False
-_recherche_sans_gain_warned = False
-
-
-def rechargements_tentes() -> int:
-    """Combien de recherches ont été rechargées dans ce run."""
-    return _rechargements_tentes
-
-
-def rechargements_sans_gain() -> int:
-    """Combien de ces rechargements n'ont rien récupéré — des pages payées
-    pour rien, sur un compte déjà bridé une fois par le volume."""
-    return _rechargements_sans_gain
-
-
-def _warn_recherche_rechargee(avant: int, apres: int) -> None:
-    """Annonce qu'une réponse sans chaînes a été rattrapée par rechargement.
-
-    Le taux vient du SERVEUR et peut changer sans nous : il mérite d'être
-    visible, comme celui des panneaux. Un rattrapage réussi n'est pas une
-    dégradation — les chaînes récupérées sont les bonnes — donc `ℹ️` et non
-    `⚠️`. Une seule fois par process, comme les sept autres drapeaux.
-    """
-    global _recherche_rechargee_warned
-    if _recherche_rechargee_warned:
-        return
-    _recherche_rechargee_warned = True
-    print(
-        f"ℹ️  recherche:rechargee — réponse dont le blob ds:1 ne portait pas "
-        f"les chaînes de ses lignes ({avant} tronquée(s)), rattrapée par "
-        f"rechargement ({apres} après). MESURÉ le 2026-11-06 : 6 offres sur "
-        f"60 perdues en `not-pinnable` faute de chaîne ; le 2026-11-07 la "
-        f"même route au même jour se résout 17 fois sur 17. C'est la RÉPONSE "
-        f"qui varie, pas le lecteur (information unique par process)."
-    )
-
-
-def _warn_rechargement_sans_gain(avant: int, apres: int) -> None:
-    """Annonce qu'un rechargement a coûté une page sans rien récupérer.
-
-    `⚠️` et non `ℹ️`, contrairement au rattrapage réussi : une page payée
-    pour rien est une dépense, pas une information neutre. Si ce cas domine,
-    c'est le remède lui-même qu'il faut remettre en cause — le compte de fin
-    de run (`rechargements_sans_gain`) est là pour le dire.
-    """
-    global _recherche_sans_gain_warned
-    if _recherche_sans_gain_warned:
-        return
-    _recherche_sans_gain_warned = True
-    print(
-        f"⚠️  recherche:rechargement-sans-gain — une page rechargée n'a rien "
-        f"récupéré ({avant} ligne(s) tronquée(s) avant, {apres} après) : la "
-        f"première réponse est conservée. Le chargement est dépensé quand "
-        f"même (avertissement unique par process ; le compte complet est en "
-        f"fin de run)."
-    )
-
-
-def lignes_tronquees(html: str) -> int:
-    """Combien de lignes de vol n'atteignent pas la destination cherchée.
-
-    Une ligne est TRONQUÉE quand le blob `ds:1` ne porte pas sa chaîne :
-    `extract_segments_from_html` se replie alors sur le premier segment
-    seul, et l'itinéraire s'arrête à l'escale.
-
-    La règle est la DESTINATION, pas le compte des escales. MESURÉ le
-    2026-11-07 sur la page que la production reçoit : 4 lignes sur 10
-    s'arrêtent à `ORY-MAD` alors que la recherche va à `LIM`, et TROIS
-    d'entre elles ont une cellule d'escale vide — dont `ORY-MAD IB576`,
-    l'amorce exacte que le run du 2026-11-06 n'a pas su résoudre. Comparer
-    segments et escales (`len(s) <= len(e)`) n'en voyait qu'une : une ligne
-    tronquée dont l'escale est illisible a exactement la forme d'un vol
-    direct, et c'est le cas le plus trompeur, pas un cas limite.
-
-    La destination se DÉDUIT de la page : les chaînes complètes du blob
-    finissent toutes au même aéroport. La lire là plutôt que de la recevoir
-    en paramètre garde la fonction utilisable partout où l'on n'a qu'un
-    HTML — et c'est le même parti que `extract_layovers_from_html`, qui
-    déduit les escales de la chaîne plutôt que de lire un libellé.
-
-    Le VOL DIRECT est traité par construction : il atteint la destination,
-    donc il n'est pas compté. L'ancienne règle devait l'exclure à la main,
-    et le compter ferait recharger presque toutes les pages.
-
-    REPLI quand aucune destination unique ne se déduit — blob absent, ou
-    page qui mélange plusieurs arrivées : on retombe sur la comparaison des
-    escales, qui reste franche sur une page sans blob (deux lignes
-    tronquées sur `google_flights_segments.html`).
-
-    `compter=False` : le comptage du plancher a UN propriétaire, l'appel de
-    `parse_response`. Compter ici doublerait un chiffre qui sert à décider
-    quoi corriger ensuite.
-    """
-    from scrapers.booking_panel import parse_segment_index
-
-    segments = extract_segments_from_html(html, compter=False)
-    arrivees = {chaine[-1].to_iata
-                for chaine in parse_segment_index(html).refs.values() if chaine}
-    if len(arrivees) == 1:
-        arrivee = arrivees.pop()
-        return sum(1 for s in segments if not s or s[-1].to_iata != arrivee)
-    escales = extract_layovers_from_html(html)
-    return sum(1 for s, e in zip(segments, escales) if len(s) <= len(e))
-
-
-async def page_appariee(premiere: str, *, relire, compter=None) -> str:
-    """La page de recherche, relue UNE fois si son blob est incomplet.
-
-    MESURÉ : le run du 2026-11-06 a perdu 6 offres sur 60 faute de chaîne,
-    et la même route le lendemain s'est résolue 17 fois sur 17. Le défaut
-    est dans la réponse, pas dans le lecteur — même phénomène que les 31 %
-    de réponses sans panneau, dont le remède mesuré est le rechargement
-    (fiabilité 2/9 → 8/9), pas l'attente.
-
-    On garde la MEILLEURE des deux et jamais la dernière : un rechargement
-    peut rendre une réponse plus pauvre, et garder la seconde parce qu'elle
-    est seconde perdrait des chaînes déjà acquises.
-
-    UNE relecture, jamais deux : chaque chargement coûte au compte Google,
-    déjà bridé une fois par le volume (`scrapers.charge`).
-
-    `compter` est la couture de test, résolue AU MOMENT DE L'APPEL comme
-    ailleurs dans le dépôt : liée à l'import, elle échapperait au
-    monkeypatch.
-    """
-    compter = compter or lignes_tronquees
-    manquantes = compter(premiere)
-    if not manquantes:
-        return premiere
-    global _rechargements_tentes, _rechargements_sans_gain
-
-    seconde = await relire()
-    _rechargements_tentes += 1
-    apres = compter(seconde)
-    if apres < manquantes:
-        _warn_recherche_rechargee(manquantes, apres)
-        return seconde
-    # PIRE et PAREIL se comptent ensemble : ce qui se compte est la PAGE
-    # dépensée, et elle l'est identiquement dans les deux cas.
-    _rechargements_sans_gain += 1
-    _warn_rechargement_sans_gain(manquantes, apres)
-    return premiere
 
 
 def extract_segment_facts_from_html(html: str) -> list[dict]:
