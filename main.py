@@ -331,6 +331,39 @@ def offres_a_afficher(final: list, n_score: int = N_SCORE_LU) -> list:
     return [f for f in final if id(f) in retenus]
 
 
+def _arreter_sur_degradation(exc) -> None:
+    """Les trois gestes d'une coupure, au même endroit.
+
+    EFFACER ce que ce run a écrit : une entrée de cache écrite pendant la
+    dégradation vaut 24 h de mauvais prix, et les CSV qui en découlent
+    n'expirent jamais. Les entrées des runs PRÉCÉDENTS restent — elles ont
+    été écrites dans un régime sain.
+
+    NOTER l'heure, parce que c'est elle qui dit quand reprendre. Le run qui
+    s'arrête n'est pas celui qui lira la note, d'où un fichier.
+
+    NE RIEN LIVRER : les CSV précédents restent en place. Mieux vaut la
+    mesure d'hier, saine, qu'un classement d'aujourd'hui bâti sur des prix
+    compagnie étiquetés « agence ».
+    """
+    from scrapers import charge
+
+    import cache
+
+    efface = cache.oublier_ce_run()
+    note = charge.noter_degradation(str(exc))
+    print(f"\n🛑 RUN INTERROMPU — {exc}")
+    print(f"   {efface} entrée(s) de cache écrite(s) par ce run ont été "
+          f"effacée(s) : elles portaient des prix lus en régime dégradé.")
+    print(f"   Les CSV précédents sont intacts et restent la dernière mesure "
+          f"saine.")
+    print(f"   Dégradation notée à {note['quand'][:19]}. Reprise possible à "
+          f"partir de {note['reprise_possible'][:19]} "
+          f"(~{charge.FENETRE_DE_REPOS_H} h, mesuré après le bridage du "
+          f"2026-10-18).")
+    print(f"   Vérifier d'abord : uv run python check_profil.py --panneau")
+
+
 def livrer_ranking(final: list) -> None:
     """Écrit le classement livré, et lui seul.
 
@@ -924,5 +957,15 @@ if __name__ == "__main__":
         sys.exit(cli.EXIT_UNSUPPORTED)
 
     mode = next((a for a in argv if a in modes), None)
-    (modes[mode] if mode else main)(request)
+    # LE seul site de coupure. Le fusible lève depuis la lecture d'un
+    # panneau ; `main` n'attrape que `ValueError` et les deux `except
+    # Exception` de l'enrichissement entourent l'épinglage et les liens,
+    # donc l'exception remonte intacte jusqu'ici.
+    from scrapers.charge import RegimeDegrade
+
+    try:
+        (modes[mode] if mode else main)(request)
+    except RegimeDegrade as exc:
+        _arreter_sur_degradation(exc)
+        sys.exit(1)
     sys.exit(0)

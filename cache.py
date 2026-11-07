@@ -233,8 +233,7 @@ def save_round_trip_cache(date_aller: date, date_retour: date, dep: str, arrival
     }
     
     try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _ecrire_entree(filepath, data)
     except IOError as e:
         print(f"      ⚠️  Erreur cache write {key}: {e}")
 
@@ -307,11 +306,11 @@ def save_return_cache(cle: str, donnees, *, origine: str) -> None:
     verifier_origine(origine)
     _ensure_cache_dirs()
     try:
-        with open(_chemin_retour(cle), "w", encoding="utf-8") as f:
-            json.dump({CLE_VERSION: CACHE_VERSION,
-                       CLE_ORIGINE: origine,
-                       "cached_at": datetime.now().isoformat(),
-                       "retour": donnees}, f, ensure_ascii=False, indent=2)
+        _ecrire_entree(_chemin_retour(cle), {
+            CLE_VERSION: CACHE_VERSION,
+            CLE_ORIGINE: origine,
+            "cached_at": datetime.now().isoformat(),
+            "retour": donnees})
     except IOError as e:
         print(f"      ⚠️  Erreur cache write {cle}: {e}")
 
@@ -336,10 +335,49 @@ def save_leg_cache(query, flights: list, *, origine: str) -> None:
         "flights": [_flight_obj_to_dict(f) for f in flights] if flights else [],
     }
     try:
-        with open(_chemin_leg(query), "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _ecrire_entree(_chemin_leg(query), data)
     except IOError as e:
         print(f"      ⚠️  Erreur cache write {query.cle_cache}: {e}")
+
+
+#: Les entrées que CE process a écrites. Sert à les RETIRER si le run se
+#: révèle dégradé : une entrée écrite pendant un régime pauvre vaut 24 h de
+#: mauvais prix (`CACHE_TTL_HOURS`), et les CSV qui en découlent n'expirent
+#: jamais. On retient les chemins plutôt que de filtrer sur `cached_at` :
+#: une date ne distingue pas NOTRE écriture de celle d'un autre process.
+_ecrites_par_ce_run: set[str] = set()
+
+
+def _ecrire_entree(filepath: str, data: dict) -> None:
+    """Écrit une entrée de cache et retient son chemin.
+
+    UN seul point d'écriture pour les quatre `save_*_cache` : sans ça, le
+    suivi serait à recopier quatre fois et un oubli ne se verrait pas.
+    """
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    _ecrites_par_ce_run.add(filepath)
+
+
+def oublier_ce_run() -> int:
+    """Efface les entrées écrites par ce process, et rend leur nombre.
+
+    Appelée quand le run se coupe sur une dégradation : ce qu'il a écrit
+    pendant qu'il se dégradait ne doit pas resservir. Les entrées des runs
+    PRÉCÉDENTS restent — elles ont été écrites dans un régime sain.
+
+    Un fichier déjà disparu ne fait pas échouer l'effacement : on compte ce
+    qu'on a réellement retiré, pas ce qu'on a tenté.
+    """
+    efface = 0
+    for chemin in sorted(_ecrites_par_ce_run):
+        try:
+            os.remove(chemin)
+            efface += 1
+        except OSError:
+            pass
+    _ecrites_par_ce_run.clear()
+    return efface
 
 
 def entrees_perimees() -> int:
@@ -500,7 +538,6 @@ def save_calendar_cache(dep: str, arrival: str, anchor: date, cells: list):
         ],
     }
     try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _ecrire_entree(filepath, data)
     except IOError as e:
         print(f"      ⚠️  Erreur calendar cache write {_calendar_key(dep, arrival, anchor)}: {e}")

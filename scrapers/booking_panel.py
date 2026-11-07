@@ -33,6 +33,7 @@ from dataclasses import dataclass
 
 from selectolax.lexbor import LexborHTMLParser
 
+from scrapers import charge
 from scrapers.charge import compter_chargement
 from scrapers.transport_connecte import (  # noqa: F401 — ré-exports
     _HORS_SESSION,
@@ -2092,6 +2093,31 @@ def _est_timeout(exc: BaseException) -> bool:
 #: peut donc griller que sur un vrai changement de régime.
 SEUIL_FUSIBLE_APPAUVRI = 5
 
+
+def _griller_le_fusible_si_le_regime_a_bascule() -> None:
+    """Coupe le run quand le gabarit pauvre n'est plus un tirage.
+
+    Avant le 2026-11-07, le fusible cessait de REJOUER mais laissait le run
+    lire des panneaux pauvres et écrire leurs prix. Or continuer n'écrit plus
+    des prix d'agence : il écrit des prix COMPAGNIE étiquetés « agence »,
+    dans un cache valable 24 h et dans des CSV qui n'expirent jamais.
+
+    Décision du propriétaire : couper, effacer ce que ce run a écrit, et
+    noter l'heure — c'est elle qui dit quand reprendre (~4 h, mesuré après
+    le bridage du 2026-10-18).
+    """
+    global _fusible_annonce
+
+    if _echecs_appauvri_consecutifs < SEUIL_FUSIBLE_APPAUVRI:
+        return
+    if _fusible_annonce:
+        return
+    _fusible_annonce = True
+    raise charge.RegimeDegrade(
+        f"{SEUIL_FUSIBLE_APPAUVRI} lectures de panneau sorties appauvries "
+        f"de suite malgré leurs reprises : le gabarit pauvre n'est pas un "
+        f"tirage ici, c'est le régime")
+
 _echecs_appauvri_consecutifs = 0
 _fusible_annonce = False
 
@@ -2215,14 +2241,7 @@ async def fetch_panel_async(
         # UNE fois par lecture, quelle qu'ait été le nombre de tentatives.
         _compter_panneau_appauvri()
         _echecs_appauvri_consecutifs += 1
-        if (_echecs_appauvri_consecutifs >= SEUIL_FUSIBLE_APPAUVRI
-                and not _fusible_annonce):
-            _fusible_annonce = True
-            print(f"⚠️  fusible : {SEUIL_FUSIBLE_APPAUVRI} lectures de "
-                  f"suite sorties appauvries malgré leurs reprises. Le "
-                  f"gabarit pauvre n'est pas un tirage ici, c'est le "
-                  f"régime — on cesse de rejouer pour ce run. Vérifier "
-                  f"la session : uv run python check_profil.py")
+        _griller_le_fusible_si_le_regime_a_bascule()
     else:
         # Une lecture riche prouve que le tirage existe encore.
         _echecs_appauvri_consecutifs = 0

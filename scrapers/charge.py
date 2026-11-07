@@ -141,6 +141,69 @@ def mesurer(nom: str):
             _pages_par_passe.get(nom, 0) + chargements() - debut)
 
 
+class RegimeDegrade(RuntimeError):
+    """Le régime a basculé : continuer écrirait de mauvaises données.
+
+    DISTINCTE du dépassement de budget, qui AVERTIT sans interrompre. Ce
+    module le dit : « un run coupé au milieu laisse un cache à moitié écrit
+    et des offres sans prix, ce qui coûte plus cher que de le laisser
+    finir ». Cet argument vise le COÛT. Ici la cause est la QUALITÉ, et
+    finir produit des prix compagnie étiquetés « agence » — dans un cache
+    valable 24 h et dans des CSV qui n'expirent jamais.
+    """
+
+
+#: Combien de temps laisser le compte se reposer après une dégradation.
+#:
+#: MESURÉ par le propriétaire après le bridage du 2026-10-18 : « environ 3 à
+#: 4 heures après, j'avais pu relancer des runs sans problème ». On retient
+#: la borne HAUTE : se tromper en attendant trop coûte une heure, se tromper
+#: en relançant trop tôt peut rallonger le bridage.
+FENETRE_DE_REPOS_H = 4
+
+#: Hors du cache, qui est effacé quand un run se dégrade : la note doit
+#: SURVIVRE à cet effacement, c'est tout son objet.
+FICHIER_DEGRADATION = "data/degradation.json"
+
+
+def noter_degradation(raison: str) -> dict:
+    """Écrit QUAND le régime s'est dégradé, et à partir de quand reprendre.
+
+    Le run qui s'arrête n'est pas celui qui lira cette note — d'où un
+    fichier, et non un compteur de process.
+    """
+    import json
+    import os
+    from datetime import datetime, timedelta
+
+    quand = datetime.now()
+    note = {
+        "quand": quand.isoformat(),
+        "reprise_possible": (
+            quand + timedelta(hours=FENETRE_DE_REPOS_H)).isoformat(),
+        "raison": raison,
+    }
+    os.makedirs(os.path.dirname(FICHIER_DEGRADATION) or ".", exist_ok=True)
+    with open(FICHIER_DEGRADATION, "w", encoding="utf-8") as fh:
+        json.dump(note, fh, ensure_ascii=False, indent=2)
+    return note
+
+
+def derniere_degradation() -> dict | None:
+    """La dernière dégradation notée, ou `None`.
+
+    Une note ILLISIBLE se lit comme absente : un fichier corrompu doit faire
+    perdre l'information, jamais empêcher le prochain run de démarrer.
+    """
+    import json
+
+    try:
+        with open(FICHIER_DEGRADATION, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def budget() -> int:
     """Le budget de CE run : le repère, plus le froid qu'on a annoncé."""
     return BUDGET_PAR_RUN + _froid_annonce

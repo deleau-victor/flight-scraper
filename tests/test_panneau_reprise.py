@@ -1,3 +1,4 @@
+import pytest
 """Un gabarit appauvri est un TIRAGE, pas un état.
 
 Cinq sondes consécutives sur le même profil et la même URL ont donné
@@ -389,32 +390,32 @@ async def test_un_panneau_pauvre_deja_lu_survit_a_une_exception_suivante():
 # rétroaction. Le fusible détecte le régime au lieu de le supposer.
 
 
-async def test_le_fusible_grille_apres_des_echecs_consecutifs(monkeypatch):
-    """Si les N premières lectures sortent toutes pauvres malgré leurs
-    reprises, ce n'est plus un tirage : c'est le régime. On cesse de
-    rejouer pour le reste du run."""
+async def test_le_fusible_COUPE_LE_RUN_apres_des_echecs_consecutifs(monkeypatch):
+    """CORRIGÉ le 2026-11-07. Ce test attendait « on cesse de rejouer pour le
+    reste du run ». C'était trop peu : le run continuait à lire des panneaux
+    pauvres et à écrire leurs prix — des prix COMPAGNIE étiquetés « agence »,
+    dans un cache valable 24 h et des CSV qui n'expirent jamais.
+
+    Décision du propriétaire : couper. La Nième lecture appauvrie lève
+    maintenant, et le dispatcher efface le cache de ce run puis note l'heure
+    de la dégradation.
+    """
     from scrapers import booking_panel as bp
+    from scrapers.charge import RegimeDegrade
 
     monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs", 0)
     monkeypatch.setattr(bp, "_fusible_annonce", False)
 
-    appels = []
-
     async def fetch(url, ready):
-        appels.append(url)
         return PAUVRE
 
-    for _ in range(bp.SEUIL_FUSIBLE_APPAUVRI):
+    for _ in range(bp.SEUIL_FUSIBLE_APPAUVRI - 1):
         await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
                                 fetch=fetch, pause=_sans_attente)
-    avant = len(appels)
 
-    # La lecture suivante ne doit plus rejouer du tout.
-    await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
-                            fetch=fetch, pause=_sans_attente)
-    assert len(appels) - avant == 1, (
-        f"fusible grillé : une seule tentative attendue, "
-        f"{len(appels) - avant} faites")
+    with pytest.raises(RegimeDegrade):
+        await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
+                                fetch=fetch, pause=_sans_attente)
 
 
 async def test_une_lecture_riche_rearme_le_fusible(monkeypatch):
@@ -457,24 +458,24 @@ async def test_sous_le_seuil_la_reprise_fonctionne_toujours(monkeypatch):
     assert "appauvri" not in resultat.stage
 
 
-async def test_le_fusible_s_annonce_une_fois(monkeypatch, capsys):
-    """Le propriétaire doit savoir que le run a changé de régime — sinon
-    il lira « 159 appauvris » sans comprendre pourquoi rien n'a été
-    rejoué."""
-    from scrapers import booking_panel as bp
+async def test_le_fusible_ne_grille_QU_UNE_FOIS(monkeypatch):
+    """Le drapeau survit à la levée.
 
-    monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs", 0)
+    Si quelque chose attrape `RegimeDegrade` et poursuit — un mode qui
+    enchaîne, un test — le fusible ne doit pas relever à chaque lecture
+    suivante : la première levée est le signal, les suivantes du bruit.
+    """
+    from scrapers import booking_panel as bp
+    from scrapers.charge import RegimeDegrade
+
+    monkeypatch.setattr(bp, "_echecs_appauvri_consecutifs",
+                        bp.SEUIL_FUSIBLE_APPAUVRI)
     monkeypatch.setattr(bp, "_fusible_annonce", False)
 
-    async def fetch(url, ready):
-        return PAUVRE
-
-    for _ in range(bp.SEUIL_FUSIBLE_APPAUVRI + 2):
-        await fetch_panel_async(_legs(), trip="round-trip", locale="en-US",
-                                fetch=fetch, pause=_sans_attente)
-
-    texte = capsys.readouterr().out
-    assert texte.count("fusible") == 1, texte
+    with pytest.raises(RegimeDegrade):
+        bp._griller_le_fusible_si_le_regime_a_bascule()
+    # La seconde fois, plus rien : le drapeau est posé.
+    bp._griller_le_fusible_si_le_regime_a_bascule()
 
 
 # ════════ le gabarit servi, nommable par qui n'est pas du module ════════
