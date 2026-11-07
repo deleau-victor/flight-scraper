@@ -1283,28 +1283,48 @@ def _warn_recherche_rechargee(avant: int, apres: int) -> None:
 
 
 def lignes_tronquees(html: str) -> int:
-    """Combien de lignes de vol portent une chaîne que le blob n'a pas rendue.
+    """Combien de lignes de vol n'atteignent pas la destination cherchée.
 
-    Une chaîne complète a un segment de plus que d'escales. Quand le blob
-    `ds:1` ne porte pas celle d'une ligne, `extract_segments_from_html` se
-    replie sur le premier segment seul — pendant que la ligne, elle, annonce
-    toujours ses escales. D'où `len(segments) <= len(escales)`.
+    Une ligne est TRONQUÉE quand le blob `ds:1` ne porte pas sa chaîne :
+    `extract_segments_from_html` se replie alors sur le premier segment
+    seul, et l'itinéraire s'arrête à l'escale.
 
-    Le VOL DIRECT est le cas qui discrimine, et c'est pour lui que le test
-    est `<=` et non `!=` : un segment, zéro escale, donc `1 <= 0` est faux et
-    il n'est pas compté. Le compter déclencherait un rechargement sur presque
-    toutes les pages, puisque presque toutes en portent un.
+    La règle est la DESTINATION, pas le compte des escales. MESURÉ le
+    2026-11-07 sur la page que la production reçoit : 4 lignes sur 10
+    s'arrêtent à `ORY-MAD` alors que la recherche va à `LIM`, et TROIS
+    d'entre elles ont une cellule d'escale vide — dont `ORY-MAD IB576`,
+    l'amorce exacte que le run du 2026-11-06 n'a pas su résoudre. Comparer
+    segments et escales (`len(s) <= len(e)`) n'en voyait qu'une : une ligne
+    tronquée dont l'escale est illisible a exactement la forme d'un vol
+    direct, et c'est le cas le plus trompeur, pas un cas limite.
 
-    Les deux lecteurs itèrent la page à l'identique — leurs docstrings en
-    font une contrainte dure — donc `zip` apparie bien ligne à ligne. Sans
-    cette garantie, on attribuerait les escales d'un itinéraire à un autre,
-    la classe d'erreur que ce dépôt existe à éviter.
+    La destination se DÉDUIT de la page : les chaînes complètes du blob
+    finissent toutes au même aéroport. La lire là plutôt que de la recevoir
+    en paramètre garde la fonction utilisable partout où l'on n'a qu'un
+    HTML — et c'est le même parti que `extract_layovers_from_html`, qui
+    déduit les escales de la chaîne plutôt que de lire un libellé.
+
+    Le VOL DIRECT est traité par construction : il atteint la destination,
+    donc il n'est pas compté. L'ancienne règle devait l'exclure à la main,
+    et le compter ferait recharger presque toutes les pages.
+
+    REPLI quand aucune destination unique ne se déduit — blob absent, ou
+    page qui mélange plusieurs arrivées : on retombe sur la comparaison des
+    escales, qui reste franche sur une page sans blob (deux lignes
+    tronquées sur `google_flights_segments.html`).
 
     `compter=False` : le comptage du plancher a UN propriétaire, l'appel de
     `parse_response`. Compter ici doublerait un chiffre qui sert à décider
     quoi corriger ensuite.
     """
+    from scrapers.booking_panel import parse_segment_index
+
     segments = extract_segments_from_html(html, compter=False)
+    arrivees = {chaine[-1].to_iata
+                for chaine in parse_segment_index(html).refs.values() if chaine}
+    if len(arrivees) == 1:
+        arrivee = arrivees.pop()
+        return sum(1 for s in segments if not s or s[-1].to_iata != arrivee)
     escales = extract_layovers_from_html(html)
     return sum(1 for s, e in zip(segments, escales) if len(s) <= len(e))
 

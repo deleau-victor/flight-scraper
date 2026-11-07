@@ -270,12 +270,108 @@ def test_la_fixture_ne_porte_aucune_donnee_personnelle():
     """
     import re
 
-    html = _lire("recherche_chaines_completes.html")
-    for nom, motif in (
-        ("e-mail", r"[\w.+-]+@[\w-]+\.[\w.]+"),
-        ("photo de profil", r"lh\d\.googleusercontent\.com/[\w\-/=]+"),
-        ("jeton de session", r"(?i)\b(?:SAPISID|APISID|SSID|HSID)\b"),
-        ("jeton xsrf", r'"(?:at|xsrf|FdrFJe|SNlM0e)"\s*:\s*"[^"]{10,}"'),
-        ("identifiant de compte", r"(?i)authuser|gaia|obfuscated"),
-    ):
-        assert not re.search(motif, html), f"{nom} présent dans la fixture"
+    # TOUTES les captures authentifiées, pas seulement la première : la garde
+    # doit couvrir celles qu'on ajoutera, et c'est pour ça qu'elle itère un
+    # répertoire plutôt qu'une liste écrite à la main.
+    captures = sorted(FIXTURES.glob("recherche_*.html"))
+    assert len(captures) >= 3, "les captures de recherche ont disparu"
+
+    for capture in captures:
+        html = capture.read_text(encoding="utf-8")
+        for nom, motif in (
+            ("e-mail", r"[\w.+-]+@[\w-]+\.[\w.]+"),
+            ("photo de profil", r"lh\d\.googleusercontent\.com/[\w\-/=]+"),
+            ("jeton de session", r"(?i)\b(?:SAPISID|APISID|SSID|HSID)\b"),
+            ("jeton xsrf", r'"(?:at|xsrf|FdrFJe|SNlM0e)"\s*:\s*"[^"]{10,}"'),
+            ("identifiant de compte", r"(?i)authuser|gaia|obfuscated"),
+        ):
+            assert not re.search(motif, html), f"{nom} dans {capture.name}"
+
+
+# ------------------------------- LA LIGNE QUI S'ARRÊTE AVANT LA DESTINATION
+#
+# MESURÉ le 2026-11-07 sur `recherche_regime_riche.html`, la page que la
+# PRODUCTION reçoit : 4 lignes sur 10 s'arrêtent à ORY-MAD alors que la
+# recherche va à LIM — dont `ORY-MAD IB576`, l'amorce exacte que le run du
+# 2026-11-06 n'a pas su résoudre.
+#
+# Trois d'entre elles ont une cellule d'escale VIDE, donc la première règle
+# (`len(segments) <= len(escales)`) les prenait pour des vols directs et n'en
+# comptait qu'une. Une ligne tronquée dont l'escale est illisible est
+# pourtant le cas le plus trompeur, pas un cas limite.
+
+def test_une_ligne_arretee_a_l_escale_est_tronquee_MEME_sans_escale_lue():
+    """Le défaut que la première règle laissait passer.
+
+    `ORY-MAD IB576` avec une cellule d'escale vide a exactement la forme
+    d'un vol direct. Ce qui la trahit n'est pas le compte des escales, c'est
+    qu'elle n'atteint pas LIM — et la page le dit, puisque ses chaînes
+    complètes y arrivent toutes.
+    """
+    assert lignes_tronquees(_lire("recherche_regime_riche.html")) == 4
+
+
+def test_un_vol_direct_qui_ATTEINT_la_destination_n_est_pas_tronque():
+    """`google_flights_chains.html` porte `CDG-LIM AF500`, un direct réel.
+
+    La règle par destination le traite par construction, là où la règle par
+    escales devait l'exclure à la main. Un direct compté ferait recharger
+    presque toutes les pages, puisque presque toutes en portent un.
+    """
+    assert lignes_tronquees(_lire("google_flights_chains.html")) == 0
+
+
+def test_sans_blob_on_se_replie_sur_la_comparaison_des_escales():
+    """`google_flights_segments.html` ne porte aucun blob `ds:1`, donc aucune
+    destination n'en est dérivable. Le repli doit rester franc : ses deux
+    lignes à escale sont tronquées, et la page mérite un rechargement."""
+    assert lignes_tronquees(_lire("google_flights_segments.html")) == 2
+
+
+# ------------------------------------------------------ LE JETON OTA, MESURÉ
+
+def _prix_des_resultats(html: str) -> list[int]:
+    import re
+
+    from selectolax.lexbor import LexborHTMLParser
+
+    prix = []
+    for section in LexborHTMLParser(html).css(
+            'div[jsname="IWWDBc"], div[jsname="YdtKid"]'):
+        for li in section.css("ul.Rk10dc li"):
+            t = re.findall(r"€\s?([\d,]+)", li.text() or "")
+            if t:
+                prix.append(int(t[0].replace(",", "")))
+    return sorted(prix)
+
+
+def test_le_jeton_OTA_est_ce_qui_change_les_prix():
+    """Les deux régimes, même URL, même instant (2026-11-07, ORY→LIM).
+
+    MESURÉ : sans jeton, 18 vols à partir de 897 € ; avec jeton et session,
+    10 vols à partir de 701 €. Le jeton RESSERRE la liste et DÉCOUVRE les
+    prix d'agence — c'est tout l'enjeu de `JETON_PRIX_OTA`, et sans ces deux
+    captures il n'était vérifiable que contre le site vivant, ce que le
+    budget de charge interdit.
+    """
+    pauvre = _prix_des_resultats(_lire("recherche_regime_pauvre.html"))
+    riche = _prix_des_resultats(_lire("recherche_regime_riche.html"))
+
+    assert len(pauvre) == 18 and len(riche) == 10, "le jeton resserre la liste"
+    assert min(pauvre) == 897
+    assert min(riche) == 701
+    assert min(riche) < min(pauvre), "et il découvre un prix que l'autre ignore"
+
+
+def test_la_session_SEULE_ne_change_aucun_prix():
+    """« Les deux ensemble, ou rien » — mesuré, et c'est la moitié qui comptait.
+
+    `recherche_chaines_completes.html` est la MÊME URL au MÊME moment, prise
+    par le transport des panneaux : session ouverte, mais sans jeton. Ses
+    prix sont ceux de l'anonyme, à l'unité près. La session seule n'achète
+    rien ; c'est le jeton qui travaille, et il a besoin d'elle.
+    """
+    anonyme = _prix_des_resultats(_lire("recherche_regime_pauvre.html"))
+    session_sans_jeton = _prix_des_resultats(
+        _lire("recherche_chaines_completes.html"))
+    assert session_sans_jeton == anonyme
