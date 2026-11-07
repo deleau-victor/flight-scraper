@@ -56,7 +56,16 @@ def _round_trip_key(date_aller: date, date_retour: date, dep: str, arrival: str)
 #:       cache contenait déjà deux sortes de prix, d'agence et de compagnie,
 #:       sans rien pour les distinguer. Le propriétaire a accepté de perdre
 #:       le cache plutôt que d'en garder des entrées dont on ignore le sens.
-CACHE_VERSION = 2
+#:   3 — `parse_segment_refs` lit la CHAÎNE ENTIÈRE (2026-11-07). Toute entrée
+#:       antérieure porte des `segments` tronqués au premier vol : le lecteur
+#:       d'alors n'en voyait qu'un, parce que seul le premier segment du
+#:       paramètre `itinerary=` porte le préfixe que son motif exigeait.
+#:       MESURÉ avant le bump : 341 vols sur 1640 en cache (20 %) avaient une
+#:       chaîne repliée. Les resservir rendrait le correctif INVISIBLE pour
+#:       eux, et ferait croire qu'il ne sert à rien — exactement la question
+#:       à laquelle l'empreinte existe pour répondre, et le même motif que
+#:       la version 1.
+CACHE_VERSION = 3
 
 #: La clé sous laquelle l'empreinte est écrite. Préfixée d'un souligné
 #: pour ne jamais entrer en collision avec un champ de données.

@@ -62,7 +62,14 @@ def _ecrire(chemin, **champs):
 # ---------- le vocabulaire ----------
 
 def test_la_version_du_cache_a_change():
-    assert cache.CACHE_VERSION == 2, "le sens de prix_billet change"
+    """Le bump qui a accompagné l'arrivée de l'ORIGINE du prix (v2).
+
+    `>=` et non `==` : ce test gèle sinon le numéro et casse à chaque
+    invalidation future, alors que son objet est qu'un bump ait eu LIEU
+    quand le sens de `prix_billet` a changé. Il a cassé une première fois
+    au bump v3 (lecture de la chaîne entière, 2026-11-07).
+    """
+    assert cache.CACHE_VERSION >= 2, "le sens de prix_billet a changé"
 
 
 def test_la_cle_d_origine_ne_heurte_pas_celle_de_version():
