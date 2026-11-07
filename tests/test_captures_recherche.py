@@ -70,11 +70,12 @@ def test_AUCUNE_page_reelle_ne_montre_de_ligne_tronquee():
         FIXTURES / "google_flights_chains.html",
         FIXTURES / "google_flights_segments.html",
     ]
-    # SIX depuis le 2026-11-07 : `recherche_sans_vol.html` est une page
-    # réelle sans AUCUNE ligne — zéro tronquée y est donc vrai aussi, et
-    # trivialement. Le compte est épinglé pour qu'une fixture supprimée par
-    # accident fasse tomber la garde plutôt que de la vider en silence.
-    assert len(pages) == 6, [p.name for p in pages]
+    # HUIT : six captures de page plus `recherche_operant_tiers.html` et
+    # `recherche_business.html`, réduites au seul blob `ds:1` — elles n'ont
+    # donc aucune ligne, et zéro tronquée y est vrai trivialement. Le compte
+    # est épinglé pour qu'une fixture supprimée par accident fasse tomber la
+    # garde plutôt que de la vider en silence.
+    assert len(pages) == 8, [p.name for p in pages]
     incompletes = {p.name: _lignes_incompletes(p.read_text(encoding="utf-8"))
                    for p in pages}
     assert incompletes == {p.name: 0 for p in pages}, incompletes

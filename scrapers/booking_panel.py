@@ -81,6 +81,21 @@ class SegmentFacts:
     arr_date: str | None = None
     duration_min: int | None = None
     aircraft: str | None = None
+    #: Le transporteur OPÉRANT (`sg[2]`), quand il diffère du commercial —
+    #: « Level », « Latam Airlines Brasil ». `None` sinon : mesuré 3 segments
+    #: sur 21 sur une capture, 0 sur 20 et 0 sur 18 sur deux autres.
+    #:
+    #: C'est un NOM, jamais un code. Le résoudre relève d'une table de
+    #: référence, pas d'une lecture de page — et c'est cette forme qui a
+    #: caché le champ : on y cherchait un code à deux lettres.
+    operating_carrier_name: str | None = None
+    #: La cabine (`sg[16]`), dans l'alphabet du `tfs` : MESURÉ 1 = économie
+    #: et 3 = business, par une recherche en `seat="business"` où c'est le
+    #: SEUL champ à bouger. 2 et 4 sont extrapolés de la requête et n'ont
+    #: jamais été observés — ne pas les affirmer.
+    #:
+    #: Un entier, donc insensible à la locale, contrairement à l'opérant.
+    cabin_code: int | None = None
     #: Les numéros du MÊME vol chez des partenaires (`sg[15]`). Vide
     #: quand il n'y en a aucun. N'EST PAS l'opérant — cf.
     #: `_codeshare_numbers_from`.
@@ -362,6 +377,9 @@ def _facts_from_chain_node(node: list) -> SegmentFacts:
         arr_date=_ymd(_at(node, 21)),
         duration_min=duration if isinstance(duration, int) else None,
         aircraft=aircraft if isinstance(aircraft, str) and aircraft else None,
+        operating_carrier_name=(
+            v if isinstance(v := _at(node, 2), str) and v else None),
+        cabin_code=(c if isinstance(c := _at(node, 16), int) else None),
         codeshare_numbers=_codeshare_numbers_from(node, dep_date),
         carrier_name=name if isinstance(name, str) and name else None,
         from_airport=from_airport if isinstance(from_airport, str) else None,
@@ -1055,6 +1073,8 @@ def format_segment_facts(facts_by_identity: dict[str, SegmentFacts]) -> str:
             "arr_date": f.arr_date,
             "duration_min": f.duration_min,
             "aircraft": f.aircraft,
+            "operating_name": f.operating_carrier_name,
+            "cabin": f.cabin_code,
             "codeshare": [identity_key(r) for r in f.codeshare_numbers],
             "carrier_name": f.carrier_name,
             "from_airport": f.from_airport,
@@ -1111,6 +1131,8 @@ def parse_segment_facts_field(raw: str) -> dict[str, SegmentFacts]:
             arr_date=d.get("arr_date"),
             duration_min=d.get("duration_min"),
             aircraft=d.get("aircraft"),
+            operating_carrier_name=d.get("operating_name"),
+            cabin_code=d.get("cabin"),
             codeshare_numbers=tuple(
                 _ref_from_identity_key(k) for k in (cs or [])
                 if isinstance(k, str)),
