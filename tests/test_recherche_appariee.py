@@ -54,180 +54,6 @@ def test_une_page_dont_chaque_ligne_porte_sa_chaine_n_annonce_rien():
     assert lignes_tronquees(_lire("google_flights_chains.html")) == 0
 
 
-def test_une_page_sans_blob_annonce_ses_lignes_tronquees():
-    """`google_flights_segments.html` ne porte AUCUN blob ds:1 (documenté
-    dans `test_booking_parsers`). Ses lignes à escale ne peuvent donc pas
-    être appariées : c'est la forme exacte du défaut mesuré le 2026-11-06."""
-    assert lignes_tronquees(_lire("google_flights_segments.html")) == 2
-
-
-# ------------------------------------------------------------- la relecture
-
-async def test_une_page_complete_n_est_PAS_relue(capsys):
-    """Le cas majoritaire doit rester gratuit : pas de second chargement,
-    et pas de bruit dans le journal."""
-    relire = Relecture()
-    rendue = await page_appariee("<complète>", relire=relire,
-                                 compter=lambda _: 0)
-    assert rendue == "<complète>"
-    assert relire.appels == 0, "aucun chargement de plus"
-    assert capsys.readouterr().out == ""
-
-
-async def test_une_page_aux_chaines_manquantes_est_relue_UNE_fois(capsys):
-    comptes = {"<tronquée>": 3, "<complète>": 0}
-    relire = Relecture("<complète>")
-    rendue = await page_appariee("<tronquée>", relire=relire,
-                                 compter=comptes.__getitem__)
-    assert rendue == "<complète>"
-    assert relire.appels == 1
-    assert "recherche:rechargee" in capsys.readouterr().out
-
-
-async def test_une_relecture_PIRE_est_ECARTEE():
-    """Un rechargement peut rendre une réponse plus pauvre que la première.
-
-    Garder la seconde parce qu'elle est seconde perdrait des chaînes qu'on
-    avait déjà : on garde la MEILLEURE, jamais la dernière.
-    """
-    comptes = {"<première>": 1, "<pire>": 5}
-    relire = Relecture("<pire>")
-    rendue = await page_appariee("<première>", relire=relire,
-                                 compter=comptes.__getitem__)
-    assert rendue == "<première>"
-    assert relire.appels == 1
-
-
-async def test_on_ne_relit_JAMAIS_deux_fois():
-    """Le bornage est la raison d'être de cette fonction : chaque relecture
-    coûte une page au compte Google, déjà bridé une fois par le volume."""
-    comptes = {"<a>": 4, "<b>": 2}
-    relire = Relecture("<b>", "<c-jamais-lue>")
-    rendue = await page_appariee("<a>", relire=relire,
-                                 compter=comptes.__getitem__)
-    assert rendue == "<b>"
-    assert relire.appels == 1, "une seule relecture, même si <b> reste tronquée"
-
-
-async def test_l_avertissement_ne_sort_qu_une_fois_par_process(capsys):
-    """Comme les sept autres drapeaux du dépôt : le taux mérite d'être vu,
-    pas de noyer le journal une fois par recherche."""
-    ffp._recherche_rechargee_warned = False
-    comptes = {"<t>": 2, "<ok>": 0}
-    for _ in range(2):
-        await page_appariee("<t>", relire=Relecture("<ok>"),
-                            compter=comptes.__getitem__)
-    assert capsys.readouterr().out.count("recherche:rechargee") == 1
-
-
-# ------------------------------------------------- LE SITE D'APPEL (câblage)
-#
-# La leçon la plus chère de ce dépôt : un défaut se cache au SITE D'APPEL, pas
-# dans la fonction. `page_appariee` peut être parfaite et n'être jamais
-# appelée — c'est exactement ce qui a rendu le filet inerte en production
-# pendant que ses douze tests passaient. Muter l'APPEL, pas la fonction.
-
-class _Locator:
-    def __init__(self, n=0):
-        self._n = n
-
-    async def count(self):
-        return self._n
-
-    async def wait_for(self, timeout=None):
-        return None
-
-    @property
-    def first(self):
-        return self
-
-
-class _PageFactice:
-    """Un page object minimal : rend des contenus scriptés, compte ses
-    rechargements."""
-
-    def __init__(self, *contenus):
-        self.contenus = list(contenus)
-        self.rechargements = 0
-
-    def locator(self, _selector):
-        return _Locator()
-
-    async def goto(self, _url, timeout=None):
-        return None
-
-    async def reload(self, timeout=None):
-        self.rechargements += 1
-        self.contenus.pop(0)
-
-    async def content(self):
-        return self.contenus[0]
-
-
-class _ContexteFactice:
-    def __init__(self, page):
-        self._page = page
-
-    async def add_cookies(self, _c):
-        return None
-
-    async def new_page(self):
-        return self._page
-
-
-async def _rien():
-    return None
-
-
-async def test_le_transport_RELIT_une_reponse_dont_les_chaines_manquent(
-    monkeypatch, capsys,
-):
-    """Le câblage : la recherche réelle doit passer par `page_appariee`.
-
-    Sans cet appel, `lignes_tronquees` et `page_appariee` restent du code
-    mort pendant que leurs sept tests passent — l'état exact du filet hier.
-    """
-    import fast_flights.local_playwright as fl_pw
-
-    page = _PageFactice("<tronquée>", "<complète>")
-    monkeypatch.setattr(ffp, "profil_de_travail_sans_semis", lambda: "/profil")
-    monkeypatch.setattr(ffp, "url_avec_jeton", lambda u: u)
-    monkeypatch.setattr(ffp, "attendre_prix_stables", lambda _p, **_k: _rien())
-    monkeypatch.setattr(ffp, "lignes_tronquees",
-                        lambda h: {"<tronquée>": 3, "<complète>": 0}[h])
-
-    import contextlib
-
-    @contextlib.asynccontextmanager
-    async def faux_contexte(_profil):
-        yield _ContexteFactice(page)
-
-    monkeypatch.setattr(ffp, "contexte_connecte", faux_contexte)
-    ffp.patch_fast_flights_timeout()
-
-    html = await fl_pw.fetch_with_playwright("https://exemple/search?tfs=X")
-
-    assert html == "<complète>", "la réponse rattrapée doit être celle rendue"
-    assert page.rechargements == 1, "UN rechargement, pas zéro, pas deux"
-
-
-# ------------------------------------------- LA PAGE QUI A RÉFUTÉ LE SOUPÇON
-#
-# `recherche_chaines_completes.html` est ORY→LIM 2027-04-29 / retour
-# 2027-05-21, capturée le 2026-11-07 sur la session connectée. La veille, le
-# run a perdu une offre de CETTE route à CETTE date en `not-pinnable`.
-#
-# Réduite à ce que les lecteurs consomment — le blob `ds:1` et les quatre
-# sections de résultats, 11,5 % de l'original — après vérification que les
-# cinq lecteurs rendent une sortie IDENTIQUE à celle de la page entière.
-# Lavée ensuite, et la même équivalence revérifiée après lavage : un gommage
-# qui change une sortie aurait touché du porteur.
-#
-# ATTENTION à ce qu'elle N'EST PAS : capturée par le transport des PANNEAUX,
-# qui ouvre la session mais n'ajoute pas le jeton OTA. Ce n'est donc pas une
-# capture du régime riche, et elle ne peut pas servir à éprouver les prix
-# d'agence.
-
 def test_la_page_du_lendemain_resout_ses_DIX_SEPT_lignes():
     """Le contre-exemple, gardé.
 
@@ -300,17 +126,6 @@ def test_la_fixture_ne_porte_aucune_donnee_personnelle():
 # comptait qu'une. Une ligne tronquée dont l'escale est illisible est
 # pourtant le cas le plus trompeur, pas un cas limite.
 
-def test_une_ligne_arretee_a_l_escale_est_tronquee_MEME_sans_escale_lue():
-    """Le défaut que la première règle laissait passer.
-
-    `ORY-MAD IB576` avec une cellule d'escale vide a exactement la forme
-    d'un vol direct. Ce qui la trahit n'est pas le compte des escales, c'est
-    qu'elle n'atteint pas LIM — et la page le dit, puisque ses chaînes
-    complètes y arrivent toutes.
-    """
-    assert lignes_tronquees(_lire("recherche_regime_riche.html")) == 4
-
-
 def test_un_vol_direct_qui_ATTEINT_la_destination_n_est_pas_tronque():
     """`google_flights_chains.html` porte `CDG-LIM AF500`, un direct réel.
 
@@ -320,15 +135,6 @@ def test_un_vol_direct_qui_ATTEINT_la_destination_n_est_pas_tronque():
     """
     assert lignes_tronquees(_lire("google_flights_chains.html")) == 0
 
-
-def test_sans_blob_on_se_replie_sur_la_comparaison_des_escales():
-    """`google_flights_segments.html` ne porte aucun blob `ds:1`, donc aucune
-    destination n'en est dérivable. Le repli doit rester franc : ses deux
-    lignes à escale sont tronquées, et la page mérite un rechargement."""
-    assert lignes_tronquees(_lire("google_flights_segments.html")) == 2
-
-
-# ------------------------------------------------------ LE JETON OTA, MESURÉ
 
 def _prix_des_resultats(html: str) -> list[int]:
     import re
@@ -435,3 +241,33 @@ async def test_un_rattrapage_REUSSI_ne_rend_pas_muets_les_echecs_suivants(capsys
                         compter={"<b>": 2, "<pareil>": 2}.__getitem__)
     assert "recherche:rechargement-sans-gain" in capsys.readouterr().out, (
         "et l'échec qui SUIT un gain doit parler aussi")
+
+
+# ------------------------------- LA GARDE CONTRE LA FAUSSE PRÉMISSE
+#
+# Le 2026-11-07, `parse_segment_refs` a cessé de ne lire que le PREMIER
+# segment du paramètre `itinerary=`. Les comptes de troncature mesurés le
+# matin même — 4 sur la page riche, 2 sur la fixture sans blob — sont tombés
+# à zéro partout : ils ne mesuraient pas Google, ils mesuraient notre regex.
+#
+# Ce test est ce qui reste, et c'est ce qui aurait attrapé le bug d'origine :
+# aucune page réelle ne doit montrer de ligne qui n'atteint pas sa
+# destination. Il n'affirme plus un chiffre, il affirme une PROPRIÉTÉ.
+
+def test_AUCUNE_page_reelle_ne_montre_plus_de_ligne_tronquee():
+    """La garde du correctif de lecture, sur les cinq captures du dépôt.
+
+    Elle mord si quelqu'un refait `search()` là où il faut tout lire : la
+    page riche repasserait à 4, celle sans blob à 2. C'est exactement le
+    défaut qui a engendré le blob `ds:1`, `resoudre_chaine`, le filet et le
+    rechargement — toute une machinerie pour reconstituer ce qui était dans
+    la ligne.
+    """
+    pages = sorted(FIXTURES.glob("recherche_*.html")) + [
+        FIXTURES / "google_flights_chains.html",
+        FIXTURES / "google_flights_segments.html",
+    ]
+    assert len(pages) == 5, [p.name for p in pages]
+    tronquees = {p.name: lignes_tronquees(p.read_text(encoding="utf-8"))
+                 for p in pages}
+    assert tronquees == {p.name: 0 for p in pages}, tronquees

@@ -95,41 +95,63 @@ class SegmentFacts:
     layover_after_min: int | None = None
 
 
-# « …/lookup/flight?itinerary=MAD-LIM-PU-301-20270428 »
+# « …/lookup/flight?itinerary=ORY-MAD-TO-4780-20270429,MAD-BOG-AV-47-20270430,
+#    BOG-LIM-AV-49-20270430 » — la chaîne ENTIÈRE, virgules en séparateur.
+#
+# DEUX motifs et non un, et c'est tout le correctif du 2026-11-07 : le
+# paramètre d'abord, ses segments ensuite. Un motif unique portant
+# « itinerary= » ne peut matcher que le PREMIER segment, puisque les suivants
+# n'ont pas le préfixe — et `search()` s'arrêtait là.
+_ITINERARY_PARAM_RE = re.compile(r"itinerary=([^&\s\"']+)")
 # Le code compagnie peut contenir un chiffre (« U2 », « 4Y ») : [A-Z0-9]{2}.
-_ITINERARY_RE = re.compile(
-    r"itinerary=([A-Z]{3})-([A-Z]{3})-([A-Z0-9]{2})-(\d{1,4})-(\d{8})"
+_SEGMENT_RE = re.compile(
+    r"([A-Z]{3})-([A-Z]{3})-([A-Z0-9]{2})-(\d{1,4})-(\d{8})"
 )
 
 
 def parse_segment_refs(row_html: str) -> tuple[SegmentRef, ...]:
-    """Segments d'UN itinéraire, lus dans ses attributs d'émissions carbone.
+    """La chaîne COMPLÈTE d'un itinéraire, lue dans son attribut d'émissions.
 
     Google répète l'attribut plusieurs fois par ligne avec la même valeur : on
-    déduplique en préservant l'ordre, qui est celui du voyage.
+    déduplique en préservant l'ordre, qui est celui du voyage. Sans ça, une
+    ligne à deux segments en rendrait six.
 
-    Seul le premier segment de chaque tronçon est exposé par Google. Une ligne
-    à escale est donc incomplète — limite assumée de la v1, et c'est au
-    consommateur de la détecter (cf. `is_pinnable`).
+    CORRIGÉ le 2026-11-07. Cette fonction affirmait : « Seul le premier
+    segment de chaque tronçon est exposé par Google — limite assumée de la
+    v1 ». C'était FAUX. Le paramètre `itinerary=` porte toute la chaîne,
+    segments séparés par des virgules ; seul le premier portait le préfixe que
+    l'ancien motif exigeait.
+
+    De cette limite inventée découlait tout un sous-système : le lecteur du
+    blob `ds:1`, `chain_key`, `resoudre_chaine`, l'étiquette `not-pinnable`,
+    le filet de résolution (trois chargements par récupération) et le
+    rechargement de recherche — pour reconstituer ce qui était déjà dans la
+    ligne. MESURÉ après correction : 10 chaînes sur 10 complètes sur la page
+    que la production reçoit, contre 6 avant. Vérifié à l'œil par le
+    propriétaire sur la vraie page (`TO 4780 + AV 47 + AV 49`).
+
+    Le blob reste utile pour ce que l'attribut n'a pas : les candidats NON
+    affichés. Les deux sources ne se contredisent jamais — 26 chaînes
+    identiques là où les deux parlent, zéro désaccord mesuré.
     """
     parser = LexborHTMLParser(row_html)
     seen: dict[tuple[str, ...], SegmentRef] = {}
     for node in parser.css("[data-travelimpactmodelwebsiteurl]"):
         url = node.attributes.get("data-travelimpactmodelwebsiteurl") or ""
-        match = _ITINERARY_RE.search(url)
-        if match is None:
+        param = _ITINERARY_PARAM_RE.search(url)
+        if param is None:
             continue
-        frm, to, carrier, number, yyyymmdd = match.groups()
-        key = match.groups()
-        if key in seen:
-            continue
-        seen[key] = SegmentRef(
-            from_iata=frm,
-            to_iata=to,
-            carrier=carrier,
-            number=number,
-            date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
-        )
+        for key in _SEGMENT_RE.findall(param.group(1)):
+            if key in seen:
+                continue
+            frm, to, carrier, number, yyyymmdd = key
+            seen[key] = SegmentRef(
+                from_iata=frm,
+                to_iata=to,
+                carrier=carrier,
+                number=number,
+                date=f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:]}",
+            )
     return tuple(seen.values())
 
 
@@ -139,7 +161,7 @@ def parse_segment_refs(row_html: str) -> tuple[SegmentRef, ...]:
 # jamais observés mais pas plus coûteux à accepter.
 _DS1_KEY_RE = re.compile(r"key:\s*['\"]ds:1['\"]")
 
-# Mêmes 3 lettres qu'`_ITINERARY_RE`, mais ici sur les champs sg[3]/sg[6] du
+# Mêmes 3 lettres que `_SEGMENT_RE`, mais ici sur les champs sg[3]/sg[6] du
 # blob JS — un alphabet distinct, donc une regex distincte plutôt qu'un
 # partage qui coulerait deux intentions dans un seul motif.
 _CHAIN_IATA_RE = re.compile(r"^[A-Z]{3}$")

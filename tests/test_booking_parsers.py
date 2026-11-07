@@ -38,25 +38,67 @@ def test_parse_segment_refs_reads_a_nonstop_itinerary():
 
 
 def test_parse_segment_refs_deduplicates_the_repeated_attribute():
-    """L'attribut apparaît 3 fois par ligne avec la même valeur."""
+    """L'attribut apparaît 3 fois par ligne avec la MÊME valeur.
+
+    La ligne 0 porte deux segments : sans déduplication on en lirait six.
+    C'est ce six-là que ce test écarte, pas le compte de la chaîne.
+    """
     rows = _rows("google_flights_segments.html")
     row = rows[0]
     assert row.count("data-travelimpactmodelwebsiteurl") >= 3
-    assert len(parse_segment_refs(row)) == 1
+    assert len(parse_segment_refs(row)) == 2
 
 
-def test_parse_segment_refs_exposes_only_the_first_leg_of_a_connection():
-    """Limite assumée v1 : une ligne à escale est incomplète par construction.
+def test_parse_segment_refs_reads_the_WHOLE_chain_of_a_connection():
+    """CORRIGÉ le 2026-11-07. Ce test affirmait l'inverse, et sa phrase
+    — « limite assumée v1 : une ligne à escale est incomplète par
+    construction » — était fausse.
 
-    La ligne 0 est un CDG→LIM via AMS ; seul CDG→AMS est exposé.
+    Google expose la chaîne ENTIÈRE dans le paramètre `itinerary=`, segments
+    séparés par des virgules. Seul le premier portait le préfixe que le motif
+    exigeait, d'où un `search()` qui s'arrêtait au premier.
+
+    De cette limite inventée découlaient le lecteur du blob `ds:1`,
+    `resoudre_chaine`, l'étiquette `not-pinnable`, le filet de résolution et
+    le rechargement de recherche — tous pour reconstituer ce qui était déjà
+    dans la ligne. Vérifié à l'œil par le propriétaire sur la vraie page.
     """
     rows = _rows("google_flights_segments.html")
-    segs = parse_segment_refs(rows[0])
-    assert segs == (
+    assert parse_segment_refs(rows[0]) == (
         SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
                    number="1340", date="2026-11-20"),
+        SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                   number="743", date="2026-11-20"),
     )
-    assert segs[0].to_iata != "LIM"
+
+
+def test_parse_segment_refs_keeps_the_TRAVEL_order():
+    """L'ordre est celui du voyage, et il est porteur : inversé, `build_tfs`
+    épinglerait un itinéraire qui n'existe pas."""
+    segs = parse_segment_refs(_rows("google_flights_segments.html")[1])
+    assert [(s.from_iata, s.to_iata) for s in segs] == [("CDG", "AMS"),
+                                                        ("AMS", "LIM")]
+
+
+def test_une_ligne_a_DEUX_escales_rend_ses_trois_segments():
+    """La ligne qui a fait tomber la fausse prémisse, sur la page que la
+    PRODUCTION reçoit : `ORY-MAD TO4780 + MAD-BOG AV47 + BOG-LIM AV49`.
+
+    Le propriétaire l'a lue à l'écran — trois vols, deux escales — pendant
+    que le lecteur n'en rendait qu'un.
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    html = (FIXTURES / "recherche_regime_riche.html").read_text(encoding="utf-8")
+    lignes = [n.html or "" for n in LexborHTMLParser(html).css("li.pIav2d")]
+    avec_to4780 = [parse_segment_refs(l) for l in lignes]
+    chaine = next(c for c in avec_to4780
+                  if c and c[0].carrier == "TO" and c[0].number == "4780")
+    assert [(s.from_iata, s.to_iata, s.carrier + s.number) for s in chaine] == [
+        ("ORY", "MAD", "TO4780"),
+        ("MAD", "BOG", "AV47"),
+        ("BOG", "LIM", "AV49"),
+    ]
 
 
 def test_parse_segment_refs_converts_the_date_to_iso():
@@ -154,16 +196,25 @@ def test_extract_segments_handles_every_row_of_the_chains_fixture():
     assert [len(segs) for segs in per_flight] == [2, 1, 2, 2]
 
 
-def test_extract_segments_falls_back_to_the_single_segment_without_a_chain_index():
-    """`google_flights_segments.html` ne porte aucun blob ds:1 : l'index des
-    chaînes est donc vide, et chaque ligne garde le comportement d'avant
-    (premier segment seul) — y compris pour une ligne à escale, dont le
-    premier segment (CDG-AMS) ne couvre pas tout le tronçon (CDG-LIM)."""
+def test_une_page_SANS_blob_rend_quand_meme_la_chaine_entiere():
+    """CORRIGÉ le 2026-11-07, et la propriété est plus FORTE qu'avant.
+
+    Ce test attendait le « premier segment seul » sur une page sans blob
+    `ds:1`, en appelant ça « le comportement d'avant ». Mais la chaîne n'a
+    jamais eu besoin du blob : elle est dans l'attribut d'émissions de la
+    ligne. `google_flights_segments.html` n'a aucun blob et rend pourtant
+    `CDG-AMS AF1340 + AMS-LIM KL743`.
+
+    Ce qui est épinglé ici est donc devenu : l'absence de blob ne dégrade
+    PLUS une ligne affichée. Le blob ne sert qu'aux candidats non affichés.
+    """
     html = (FIXTURES / "google_flights_segments.html").read_text(encoding="utf-8")
     per_flight = extract_segments_from_html(html)
     assert per_flight[0] == (
         SegmentRef(from_iata="CDG", to_iata="AMS", carrier="AF",
                    number="1340", date="2026-11-20"),
+        SegmentRef(from_iata="AMS", to_iata="LIM", carrier="KL",
+                   number="743", date="2026-11-20"),
     )
 
 
