@@ -331,6 +331,45 @@ def offres_a_afficher(final: list, n_score: int = N_SCORE_LU) -> list:
     return [f for f in final if id(f) in retenus]
 
 
+def livrer_ranking(final: list) -> None:
+    """Écrit le classement livré, et lui seul.
+
+    UN point d'écriture et non cinq. Mesuré le 2026-11-07 : le filtre
+    `offres_a_livrer` était appelé sur les cinq `save_flights_to_csv` du
+    module, et la mutation qui remettait `final` brut n'était tuée que sur UN
+    d'entre eux — les quatre autres vivent dans des modes à réseau, hors de
+    portée des tests. Réduire à un seul site rend la garde réelle au lieu de
+    la multiplier par cinq.
+    """
+    save_flights_to_csv(offres_a_livrer(final), FINAL_RANKING_CSV)
+
+
+def offres_a_livrer(final: list) -> list:
+    """Les offres dont le prix a RÉELLEMENT été lu sur une page de réservation.
+
+    Décision du propriétaire, le 2026-11-07 : le prix affiché sert à classer
+    et à décider quels panneaux lire, mais il ne sort pas dans les données —
+    « même s'il est peut-être proche du prix réservable, ce n'est pas le prix
+    réservable, qui lui est réel ».
+
+    Le critère est le VENDEUR, et non `prix_reservable > 0` : une offre
+    `not-pinnable` se voit recopier le prix affiché dans `prix_reservable`
+    par `apply_panels`, et la colonne dirait « vérifié » sur un prix qui ne
+    l'est pas. Le vendeur, lui, n'existe que si un panneau a été lu.
+
+    Une lecture `degraded:` est livrée : le panneau a bien été lu, une ligne
+    vendeur s'est perdue, et l'étiquette le dit. C'est un prix réel et moins
+    complet, pas un prix affiché déguisé.
+
+    On FILTRE sans retrier : le fichier livré garde l'ordre du classement.
+
+    MESURÉ au run du 2026-11-07 : 53 offres sur 135. Les 82 autres n'étaient
+    pas destinées à être lues — on ne paie pas une page pour une offre qu'on
+    ne retient pas, et leur prix affiché ne vaut donc rien à la livraison.
+    """
+    return [o for o in final if o.vendeur]
+
+
 def _imprimees_sans_lecture(enrichies: list) -> list:
     """Les offres que le rapport imprimera SANS que leur panneau ait été tenté.
 
@@ -603,7 +642,7 @@ def main(request):
             google_results, self_transfer_results, request)
         final = enrich_with_booking_panels(final, request)
         bilan.final = final
-        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        livrer_ranking(final)
         print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
 
         bilan.rapporter()
@@ -629,7 +668,7 @@ def main_legacy(request):
             google_results, self_transfer_results, request)
         final = enrich_with_booking_panels(final, request)
         bilan.final = final
-        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        livrer_ranking(final)
         bilan.rapporter()
         print_final_report(final)
 
@@ -704,7 +743,7 @@ def main_google_only(request):
             google_results, self_transfer_results, request)
         final = enrich_with_booking_panels(final, request)
         bilan.final = final
-        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        livrer_ranking(final)
         print(f"💾 Ranking final sauvé : {FINAL_RANKING_CSV}")
         bilan.rapporter()
         print_final_report(final)
@@ -733,7 +772,7 @@ def main_self_transfer_only(request):
             google_results, self_transfer_results, request)
         final = enrich_with_booking_panels(final, request)
         bilan.final = final
-        save_flights_to_csv(final, FINAL_RANKING_CSV)
+        livrer_ranking(final)
         bilan.rapporter()
         print_final_report(final)
 
@@ -763,7 +802,7 @@ def main_from_csv(request):
     print("ℹ️  Rechargement CSV : classement sur les prix affichés, sans "
           "enrichissement — les prix du CSV ne sont plus contemporains d'un "
           "panneau lu maintenant.")
-    save_flights_to_csv(final, FINAL_RANKING_CSV)
+    livrer_ranking(final)
     # Les deux côtés viennent du CSV : c'est le cas où les sortes de prix se
     # mélangent le plus facilement, et aucune session n'a été constatée.
     _rapporter_origines(final)
