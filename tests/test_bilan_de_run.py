@@ -185,7 +185,12 @@ def test_le_rapport_met_la_charge_mesuree_en_face_du_modele(capsys, monkeypatch)
     assert len(ligne) == 1, ligne
     assert "237" in ligne[0] and "67" in ligne[0]
     # Le MODÈLE à côté du réel : un chiffre seul ne dit pas qu'il faut agir.
-    assert "105" in ligne[0] and "30" in ligne[0], ligne[0]
+    # Par la constante, et non par un littéral : ce test a été écrit AVANT la
+    # correction de `PAGES_PAR_PHASE` et l'aurait bloquée.
+    from scrapers.charge import PAGES_PAR_PHASE
+
+    assert str(PAGES_PAR_PHASE["troncons"]) in ligne[0], ligne[0]
+    assert str(PAGES_PAR_PHASE["panneaux"]) in ligne[0], ligne[0]
 
 
 def test_sans_bloc_mesure_aucune_ligne_de_charge(capsys, monkeypatch):

@@ -1,6 +1,6 @@
 """L'estimation de charge AVANT dépense, et les repères du rapport.
 
-Le vrai compte en régime stable est ~204, pas 166 : le préfiltrage (192 pages
+Le vrai compte en régime stable dépasse le run chaud : le préfiltrage (192 pages
 tous les 7 jours) et les sondes de hubs (~315 à l'expiration) passent par le
 compte connecté. `main` sait si ces caches sont chauds ; il l'annonce donc
 AVANT la dépense. Aucun test ne touche le réseau.
@@ -40,18 +40,29 @@ def _prefiltre_chaud():
 
 # ---------- les repères ----------
 
-def test_le_run_chaud_vaut_166_et_le_repere_stable_204():
-    assert RUN_CHAUD == 166 == sum(PAGES_PAR_PHASE.values())
-    assert RUN_STABLE == 204 and SONDES_HUBS == 315
-    assert round(166 + 192 / 7 + 315 / 30) == RUN_STABLE
-    assert RUN_CHAUD < RUN_STABLE < BUDGET_PAR_RUN
+def test_les_reperes_se_DERIVENT_et_ne_sont_pas_poses():
+    """Les RELATIONS, pas les valeurs.
+
+    Ce test figeait `RUN_CHAUD == 166` et `RUN_STABLE == 204`. Il a cassé le
+    2026-11-07 quand `PAGES_PAR_PHASE` a été corrigé sur une MESURE (panneaux
+    30 → 139, tronçons 105 → 26) — alors que rien de ce qu'il protège
+    n'avait changé. Un test qui gèle un nombre mesuré s'oppose à la mesure
+    suivante ; ce qui mérite d'être épinglé, c'est que les repères se
+    DÉRIVENT les uns des autres.
+    """
+    assert RUN_CHAUD == sum(PAGES_PAR_PHASE.values())
+    assert SONDES_HUBS == 315
+    assert round(RUN_CHAUD + 192 / 7 + 315 / 30) == RUN_STABLE
+    assert RUN_CHAUD < RUN_STABLE < BUDGET_PAR_RUN, (
+        "le budget doit rester au-dessus du régime stable")
 
 
 def test_l_estimation_additionne_le_froid_au_run_chaud():
     tout = tuple(PAGES_PAR_PHASE)
-    assert estimer(tout) == 166
-    assert estimer(tout, prefiltre=192) == 358
-    assert estimer(tout, prefiltre=192, hubs_froids=True) == 358 + 315
+    assert estimer(tout) == RUN_CHAUD
+    assert estimer(tout, prefiltre=192) == RUN_CHAUD + 192
+    assert estimer(tout, prefiltre=192, hubs_froids=True) == (
+        RUN_CHAUD + 192 + SONDES_HUBS)
 
 
 def test_le_rapport_de_fin_donne_les_deux_reperes(capsys):
@@ -60,7 +71,7 @@ def test_le_rapport_de_fin_donne_les_deux_reperes(capsys):
     capsys.readouterr()
     main._rapporter_charge()
     sortie = capsys.readouterr().out
-    assert "~166" in sortie and "~204" in sortie
+    assert f"~{RUN_CHAUD}" in sortie and f"~{RUN_STABLE}" in sortie
     assert "10 chargements" in sortie
 
 
@@ -110,20 +121,21 @@ def test_des_hubs_calcules_pour_un_autre_perimetre_sont_froids():
 def test_l_annonce_nomme_le_total_et_le_froid(capsys):
     annoncer(tuple(PAGES_PAR_PHASE), prefiltre=192)
     sortie = " ".join(capsys.readouterr().out.split())
-    assert "~358 pages" in sortie and "préfiltre froid : 192" in sortie
-    assert "~166" in sortie and "~204" in sortie
+    assert f"~{RUN_CHAUD + 192} pages" in sortie and "préfiltre froid : 192" in sortie
+    assert f"~{RUN_CHAUD}" in sortie and f"~{RUN_STABLE}" in sortie
 
 
 def test_l_annonce_d_un_run_chaud_ne_parle_pas_de_froid(capsys):
     annoncer(tuple(PAGES_PAR_PHASE))
     sortie = capsys.readouterr().out
-    assert "~166 pages" in sortie and "froid" not in sortie
+    assert f"~{RUN_CHAUD} pages" in sortie and "froid" not in sortie
 
 
 def test_un_mode_a_recherches_inconnues_dit_qu_il_ne_donne_qu_un_plancher(
         capsys):
     annoncer(("troncons", "panneaux"), incomplet=True)
-    assert "au moins ~135 pages" in capsys.readouterr().out
+    attendu = PAGES_PAR_PHASE["troncons"] + PAGES_PAR_PHASE["panneaux"]
+    assert f"au moins ~{attendu} pages" in capsys.readouterr().out
 
 
 def test_le_froid_annonce_releve_le_budget_et_pas_plus(capsys):

@@ -14,6 +14,7 @@ import fast_flights_patch as P
 import main
 from scrapers import booking_panel, charge, transport_connecte
 from scrapers.charge import (
+    RUN_CHAUD,
     BUDGET_PAR_RUN, chargements, compter_chargement, depassement,
 )
 from scrapers.transport_connecte import PROFIL_ENV, contexte_connecte
@@ -55,7 +56,7 @@ def test_l_avertissement_nomme_un_ordre_de_grandeur_et_un_remede(capsys):
     for _ in range(BUDGET_PAR_RUN + 1):
         compter_chargement()
     sortie = capsys.readouterr().out
-    assert "166" in sortie and "ne relance pas" in sortie
+    assert str(RUN_CHAUD) in sortie and "ne relance pas" in sortie
 
 
 # --- les deux transports -----------------------------------------------------
@@ -236,12 +237,12 @@ def test_sans_chargement_le_rapport_se_tait(capsys):
 
 
 def test_le_rapport_donne_le_repere_du_budget(capsys):
-    for _ in range(166):
+    for _ in range(RUN_CHAUD):
         compter_chargement()
     capsys.readouterr()
     main._rapporter_charge()
     sortie = capsys.readouterr().out
-    assert "166 chargements" in sortie and str(BUDGET_PAR_RUN) in sortie
+    assert f"{RUN_CHAUD} chargements" in sortie and str(BUDGET_PAR_RUN) in sortie
     assert "au-delà" not in sortie
 
 

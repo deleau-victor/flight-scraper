@@ -33,23 +33,51 @@ from __future__ import annotations
 import contextlib
 import itertools
 
-#: Pages chargées par phase, run à caches chauds (total : 166).
+#: Pages chargées par phase, run à caches chauds.
+#:
+#: MESURÉ le 2026-11-07 à 16 h par `charge.mesurer`, qui compte les blocs au
+#: lieu de les estimer — la première décomposition réelle du dépôt :
+#:
+#:     🧾 charge mesurée : panneaux 139/30 prévu, tronçons 26/105 prévu
+#:
+#: Le modèle précédent se trompait DANS LES DEUX SENS, et les deux erreurs se
+#: compensaient à moitié : l'agrégat tronçons+panneaux paraissait « 2× trop
+#: bas » (135 prévus, 267 puis 304 mesurés), ce qui masquait complètement la
+#: structure. Multiplier le bloc par deux, comme la tentation en était, aurait
+#: rendu les DEUX postes plus faux.
+#:
+#: `panneaux` à 139 et non 30 : une offre n'émet pas une page mais deux à
+#: quatre — épinglage du retour, puis panneau par billet (cf. la docstring de
+#: `enrich_offer_async`). 53 offres affichées en ont coûté 139, soit ~2,6
+#: chacune, et le mémo en avait déjà évité 32.
+#:
+#: `troncons` à 26 et non 105 : la valeur de 105 venait d'un run dont le cache
+#: de pages était froid. UNE SEULE décomposition existe à ce jour ; le même
+#: bloc a coûté 304 le matin même, cache invalidé par l'empreinte v3. L'écart
+#: n'est donc pas du bruit, c'est la différence chaud/froid — et l'estimateur
+#: ne sait PAS annoncer un cache de pages invalidé, seulement un préfiltre ou
+#: des hubs périmés.
 PAGES_PAR_PHASE = {
     "calendrier": 2,
     "phase2": 29,
-    "troncons": 105,
-    "panneaux": 30,
+    "troncons": 26,
+    "panneaux": 139,
 }
 #: Le run à préfiltre et hubs chauds : la somme des phases.
 RUN_CHAUD = sum(PAGES_PAR_PHASE.values())
 #: Sondes de découverte de hubs quand leur cache (30 j) a expiré. Estimation
 #: d'ordre de grandeur : le compte exact dépend des passerelles trouvées.
 SONDES_HUBS = 315
-#: Le run en régime stable : 166 + 192/7 (préfiltre, TTL `ROUTE_VALIDITY_TTL_DAYS`
-#: = 7) + 315/30 (hubs, TTL `HUB_DISCOVERY_TTL_DAYS` = 30), un run par jour.
-#: 192 = 16 routes x 12 dates (`prefilter.TEST_DATES_PER_ROUTE`) ; 166 = somme
-#: de `PAGES_PAR_PHASE` ; 315 = estimation d'ordre de grandeur des sondes.
-RUN_STABLE = 204
+#: Le run en régime stable : `RUN_CHAUD` + 192/7 (préfiltre, TTL
+#: `ROUTE_VALIDITY_TTL_DAYS` = 7) + 315/30 (hubs, TTL `HUB_DISCOVERY_TTL_DAYS`
+#: = 30), un run par jour. 192 = 16 routes x 12 dates
+#: (`prefilter.TEST_DATES_PER_ROUTE`) ; 315 = estimation d'ordre de grandeur
+#: des sondes.
+#:
+#: 196 + 27 + 10,5 = 233,5. ATTENTION : `BUDGET_PAR_RUN` ne laisse plus que
+#: ~7 % de marge au-dessus, contre ~22 % avant la correction. Le relever est
+#: une décision à prendre sur une seconde décomposition, pas sur celle-ci.
+RUN_STABLE = 234
 
 #: Au-delà, le run est anormalement lourd pour le compte. Entre le run stable
 #: (~204) et le run pathologique mesuré (636), avec de la marge pour un
