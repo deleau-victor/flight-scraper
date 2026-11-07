@@ -170,3 +170,37 @@ def test_le_registre_de_diagnostic_nomme_l_avertissement_d_equivalence():
            ).read_text(encoding="utf-8")
     assert "`price-equivalence`" in doc
     assert "price-above-displayed" not in doc and "price-implausible" not in doc
+
+
+# ─── le panneau AU-DESSUS : cause mesurée le 2026-11-07 ───
+#
+# CDG→LIM 2027-05-01, Air Canada `AC871 + AC88` : Google affiche 834 €, notre
+# panneau lit 1179 €. Cause établie avec le propriétaire, captures à l'appui —
+# même ALLER, RETOUR différent. Notre `tfs` est identique à l'octet près à
+# celui de l'interface ; seul manque le `tfu` de sélection. Sans lui Google ne
+# propose qu'UN retour (le plus cher) ; avec lui, cinq, dont celui à 834 €.
+#
+# Éliminés par la mesure : parsing raté (1 ligne sur la page, 1 lue), ligne
+# sans prix (un seul prix sur la page), jeton OTA (même résultat avec et sans).
+
+
+def test_un_panneau_AU_DESSUS_nomme_la_cause_mesuree():
+    """L'instrument doit dire ce qu'on SAIT, pas répéter trois hypothèses à
+    égalité — deux ont été éliminées."""
+    message = price_divergence_warning(_offre(billet=834.0, reservable=1179.0))
+    assert message is not None
+    assert "retour" in message.lower(), message
+    # Et la PROPRIÉTÉ DE SÛRETÉ, qui décide de ce qu'on en fait : notre liste
+    # de retours est un SOUS-ENSEMBLE, donc notre prix est toujours ≥ au vrai.
+    # L'offre est pénalisée au classement, jamais promue.
+    assert "pénalis" in message.lower(), message
+
+
+def test_un_panneau_EN_DESSOUS_garde_les_hypotheses_ouvertes():
+    """Ce sens-là n'a PAS été mesuré : un sous-ensemble ne peut pas rendre un
+    prix plus bas, donc la cause du 2026-11-07 ne s'applique pas. Affirmer la
+    même explication serait inventer."""
+    message = price_divergence_warning(_offre(billet=571.0, reservable=471.0))
+    assert message is not None
+    assert "pénalis" not in message.lower(), message
+    assert "jeton" in message.lower(), message

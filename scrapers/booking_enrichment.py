@@ -537,20 +537,42 @@ def price_divergence_warning(offer: FlightOffer) -> str | None:
     ecart = ecart_equivalence(offer)
     if ecart is None or ecart <= config.BOOKING_PANEL_EQUIVALENCE_TOLERANCE:
         return None
-    sens = (
-        "au-dessus du" if offer.prix_reservable > offer.prix_billet
-        else "en dessous du"
-    )
-    return (
+    au_dessus = offer.prix_reservable > offer.prix_billet
+    sens = "au-dessus du" if au_dessus else "en dessous du"
+    tete = (
         f"price-equivalence {offer.from_airport}→{offer.to_airport} "
         f"{offer.depart_date} : minimum du panneau {offer.prix_reservable:.0f} € "
         f"{sens} prix de recherche {offer.prix_billet:.0f} € "
         f"({ecart * 100:.0f} % d'écart, tolérance "
-        f"{config.BOOKING_PANEL_EQUIVALENCE_TOLERANCE * 100:.0f} %) — soit "
-        f"Google a rendu un autre itinéraire que celui classé, soit le jeton "
-        f"d'URL n'agit plus, soit le prix de recherche vient d'un CSV et n'est "
-        f"plus contemporain du panneau. Ouvrir le lien de l'offre pour "
-        f"trancher ; si l'écart est systématique, relire le régime en fin de run."
+        f"{config.BOOKING_PANEL_EQUIVALENCE_TOLERANCE * 100:.0f} %) — "
+    )
+    if au_dessus:
+        # MESURÉ le 2026-11-07, CDG→LIM 2027-05-01 (Air Canada AC871+AC88) :
+        # Google affiche 834 €, le panneau lit 1179 €. Même ALLER, RETOUR
+        # différent. Notre `tfs` est identique À L'OCTET à celui de
+        # l'interface ; seul manque le `tfu` de sélection. Sans lui Google ne
+        # propose qu'UN retour, le plus cher ; avec lui, cinq, dont celui à
+        # 834 €. Éliminés par la mesure : parsing raté (1 ligne sur la page,
+        # 1 lue), ligne sans prix (un seul prix sur la page), jeton OTA (même
+        # résultat avec et sans).
+        #
+        # Nommer la cause plutôt que trois hypothèses à égalité : deux ont été
+        # éliminées, et laisser la liste ferait refaire l'enquête.
+        return tete + (
+            "le RETOUR épinglé n'est pas celui du prix affiché. Sans le "
+            "contexte de sélection (`tfu`), Google ne propose qu'une partie "
+            "des retours ; notre liste est un SOUS-ENSEMBLE, donc son minimum "
+            "est toujours ≥ au vrai. L'offre est donc pénalisée au classement, "
+            "jamais promue : on rate une bonne affaire, on n'en invente pas. "
+            "Ouvrir le lien de l'offre pour voir l'écart de retour."
+        )
+    # L'autre sens n'a PAS été mesuré, et la cause ci-dessus ne peut pas
+    # l'expliquer : un sous-ensemble ne rend jamais un prix plus BAS.
+    return tete + (
+        "soit Google a rendu un autre itinéraire que celui classé, soit le "
+        "jeton d'URL n'agit plus, soit le prix de recherche vient d'un CSV et "
+        "n'est plus contemporain du panneau. Ouvrir le lien de l'offre pour "
+        "trancher ; si l'écart est systématique, relire le régime en fin de run."
     )
 
 
