@@ -81,7 +81,10 @@ class SegmentFacts:
     arr_date: str | None = None
     duration_min: int | None = None
     aircraft: str | None = None
-    operating: SegmentRef | None = None
+    #: Les numéros du MÊME vol chez des partenaires (`sg[15]`). Vide
+    #: quand il n'y en a aucun. N'EST PAS l'opérant — cf.
+    #: `_codeshare_numbers_from`.
+    codeshare_numbers: tuple[SegmentRef, ...] = ()
     carrier_name: str | None = None
     from_airport: str | None = None
     to_airport: str | None = None
@@ -294,36 +297,47 @@ def _ymd(value: object) -> str | None:
     return None
 
 
-def _operating_from(node: list, date: str | None) -> SegmentRef | None:
-    """Transporteur opérant, lu dans sg[15].
+def _codeshare_numbers_from(node: list, date: str | None) -> tuple[SegmentRef, ...]:
+    """Les numéros sous lesquels le MÊME vol se vend chez un partenaire.
 
-    C'est une LISTE de listes : on prend la première entrée et on avertit une
-    fois s'il y en a plusieurs, plutôt que de choisir en silence. `None` est
-    le cas normal — mesuré, 12 segments sur 17 — parce que sg[15] n'est
-    rempli que lorsque l'opérant diffère du commercial.
+    CORRIGÉ le 2026-11-07. Cette fonction s'appelait `_operating_from` et
+    affirmait lire « le transporteur opérant ». RÉFUTÉ : sur ORY→LIM
+    2027-04-29, la page affiche `MAD-LIM IB 125` sans aucune mention
+    d'équipage tiers — donc opéré par Iberia — alors que `sg[15]` rend
+    `LA 5392`. Vérifié par le propriétaire, capture à l'appui.
+
+    Le motif se lit sur neuf segments : Iberia→LA, Vueling→LL, Iberia→AA.
+    Et l'ancien code le disait sans qu'on l'écoute : il avertissait que
+    « sg[15] porte 2 transporteurs opérants » et gardait le premier. Un
+    segment n'a qu'UN opérant ; une liste de deux est une liste de
+    partenaires, et on ne tronque pas une liste.
+
+    Rend donc la liste ENTIÈRE, et `()` quand il n'y a aucun partenaire —
+    une absence de partenaire est une liste vide, pas une donnée manquante.
+    Mesuré : 11 segments sur 20 sans partage.
+
+    Chaque entrée est `[code, numéro, ?, nom]` : le NOM y est, fourni par
+    Google. On ne garde ici que le code et le numéro — résoudre un code en
+    compagnie relève d'une table de référence, pas d'une lecture de page.
+
+    Le transporteur OPÉRANT, lui, reste à trouver : la page le montre
+    (« Avion et équipage Level ») mais on ignore son champ.
     """
-    global _chain_operating_warned
-
     entries = _at(node, 15)
-    if not isinstance(entries, list) or not entries:
-        return None
-    if len(entries) > 1 and not _chain_operating_warned:
-        _chain_operating_warned = True
-        print(
-            f"⚠️  _operating_from : sg[15] porte {len(entries)} transporteurs "
-            f"opérants, la première entrée est retenue "
-            f"(avertissement unique par process)."
-        )
-    first = entries[0]
-    if not isinstance(first, list) or len(first) < 2:
-        return None
-    carrier, number = first[0], first[1]
-    if not isinstance(carrier, str) or carrier == "":
-        return None
-    return SegmentRef(
-        from_iata=node[3], to_iata=node[6], carrier=carrier,
-        number=str(number), date=date or "",
-    )
+    if not isinstance(entries, list):
+        return ()
+    out: list[SegmentRef] = []
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) < 2:
+            continue
+        carrier, number = entry[0], entry[1]
+        if not isinstance(carrier, str) or carrier == "":
+            continue
+        out.append(SegmentRef(
+            from_iata=node[3], to_iata=node[6], carrier=carrier,
+            number=str(number), date=date or "",
+        ))
+    return tuple(out)
 
 
 def _facts_from_chain_node(node: list) -> SegmentFacts:
@@ -348,7 +362,7 @@ def _facts_from_chain_node(node: list) -> SegmentFacts:
         arr_date=_ymd(_at(node, 21)),
         duration_min=duration if isinstance(duration, int) else None,
         aircraft=aircraft if isinstance(aircraft, str) and aircraft else None,
-        operating=_operating_from(node, dep_date),
+        codeshare_numbers=_codeshare_numbers_from(node, dep_date),
         carrier_name=name if isinstance(name, str) and name else None,
         from_airport=from_airport if isinstance(from_airport, str) else None,
         to_airport=to_airport if isinstance(to_airport, str) else None,
@@ -437,13 +451,11 @@ def chain_key(
 # seule fois par process : « aucune dégradation silencieuse » exige qu'elles
 # restent discernables les unes des autres, pas seulement du silence.
 # Les trois premiers appartiennent à `parse_segment_index` (le corps de ce qui
-# fut `parse_segment_chains`) ; le quatrième, `_chain_operating_warned`, à
-# `_operating_from` ; le cinquième, `_chain_facts_warned`, aussi à
+# fut `parse_segment_chains`) ; le dernier, `_chain_facts_warned`, aussi à
 # `parse_segment_index` (lecture des faits d'une chaîne).
 _chain_blob_warned = False
 _chain_dropped_warned = False
 _chain_collision_warned = False
-_chain_operating_warned = False
 _chain_facts_warned = False
 
 
@@ -1043,7 +1055,7 @@ def format_segment_facts(facts_by_identity: dict[str, SegmentFacts]) -> str:
             "arr_date": f.arr_date,
             "duration_min": f.duration_min,
             "aircraft": f.aircraft,
-            "operating": identity_key(f.operating) if f.operating else None,
+            "codeshare": [identity_key(r) for r in f.codeshare_numbers],
             "carrier_name": f.carrier_name,
             "from_airport": f.from_airport,
             "to_airport": f.to_airport,
@@ -1091,7 +1103,7 @@ def parse_segment_facts_field(raw: str) -> dict[str, SegmentFacts]:
         if not isinstance(d, dict):
             continue
         dep, arr = d.get("dep_time"), d.get("arr_time")
-        op = d.get("operating")
+        cs = d.get("codeshare")
         out[key] = SegmentFacts(
             dep_time=tuple(dep) if isinstance(dep, list) and len(dep) == 2 else None,
             arr_time=tuple(arr) if isinstance(arr, list) and len(arr) == 2 else None,
@@ -1099,7 +1111,9 @@ def parse_segment_facts_field(raw: str) -> dict[str, SegmentFacts]:
             arr_date=d.get("arr_date"),
             duration_min=d.get("duration_min"),
             aircraft=d.get("aircraft"),
-            operating=_ref_from_identity_key(op) if isinstance(op, str) else None,
+            codeshare_numbers=tuple(
+                _ref_from_identity_key(k) for k in (cs or [])
+                if isinstance(k, str)),
             carrier_name=d.get("carrier_name"),
             from_airport=d.get("from_airport"),
             to_airport=d.get("to_airport"),

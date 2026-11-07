@@ -222,7 +222,7 @@ def test_une_page_SANS_blob_rend_quand_meme_la_chaine_entiere():
 
 def _chain_segment(frm, to, carrier, number, ymd, *,
                    dep_time=(8, 55), arr_time=(13, 5), duration=670,
-                   aircraft="Boeing 787", operating=None, legroom="30 in",
+                   aircraft="Boeing 787", codeshare_numbers=(), legroom="30 in",
                    co2_grams=502379, length=33, arr_ymd=None,
                    carrier_name=None):
     """Un segment de chaîne synthétique, à la forme RÉELLE.
@@ -249,7 +249,7 @@ def _chain_segment(frm, to, carrier, number, ymd, *,
     node[11] = duration
     if length > 14:
         node[14] = legroom
-    node[15] = operating
+    node[15] = codeshare_numbers
     if length > 17:
         node[17] = aircraft
     node[20] = [int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])]
@@ -900,7 +900,7 @@ def test_segment_facts_read_every_measured_field():
     assert facts.to_airport == "BOG International"
     assert facts.legroom == "30 in"
     assert facts.co2_grams == 502379
-    assert facts.operating is None
+    assert facts.codeshare_numbers == ()
 
 
 def test_segment_facts_tolerate_a_short_node():
@@ -932,7 +932,7 @@ def test_segment_facts_read_an_empty_aircraft_as_unknown():
     assert _facts_from_chain_node(node).aircraft is None
 
 
-def test_segment_facts_read_the_operating_carrier():
+def test_segment_facts_read_the_codeshare_numbers():
     """sg[15] porte l'OPÉRANT : mesuré `[['LL','5161',None,'LEVEL']]` sur un
     CDG-BCN VY8061 commercialisé par Vueling. sg[22] porte le commercial.
     Une version antérieure de la spec affirmait l'inverse."""
@@ -940,18 +940,18 @@ def test_segment_facts_read_the_operating_carrier():
 
     node = _chain_segment(
         "CDG", "BCN", "VY", "8061", "20270428",
-        operating=[["LL", "5161", None, "LEVEL"]],
+        codeshare_numbers=[["LL", "5161", None, "LEVEL"]],
     )
     facts = _facts_from_chain_node(node)
-    assert facts.operating == SegmentRef(
+    assert facts.codeshare_numbers[0] == SegmentRef(
         from_iata="CDG", to_iata="BCN", carrier="LL", number="5161",
         date="2027-04-28",
     )
 
 
-def test_segment_facts_degrade_a_malformed_operating_carrier():
+def test_segment_facts_degrade_a_malformed_codeshare_entry():
     """sg[15] n'est mesuré que bien formé. Une entrée vide, à un seul
-    élément, ou pas une liste du tout, doit rendre `operating = None` — pas
+    élément, ou pas une liste du tout, doit rendre une liste VIDE — pas
     lever, parce qu'une levée ici ferait perdre toute la chaîne au niveau
     supérieur, donc un prix d'agence pour un nom de compagnie."""
     from scrapers.booking_panel import _facts_from_chain_node
@@ -959,34 +959,8 @@ def test_segment_facts_degrade_a_malformed_operating_carrier():
     for broken in ([[]], [["LL"]], "LEVEL", [None], [["", "5161"]],
                    [[None, "1"]]):
         node = _chain_segment("CDG", "BCN", "VY", "8061", "20270428",
-                              operating=broken)
-        assert _facts_from_chain_node(node).operating is None, broken
-
-
-def test_segment_facts_warn_once_on_several_operating_carriers(monkeypatch, capsys):
-    """Plusieurs opérants : on retient le premier, mais on le DIT. Choisir en
-    silence masquerait un changement de forme côté Google."""
-    import scrapers.booking_panel as booking_panel
-    from scrapers.booking_panel import _facts_from_chain_node
-
-    monkeypatch.setattr(booking_panel, "_chain_operating_warned", False)
-    others = ("_chain_blob_warned", "_chain_dropped_warned",
-              "_chain_collision_warned")
-    before = {name: getattr(booking_panel, name) for name in others}
-    node = _chain_segment(
-        "CDG", "BCN", "VY", "8061", "20270428",
-        operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
-    )
-    assert _facts_from_chain_node(node).operating.carrier == "LL"
-    out = capsys.readouterr().out
-    assert "2 transporteurs" in out
-
-    # « Une fois par process » : le second appel ne dit plus rien.
-    assert _facts_from_chain_node(node).operating.carrier == "LL"
-    assert capsys.readouterr().out == ""
-
-    # Les drapeaux restent distincts : celui-ci n'en consomme aucun autre.
-    assert {name: getattr(booking_panel, name) for name in others} == before
+                              codeshare_numbers=broken)
+        assert _facts_from_chain_node(node).codeshare_numbers == (), broken
 
 
 def test_parse_segment_index_returns_facts_alongside_identities():
@@ -1085,8 +1059,9 @@ def test_segment_facts_survive_a_round_trip_through_the_field():
     facts = SegmentFacts(
         dep_time=(10, 10), arr_time=(12, 5), dep_date="2027-04-28",
         arr_date="2027-04-28", duration_min=115, aircraft=None,
-        operating=SegmentRef(from_iata="CDG", to_iata="BCN", carrier="LL",
-                             number="5161", date="2027-04-28"),
+        codeshare_numbers=(SegmentRef(from_iata="CDG", to_iata="BCN",
+                                      carrier="LL", number="5161",
+                                      date="2027-04-28"),),
         carrier_name="Vueling", from_airport="Paris-CDG",
         to_airport="Barcelona-El Prat", legroom="29 in", co2_grams=82958,
         layover_after_min=135,
@@ -1217,7 +1192,6 @@ _ALL_CHAIN_FLAGS = frozenset({
     "_chain_blob_warned",
     "_chain_dropped_warned",
     "_chain_collision_warned",
-    "_chain_operating_warned",
     "_chain_facts_warned",
 })
 
@@ -1279,21 +1253,6 @@ def test_chain_collision_warns_once_per_process(monkeypatch, capsys):
     _assert_warns_once_alone(
         booking_panel, capsys, "_chain_collision_warned", others,
         lambda: parse_segment_chains(html), "clé en double",
-    )
-
-
-def test_chain_operating_warns_once_per_process(monkeypatch, capsys):
-    import scrapers.booking_panel as booking_panel
-    from scrapers.booking_panel import _facts_from_chain_node
-
-    others = _reset_chain_flags(monkeypatch, "_chain_operating_warned")
-    node = _chain_segment(
-        "CDG", "BCN", "VY", "8061", "20270428",
-        operating=[["LL", "5161", None, "LEVEL"], ["IB", "2611", None, "Iberia"]],
-    )
-    _assert_warns_once_alone(
-        booking_panel, capsys, "_chain_operating_warned", others,
-        lambda: _facts_from_chain_node(node), "2 transporteurs",
     )
 
 

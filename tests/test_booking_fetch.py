@@ -183,7 +183,7 @@ def _reset_return_flag(monkeypatch):
                 "_profil_non_configure_warned", "_profil_introuvable_warned",
                 "_panel_self_transfer_warned", "_session_inoperante_warned",
                 "_chain_blob_warned", "_chain_dropped_warned",
-                "_chain_collision_warned", "_chain_operating_warned",
+                "_chain_collision_warned",
                 "_chain_facts_warned"):
         monkeypatch.setattr(bp, nom, False)
 
@@ -289,7 +289,7 @@ async def test_return_rows_dropped_warns_once_and_spares_its_siblings(
 
     assert bp._return_rows_dropped_warned is True
     for nom in ("_chain_blob_warned", "_chain_dropped_warned",
-                "_chain_collision_warned", "_chain_operating_warned",
+                "_chain_collision_warned",
                 "_chain_facts_warned"):
         assert getattr(bp, nom) is False, nom
 
@@ -704,7 +704,7 @@ async def test_panel_reloaded_warns_once_and_spares_its_siblings(
     assert bp._panel_reloaded_warned is True
     for nom in ("_return_rows_dropped_warned", "_chain_blob_warned",
                 "_chain_dropped_warned", "_chain_collision_warned",
-                "_chain_operating_warned", "_chain_facts_warned"):
+                "_chain_facts_warned"):
         assert getattr(bp, nom) is False, nom
 
 
