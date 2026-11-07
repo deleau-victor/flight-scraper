@@ -653,6 +653,42 @@ async def _process_route(
             await tracker.mark_finished(dep, arrival)
 
 
+def routes_a_scanner(origines, destinations, valid_routes: dict | None):
+    """Les routes du premier tronçon que Phase 1 doit charger.
+
+    Trois états, et non deux — c'est tout l'objet de cette fonction :
+
+      * PRÉSENTE et vivante  → scannée ;
+      * PRÉSENTE et morte    → sautée, on l'a mesurée ;
+      * ABSENTE              → sautée aussi : « on n'a pas pu la tester ».
+
+    Le troisième cas valait feu vert avant le 2026-11-07, et contredisait ce
+    que le préfiltre annonce à l'utilisateur — « écartées pour ce run, non
+    mémorisées ». MESURÉ ce jour-là : BVA→LIM, connue MORTE depuis le
+    2026-10-17 (0 date valide sur 12), entrée expirée (TTL 7 j), retestée,
+    12 timeouts, donc « non testée », donc scannée quand même et expirée une
+    treizième fois. 13 chargements par run pour une réponse déjà connue.
+
+    `None` n'est PAS un dict vide : il dit « pas de préfiltre du tout »,
+    donc on scanne tout. Un dict vide dit « le préfiltre a tourné et ne sait
+    rien » — ne rien scanner est alors bruyant et gratuit, là où tout scanner
+    coûterait une page par route pour échouer pareil.
+
+    L'ordre est celui du CONTRAT, pas celui du dict : il décide quelle route
+    part en premier, donc ce qui est lu si le run s'interrompt.
+    """
+    retenues = []
+    for depart in origines:
+        for arrivee in destinations:
+            if valid_routes is None:
+                retenues.append((depart, arrivee))
+                continue
+            info = valid_routes.get((depart, arrivee))
+            if info is not None and info["is_valid"]:
+                retenues.append((depart, arrivee))
+    return retenues
+
+
 async def run_calendar_picker_scraper_async(
     valid_routes: dict | None,
     request,
@@ -666,14 +702,8 @@ async def run_calendar_picker_scraper_async(
     START_DATE = request.departure_from
     END_DATE = request.departure_to
 
-    routes = []
-    for d in DEPARTURE_AIRPORTS:
-        for arr in ARRIVAL_AIRPORTS:
-            if valid_routes is not None:
-                info = valid_routes.get((d, arr))
-                if info is not None and not info["is_valid"]:
-                    continue
-            routes.append((d, arr))
+    routes = routes_a_scanner(DEPARTURE_AIRPORTS, ARRIVAL_AIRPORTS,
+                              valid_routes)
 
     print("\n" + "═" * 80)
     print(f"{'📅 PHASE 1 — CALENDAR PICKER':^80}")

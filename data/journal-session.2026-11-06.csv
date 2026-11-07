@@ -1,0 +1,7 @@
+heure,run,chargements,age_graine_h,age_vivant_h,profil_juge,verdict,phase
+2026-11-06T17:17:32+01:00,2026-11-06T17:17:26+01:00,1,0.29,0.26,vivant,ota,le préfiltrage
+2026-11-06T17:20:44+01:00,2026-11-06T17:17:26+01:00,50,0.35,0.31,vivant,ota,le calendrier
+2026-11-06T17:21:03+01:00,2026-11-06T17:17:26+01:00,51,0.35,0.32,vivant,ota,la phase 2 Google
+2026-11-06T17:22:33+01:00,2026-11-06T17:17:26+01:00,82,0.38,0.34,vivant,ota,la découverte de hubs
+2026-11-06T17:22:39+01:00,2026-11-06T17:17:26+01:00,83,0.38,0.35,vivant,ota,les tronçons
+2026-11-06T17:29:46+01:00,2026-11-06T17:17:26+01:00,350,0.50,0.46,vivant,ota,la fin du run
