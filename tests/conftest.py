@@ -73,6 +73,12 @@ def _compteurs_globaux_propres(monkeypatch):
     monkeypatch.setattr(_be, "_filet_resolutions", 0)
     monkeypatch.setattr(_be, "_filet_sautees", 0)
     monkeypatch.setattr(fast_flights_patch, "_chaines_sans_appariement", {})
+    # Le rechargement de recherche : compteurs ET drapeaux. Un test qui
+    # consomme un drapeau rendrait muets tous les suivants.
+    monkeypatch.setattr(fast_flights_patch, "_rechargements_tentes", 0)
+    monkeypatch.setattr(fast_flights_patch, "_rechargements_sans_gain", 0)
+    monkeypatch.setattr(fast_flights_patch, "_recherche_rechargee_warned", False)
+    monkeypatch.setattr(fast_flights_patch, "_recherche_sans_gain_warned", False)
     from scrapers import booking_enrichment
     monkeypatch.setattr(booking_enrichment, "_lectures_evitees", 0)
     from scrapers import charge

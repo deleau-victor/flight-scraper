@@ -1254,10 +1254,30 @@ def extract_segments_from_html(
     return out
 
 
-# Drapeau d'une famille nouvelle : les autres du dépôt parlent d'une LECTURE
-# qui a échoué (blob, retour, panneau). Celui-ci annonce qu'une RÉPONSE DE
-# RECHERCHE incomplète a été rattrapée.
+# Compteurs de PROCESS, comme ceux du filet. Sans eux, un rechargement qui ne
+# gagne rien est une page dépensée EN SILENCE — c'est exactement ce qui est
+# arrivé au premier tir réel, le 2026-11-07, sur la capture du régime riche.
+# Un gain est une bonne nouvelle ; une dépense inutile est un coût, et c'est
+# le coût qui doit remonter.
+_rechargements_tentes = 0
+_rechargements_sans_gain = 0
+
+# Deux drapeaux et non un : avec un seul, un premier rechargement RÉUSSI
+# aurait consommé l'annonce et tous les échecs suivants seraient muets — le
+# défaut qu'on répare ici, déplacé d'un cran.
 _recherche_rechargee_warned = False
+_recherche_sans_gain_warned = False
+
+
+def rechargements_tentes() -> int:
+    """Combien de recherches ont été rechargées dans ce run."""
+    return _rechargements_tentes
+
+
+def rechargements_sans_gain() -> int:
+    """Combien de ces rechargements n'ont rien récupéré — des pages payées
+    pour rien, sur un compte déjà bridé une fois par le volume."""
+    return _rechargements_sans_gain
 
 
 def _warn_recherche_rechargee(avant: int, apres: int) -> None:
@@ -1279,6 +1299,27 @@ def _warn_recherche_rechargee(avant: int, apres: int) -> None:
         f"60 perdues en `not-pinnable` faute de chaîne ; le 2026-11-07 la "
         f"même route au même jour se résout 17 fois sur 17. C'est la RÉPONSE "
         f"qui varie, pas le lecteur (information unique par process)."
+    )
+
+
+def _warn_rechargement_sans_gain(avant: int, apres: int) -> None:
+    """Annonce qu'un rechargement a coûté une page sans rien récupérer.
+
+    `⚠️` et non `ℹ️`, contrairement au rattrapage réussi : une page payée
+    pour rien est une dépense, pas une information neutre. Si ce cas domine,
+    c'est le remède lui-même qu'il faut remettre en cause — le compte de fin
+    de run (`rechargements_sans_gain`) est là pour le dire.
+    """
+    global _recherche_sans_gain_warned
+    if _recherche_sans_gain_warned:
+        return
+    _recherche_sans_gain_warned = True
+    print(
+        f"⚠️  recherche:rechargement-sans-gain — une page rechargée n'a rien "
+        f"récupéré ({avant} ligne(s) tronquée(s) avant, {apres} après) : la "
+        f"première réponse est conservée. Le chargement est dépensé quand "
+        f"même (avertissement unique par process ; le compte complet est en "
+        f"fin de run)."
     )
 
 
@@ -1353,11 +1394,18 @@ async def page_appariee(premiere: str, *, relire, compter=None) -> str:
     manquantes = compter(premiere)
     if not manquantes:
         return premiere
+    global _rechargements_tentes, _rechargements_sans_gain
+
     seconde = await relire()
+    _rechargements_tentes += 1
     apres = compter(seconde)
     if apres < manquantes:
         _warn_recherche_rechargee(manquantes, apres)
         return seconde
+    # PIRE et PAREIL se comptent ensemble : ce qui se compte est la PAGE
+    # dépensée, et elle l'est identiquement dans les deux cas.
+    _rechargements_sans_gain += 1
+    _warn_rechargement_sans_gain(manquantes, apres)
     return premiere
 
 

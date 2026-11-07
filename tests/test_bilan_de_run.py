@@ -195,3 +195,34 @@ def test_sans_filet_declenche_aucune_ligne_n_est_imprimee(capsys, monkeypatch):
     monkeypatch.setattr(booking_enrichment, "filet_sautees", lambda: 0)
     main._rapporter_plancher()
     assert "filet" not in capsys.readouterr().out.lower()
+
+
+# Le rechargement de recherche se rapporte comme le filet : sans ce compte,
+# une page dépensée pour rien reste invisible, et personne ne saura si le
+# mécanisme paie. MESURÉ le 2026-11-07 : son premier tir réel n'a rien gagné.
+
+
+def test_le_rapport_dit_les_rechargements_et_ceux_sans_gain(capsys, monkeypatch):
+    import main
+    import fast_flights_patch
+
+    monkeypatch.setattr(fast_flights_patch, "rechargements_tentes", lambda: 7)
+    monkeypatch.setattr(fast_flights_patch, "rechargements_sans_gain", lambda: 3)
+    main._rapporter_plancher()
+
+    lignes = [l for l in capsys.readouterr().out.splitlines()
+              if "rechargement" in l.lower()]
+    assert len(lignes) == 1, lignes
+    assert "7" in lignes[0] and "3" in lignes[0], lignes[0]
+
+
+def test_sans_rechargement_aucune_ligne_n_est_imprimee(capsys, monkeypatch):
+    """Même convention que le filet : une ligne à zéro ferait croire à une
+    panne, le silence est l'information."""
+    import main
+    import fast_flights_patch
+
+    monkeypatch.setattr(fast_flights_patch, "rechargements_tentes", lambda: 0)
+    monkeypatch.setattr(fast_flights_patch, "rechargements_sans_gain", lambda: 0)
+    main._rapporter_plancher()
+    assert "rechargement" not in capsys.readouterr().out.lower()

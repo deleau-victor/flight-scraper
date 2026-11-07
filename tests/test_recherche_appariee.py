@@ -375,3 +375,63 @@ def test_la_session_SEULE_ne_change_aucun_prix():
     session_sans_jeton = _prix_des_resultats(
         _lire("recherche_chaines_completes.html"))
     assert session_sans_jeton == anonyme
+
+
+# ------------------------------------ LE RECHARGEMENT QUI NE GAGNE RIEN
+#
+# MESURÉ le 2026-11-07 : la capture du régime riche est passée par le
+# transport de production, donc par `page_appariee`. Elle a rechargé, la
+# seconde réponse n'était pas meilleure, la première a été gardée — et RIEN
+# n'a été dit, parce que le message ne sortait que sur un gain. Une page
+# dépensée en silence sur un compte déjà bridé une fois par le volume.
+
+async def test_un_rechargement_qui_GAGNE_est_compte_comme_tente():
+    await page_appariee("<t>", relire=Relecture("<ok>"),
+                        compter={"<t>": 3, "<ok>": 0}.__getitem__)
+    assert ffp.rechargements_tentes() == 1
+    assert ffp.rechargements_sans_gain() == 0
+
+
+async def test_un_rechargement_SANS_GAIN_ne_disparait_PAS(capsys):
+    """Le défaut : un gain se voyait, une dépense inutile non.
+
+    C'est l'inverse de ce qu'il faut. Un gain est une bonne nouvelle ; une
+    page dépensée pour rien est un coût, et c'est le coût qui doit remonter.
+    """
+    await page_appariee("<t>", relire=Relecture("<pareil>"),
+                        compter={"<t>": 4, "<pareil>": 4}.__getitem__)
+    assert ffp.rechargements_tentes() == 1
+    assert ffp.rechargements_sans_gain() == 1
+    assert "recherche:rechargement-sans-gain" in capsys.readouterr().out
+
+
+async def test_une_page_complete_ne_compte_AUCUN_rechargement():
+    await page_appariee("<ok>", relire=Relecture(), compter=lambda _: 0)
+    assert ffp.rechargements_tentes() == 0
+    assert ffp.rechargements_sans_gain() == 0
+
+
+async def test_une_relecture_PIRE_compte_aussi_comme_sans_gain():
+    """Pire que la première est un cas de « sans gain », pas un cas à part :
+    ce qui se compte est la PAGE dépensée, et elle l'est pareillement."""
+    await page_appariee("<p>", relire=Relecture("<pire>"),
+                        compter={"<p>": 1, "<pire>": 5}.__getitem__)
+    assert ffp.rechargements_sans_gain() == 1
+
+
+async def test_un_rattrapage_REUSSI_ne_rend_pas_muets_les_echecs_suivants(capsys):
+    """Deux drapeaux, et non un partagé.
+
+    Avec un seul, le premier rechargement RÉUSSI consommerait l'annonce, et
+    toutes les pages dépensées pour rien ensuite seraient muettes — le
+    défaut qu'on répare ici, simplement déplacé d'un cran. Un run commence
+    rarement par son échec.
+    """
+    await page_appariee("<a>", relire=Relecture("<ok>"),
+                        compter={"<a>": 3, "<ok>": 0}.__getitem__)
+    assert "recherche:rechargee" in capsys.readouterr().out, "le gain parle"
+
+    await page_appariee("<b>", relire=Relecture("<pareil>"),
+                        compter={"<b>": 2, "<pareil>": 2}.__getitem__)
+    assert "recherche:rechargement-sans-gain" in capsys.readouterr().out, (
+        "et l'échec qui SUIT un gain doit parler aussi")

@@ -468,6 +468,15 @@ def _rapporter_plancher() -> None:
         print(f"🕸️  filet : {recuperees} chaîne(s) récupérée(s), "
               f"{sautees} sautée(s) faute de bornage")
 
+    # Le rechargement de recherche, même convention : zéro des deux ne mérite
+    # pas de ligne. Les SANS GAIN sont la moitié qui décide — si elle domine,
+    # le remède coûte des pages sans rien rendre.
+    tentes = fast_flights_patch.rechargements_tentes()
+    sans_gain = fast_flights_patch.rechargements_sans_gain()
+    if tentes or sans_gain:
+        print(f"🔁 rechargement : {tentes} recherche(s) rechargée(s), "
+              f"{sans_gain} sans gain")
+
 
 def _rapporter_equivalence(enrichies: list) -> None:
     """Dit combien de panneaux lus coïncident avec le prix de recherche.
