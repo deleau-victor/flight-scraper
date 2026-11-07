@@ -2036,25 +2036,53 @@ def _warn_return_rows_dropped(
     )
 
 
-async def resolve_return_segments_async(
+async def resolve_return_with_facts_async(
     legs: Sequence[TfsLeg], *, locale: str, fetch: Fetcher = fetch_html_async,
-) -> tuple[SegmentRef, ...] | None:
-    """Découvre les segments du retour en n'épinglant que l'aller.
+) -> tuple[tuple[SegmentRef, ...] | None, dict[str, SegmentFacts]]:
+    """La chaîne du retour ET les faits d'affichage de ses segments.
 
-    Une page de résultats n'expose que les segments de l'aller. Un `tfs` dont
-    seul l'aller porte un `Segment` rend la liste des retours — c'est ainsi
-    qu'on obtient le numéro de vol du retour sans aucun clic.
+    La page qu'on ouvre pour épingler le retour porte, dans son blob `ds:1`,
+    les quinze attributs de CHACUN de ses segments — heures, dates, durée,
+    appareil, cabine, espace jambes, CO₂, aéroports, opérant. Mesuré sur une
+    capture : 2 chaînes (l'aller ET le retour), 2 et 3 jeux de faits.
 
-    Quand plusieurs retours existent, on retient le moins cher : c'est déjà
-    l'hypothèse du prix que Google affiche sur la ligne aller.
+    Les lire ne coûte RIEN de plus : la page est déjà chargée et payée.
+    `resolve_return_segments_async` les jetait, faute d'un endroit où les
+    mettre — c'est arrêter de jeter, pas collecter davantage.
+
+    Les faits sont indexés par `identity_key`, la même clé que
+    `FlightOffer.segments_facts` : aller et retour tiennent donc dans UN seul
+    champ, sans en ajouter un second.
     """
     tfs = build_tfs(legs, trip="round-trip")
     html = await fetch(search_url(tfs, locale=locale), ROWS_READY)
+    # Le blob est lu UNE fois, quelle que soit la branche de décision : il est
+    # le même pour toutes, et le relire dans chaque sortie invitait à en
+    # oublier une.
+    faits = parse_segment_index(html).facts
     offertes = parse_itinerary_rows(html)
     rows = [row for row in offertes if row.segments]
     sans_segments = len(offertes) - len(rows)
+
+    def avec_faits(segments):
+        """Les faits des SEGMENTS RETENUS, et d'eux seuls.
+
+        Le blob porte aussi ceux de l'aller et des retours écartés : les
+        rendre tous ferait grossir `segments_facts` de données qui ne
+        décrivent pas l'offre.
+        """
+        if segments is None:
+            return None, {}
+        par_identite = {}
+        for chaine, jeux in zip(parse_segment_index(html).refs.values(),
+                                faits.values()):
+            for s, f in zip(chaine, jeux):
+                par_identite[identity_key(s)] = f
+        return segments, {identity_key(s): par_identite[identity_key(s)]
+                          for s in segments if identity_key(s) in par_identite}
+
     if not rows:
-        return None
+        return avec_faits(None)
 
     # Un seul candidat : il n'y a aucun choix à faire, et un prix illisible est
     # donc sans objet. C'est le cas de la fixture fr-FR, dont le prix
@@ -2062,7 +2090,7 @@ async def resolve_return_segments_async(
     if len(rows) == 1:
         if sans_segments:
             _warn_return_rows_dropped(legs[-1], len(offertes), sans_segments, 0)
-        return rows[0].segments
+        return avec_faits(rows[0].segments)
 
     # Plusieurs candidats : il faut des prix pour choisir. Si aucun n'est
     # lisible, on ne choisit PAS arbitrairement — on échoue, et l'appelant
@@ -2075,8 +2103,22 @@ async def resolve_return_segments_async(
             legs[-1], len(offertes), sans_segments, sans_prix
         )
     if not priced:
-        return None
-    return min(priced, key=lambda row: row.price).segments
+        return avec_faits(None)
+    return avec_faits(min(priced, key=lambda row: row.price).segments)
+
+
+async def resolve_return_segments_async(
+    legs: Sequence[TfsLeg], *, locale: str, fetch: Fetcher = fetch_html_async,
+) -> tuple[SegmentRef, ...] | None:
+    """La chaîne du retour seule — vue étroite sur
+    `resolve_return_with_facts_async`.
+
+    Conservée parce que ses appelants et leurs tests n'ont que faire des
+    faits : récupérer ceux-ci ne doit obliger personne à changer de contrat.
+    """
+    segments, _ = await resolve_return_with_facts_async(
+        legs, locale=locale, fetch=fetch)
+    return segments
 
 
 #: Base de la temporisation de reprise, en secondes : 2 s puis

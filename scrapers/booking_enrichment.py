@@ -19,7 +19,8 @@ from scrapers.booking_panel import (
     BookingPanel, MemoPanneaux, TfsLeg, _cause_courte, build_tfs,
     fetch_html_async,
     fetch_panel_async, format_booking_options, format_segment_refs, is_pinnable,
-    offer_booking_urls, parse_segment_refs_field, resolve_return_segments_async,
+    offer_booking_urls, parse_segment_refs_field,
+    resolve_return_with_facts_async,
     self_transfer_legs,
 )
 from utils import calculate_score, compute_baggage_penalty
@@ -254,6 +255,27 @@ async def _real_throttle() -> None:
 Throttle = Callable[[], Awaitable[None]]
 
 
+def fusionner_faits(champ_existant: str, nouveaux) -> str:
+    """Ajoute des faits de segment au champ de l'offre, sans écraser l'aller.
+
+    `segments_facts` est un dict JSON indexé par `identity_key` : l'aller et
+    le retour y tiennent donc ensemble, sans second champ. C'est ce choix de
+    clé, fait pour la sérialisation, qui rend la fusion triviale.
+
+    Rend le champ INTACT quand il n'y a rien à ajouter : une offre sans
+    retour résolu ne doit pas voir son champ réécrit pour rien.
+    """
+    if not nouveaux:
+        return champ_existant
+    from scrapers.booking_panel import (
+        format_segment_facts, parse_segment_facts_field,
+    )
+
+    fusionnes = dict(parse_segment_facts_field(champ_existant or ""))
+    fusionnes.update(nouveaux)
+    return format_segment_facts(fusionnes)
+
+
 async def enrich_offer_async(
     offer: FlightOffer, *, locale: str, requirement: str,
     fetch=fetch_html_async, throttle: Throttle = _real_throttle,
@@ -292,13 +314,14 @@ async def enrich_offer_async(
     # ce qui sépare un lien vers la RÉSERVATION d'un lien vers une page de
     # résultats — et il ne coûte rien de plus : le fetch a déjà eu lieu.
     resolved_return = ""
+    faits_retour: dict = {}
     for ticket in tickets:
         legs = ticket.legs
         # Épinglage : seul un aller-retour arrive avec un retour non épinglé.
         if ticket.trip == "round-trip" and not legs[-1].segments:
             await throttle()
             try:
-                segments = await resolve_return_segments_async(
+                segments, faits = await resolve_return_with_facts_async(
                     legs, locale=locale, fetch=fetch
                 )
             except Exception as e:
@@ -343,6 +366,10 @@ async def enrich_offer_async(
                 continue
             legs = legs[:-1] + (replace(legs[-1], segments=segments),)
             resolved_return = format_segment_refs([[legs[-1]]])
+            # Les faits ne sont retenus QU'APRÈS la garde d'épinglabilité :
+            # décrire un retour qu'on a refusé d'épingler rangerait dans
+            # l'offre les attributs d'un voyage qu'elle ne porte pas.
+            faits_retour = faits
 
         async def _lire():
             # La temporisation est DANS le chargement : une lecture
@@ -426,6 +453,8 @@ async def enrich_offer_async(
 
     enriched = apply_panels(
         replace(offer, segments_retour=resolved_return or offer.segments_retour,
+                segments_facts=fusionner_faits(offer.segments_facts,
+                                               faits_retour),
                 liens_ota=liens_champ),
         panels, requirement,
         # Une seule étiquette agrégée ; le détail par billet est dans
