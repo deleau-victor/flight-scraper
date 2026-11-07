@@ -70,7 +70,11 @@ def test_AUCUNE_page_reelle_ne_montre_de_ligne_tronquee():
         FIXTURES / "google_flights_chains.html",
         FIXTURES / "google_flights_segments.html",
     ]
-    assert len(pages) == 5, [p.name for p in pages]
+    # SIX depuis le 2026-11-07 : `recherche_sans_vol.html` est une page
+    # réelle sans AUCUNE ligne — zéro tronquée y est donc vrai aussi, et
+    # trivialement. Le compte est épinglé pour qu'une fixture supprimée par
+    # accident fasse tomber la garde plutôt que de la vider en silence.
+    assert len(pages) == 6, [p.name for p in pages]
     incompletes = {p.name: _lignes_incompletes(p.read_text(encoding="utf-8"))
                    for p in pages}
     assert incompletes == {p.name: 0 for p in pages}, incompletes

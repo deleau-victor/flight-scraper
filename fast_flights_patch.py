@@ -774,7 +774,22 @@ def patch_fast_flights_timeout(
 
             # Attente du sélecteur de résultats Google Flights (timeout long
             # car AQP/CUZ peuvent demander 15-20s de compute serveur)
-            await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
+            try:
+                await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
+            except Exception:
+                # Ce sélecteur n'arrive JAMAIS sur une page sans vol : Google
+                # y répond « No options matching your search », vérifié à
+                # l'œil le 2026-11-07. Lever ici perdrait la page avec
+                # l'exception — on ne pourrait même pas la regarder — et
+                # l'appelant classerait « on n'a pas pu tester » une réponse
+                # parfaitement claire.
+                #
+                # Une page qui n'a PAS rendu continue de lever : la garde
+                # exige la preuve du rendu, jamais l'absence de preuve du
+                # contraire.
+                if not page_sans_vols(await page.content()):
+                    raise
+                return await page.content()
             # Le marqueur vient trop tôt : les prix d'agence arrivent après.
             await attendre_prix_stables(page)
             return await page.content()
@@ -1094,7 +1109,27 @@ def patch_fast_flights_layovers():
 
     def parse_response_patched(r, **kwargs):
         global _layover_exception_warned, _layover_mismatch_warned
-        result = _original_parse_response(r, **kwargs)
+        try:
+            result = _original_parse_response(r, **kwargs)
+        except Exception:
+            # « Aucun vol » est un RÉSULTAT, pas une panne. La bibliothèque
+            # lève `RuntimeError("No flights found")` sur une page qui dit
+            # pourtant explicitement « No options matching your search » —
+            # et l'appelant ne peut plus distinguer cette réponse d'un
+            # réseau coupé. Il la mémorise donc comme « non testée », et
+            # resonde la route à chaque run : MESURÉ ~13 chargements par
+            # run pour BVA→LIM, dont la mort était connue depuis le
+            # 2026-10-17.
+            #
+            # `page_sans_vols` exige une PREUVE que l'application a rendu :
+            # une réponse tronquée continue donc de lever. `self_transfer
+            # _builder` traite déjà `if not result.flights:` — un résultat
+            # vide est un cas attendu de ce dépôt, pas une nouveauté.
+            if not page_sans_vols(getattr(r, "text", "") or ""):
+                raise
+            from fast_flights import Result
+
+            return Result(current_price="", flights=[])
         try:
             layovers = extract_layovers_from_html(r.text)
         except Exception as e:
@@ -1160,6 +1195,55 @@ def chaines_examinees() -> int:
 def chaines_sans_appariement() -> dict[str, int]:
     """Compte des chaînes non appariées de ce process, par cause."""
     return dict(_chaines_sans_appariement)
+
+
+#: Les cinq `jsname` que Google répète 365 fois — la grille de dates — sur
+#: TOUTES les pages de recherche, vides ou pleines. Mesuré le 2026-11-07 :
+#: les 121 `jsname` d'une page sans vol sont un sous-ensemble strict de ceux
+#: d'une page pleine. C'est la même application, entièrement rendue, moins
+#: les résultats.
+#:
+#: Un seul suffit : ils vont et viennent ensemble, et en exiger plusieurs ne
+#: ferait que multiplier les occasions que Google en renomme un.
+_MARQUEUR_APPLICATION_RENDUE = '[jsname="mG3Az"]'
+
+#: Ce qui prouve qu'une page PORTE des vols. Les deux, parce que la page des
+#: résultats et celle des sections n'exposent pas les mêmes : `li.pIav2d`
+#: manque sur une capture réduite aux sections, et l'inverse arrive aussi.
+_MARQUEURS_DE_VOLS = ('li.pIav2d', 'div[jsname="IWWDBc"], div[jsname="YdtKid"]')
+
+
+def page_sans_vols(html: str) -> bool:
+    """La page a RENDU et ne propose AUCUN vol — à distinguer d'un échec.
+
+    MESURÉ le 2026-11-07 : BVA→LIM expire au bout de 12 s parce que le
+    sélecteur de résultats n'arrive jamais, et Google répond pourtant une
+    page complète disant « No options matching your search ». Vérifié à
+    l'œil sur la vraie page.
+
+    Le message lui-même n'est PAS dans le HTML capturé — il est rendu plus
+    tard par JS. Le signal est donc structurel : la grille de dates est là,
+    et aucune ligne de vol ne l'est.
+
+    SÛRETÉ : la fonction exige une PREUVE que l'application a rendu, jamais
+    une absence de preuve du contraire. Un faux négatif coûte ce qu'on paie
+    déjà — une route resondée au prochain run. Un faux POSITIF écrirait
+    « route morte » dans un cache à TTL de 7 jours sur une panne de réseau,
+    et se lirait une semaine comme seize routes mortes. Si Google renomme le
+    marqueur, on retombe donc exactement sur le comportement d'aujourd'hui.
+
+    Les marqueurs sont cherchés comme ÉLÉMENTS, jamais comme texte : sur la
+    page vide, `li.pIav2d` apparaît NEUF fois dans le JavaScript pour ZÉRO
+    élément, et compter la chaîne aurait conclu « il y a des vols ».
+    """
+    from selectolax.lexbor import LexborHTMLParser
+
+    if not html:
+        return False
+    parser = LexborHTMLParser(html)
+    if any(parser.css(marqueur) for marqueur in _MARQUEURS_DE_VOLS):
+        return False
+    return bool(parser.css(_MARQUEUR_APPLICATION_RENDUE))
 
 
 def _repli_degrade(repli, escales, destination) -> bool:
