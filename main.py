@@ -232,6 +232,27 @@ def _annoncer_charge(request, phases, *, prefiltre: bool = False,
     charge.annoncer(phases, prefiltre=pages_prefiltre,
                     hubs_froids=hubs_froids, incomplet=incomplet)
 
+    # Le TROISIÈME froid, et le plus coûteux des trois. L'annonce savait
+    # nommer un préfiltre froid et des hubs périmés ; elle ignorait un cache
+    # de PAGES invalidé. MESURÉ le 2026-11-07 : l'empreinte passe à v3, 219
+    # entrées deviennent illisibles, et le run charge 351 pages là où le même
+    # travail en coûte 183 une fois le cache reconstruit — pendant que
+    # l'annonce disait « ~178 ».
+    #
+    # On NE GONFLE PAS le budget avec ce nombre, contrairement au préfiltre
+    # froid : une entrée périmée ne coûte une page que si le run en a besoin,
+    # et on ne sait pas lesquelles. 219 périmées n'ont coûté que ~138 pages
+    # de plus. Annoncer ce qu'on sait, ne pas inventer ce qu'on ignore —
+    # l'alarme de budget sonnera, et cette ligne-ci dira pourquoi.
+    import cache
+
+    perimees = cache.entrees_perimees()
+    if perimees:
+        print(f"📦 Cache de pages INVALIDÉ : {perimees} entrée(s) ignorée(s) "
+              f"(empreinte v{cache.CACHE_VERSION}). Ce run rechargera celles "
+              f"dont il a besoin — compte nettement plus que le repère "
+              f"ci-dessus, et le budget sonnera sans que ce soit une dérive.")
+
 
 def _run_self_transfer(google_results, request):
     """Hubs (découverte), puis tronçons : deux frontières, deux contrôles."""

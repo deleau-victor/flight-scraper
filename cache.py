@@ -342,6 +342,40 @@ def save_leg_cache(query, flights: list, *, origine: str) -> None:
         print(f"      ⚠️  Erreur cache write {query.cle_cache}: {e}")
 
 
+def entrees_perimees() -> int:
+    """Combien d'entrées de cache le code ne sait PLUS lire.
+
+    Le run devra les recharger. Extraite de `cache_stats`, qui calculait déjà
+    ce nombre mais se contentait de l'imprimer — or c'est AVANT la dépense
+    qu'il sert.
+
+    MESURÉ le 2026-11-07 : l'empreinte est passée à v3 (la lecture des
+    chaînes avait changé) et 219 entrées sont devenues illisibles d'un coup.
+    Le run suivant a chargé 351 pages là où le même travail en a coûté 183
+    une fois le cache reconstruit.
+
+    Un fichier ILLISIBLE compte comme une entrée périmée : ce qui importe est
+    ce que le run devra repayer, pas la raison pour laquelle il le paiera.
+    """
+    _ensure_cache_dirs()
+    perimees = 0
+    for repertoire, exiger in ((ROUND_TRIP_CACHE, True), (ONE_WAY_CACHE, True),
+                               (CALENDAR_CACHE, False)):
+        if not os.path.exists(repertoire):
+            continue
+        for nom in os.listdir(repertoire):
+            if not nom.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(repertoire, nom), encoding="utf-8") as fh:
+                    if not entree_utilisable(json.load(fh),
+                                             exiger_origine=exiger):
+                        perimees += 1
+            except (json.JSONDecodeError, IOError):
+                perimees += 1
+    return perimees
+
+
 def cache_stats():
     _ensure_cache_dirs()
     rt_files = [f for f in os.listdir(ROUND_TRIP_CACHE) if f.endswith(".json")] if os.path.exists(ROUND_TRIP_CACHE) else []

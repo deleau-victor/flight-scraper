@@ -416,7 +416,30 @@ async def _scrape_calendar_for_route_uncached(
 
         await page.goto(url, timeout=CALENDAR_GOTO_TIMEOUT_MS)
         await _dismiss_consent_fallback(page)
-        await page.locator(_SEL_RESULTS_LOADED).wait_for(timeout=CALENDAR_RESULTS_TIMEOUT_MS)
+        try:
+            await page.locator(_SEL_RESULTS_LOADED).wait_for(
+                timeout=CALENDAR_RESULTS_TIMEOUT_MS)
+        except Exception:
+            # Ce sélecteur n'arrive JAMAIS sur une page sans vol : Google y
+            # répond « No options matching your search » (vérifié à l'œil le
+            # 2026-11-07). MESURÉ : `❌ CRL→LIM: TimeoutError … (13.0s)` à
+            # chaque run, alors que c'est une RÉPONSE, pas une panne.
+            #
+            # `page_sans_vols` était déjà câblée sur le transport de
+            # `fast_flights`, mais cette phase a son PROPRE code Playwright :
+            # deux sites d'appel attendaient le même sélecteur, un seul avait
+            # la garde. Une mutation prouve qu'un appel existe, jamais qu'il
+            # n'en manque pas un autre.
+            #
+            # Zéro cellule est la bonne réponse — la route ne produira aucun
+            # combo, et c'est exact. Une page qui n'a PAS rendu continue de
+            # lever : la garde exige la preuve du rendu, sinon une coupure
+            # réseau se lirait « cette route n'a aucun vol ».
+            from fast_flights_patch import page_sans_vols
+
+            if not page_sans_vols(await page.content()):
+                raise
+            return []
 
         # Open Date grid → triggers initial GetCalendarGrid
         await page.locator(_SEL_DATE_GRID_BUTTON).click(timeout=5000)
