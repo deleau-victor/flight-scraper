@@ -209,3 +209,73 @@ async def test_le_transport_RELIT_une_reponse_dont_les_chaines_manquent(
 
     assert html == "<complète>", "la réponse rattrapée doit être celle rendue"
     assert page.rechargements == 1, "UN rechargement, pas zéro, pas deux"
+
+
+# ------------------------------------------- LA PAGE QUI A RÉFUTÉ LE SOUPÇON
+#
+# `recherche_chaines_completes.html` est ORY→LIM 2027-04-29 / retour
+# 2027-05-21, capturée le 2026-11-07 sur la session connectée. La veille, le
+# run a perdu une offre de CETTE route à CETTE date en `not-pinnable`.
+#
+# Réduite à ce que les lecteurs consomment — le blob `ds:1` et les quatre
+# sections de résultats, 11,5 % de l'original — après vérification que les
+# cinq lecteurs rendent une sortie IDENTIQUE à celle de la page entière.
+# Lavée ensuite, et la même équivalence revérifiée après lavage : un gommage
+# qui change une sortie aurait touché du porteur.
+#
+# ATTENTION à ce qu'elle N'EST PAS : capturée par le transport des PANNEAUX,
+# qui ouvre la session mais n'ajoute pas le jeton OTA. Ce n'est donc pas une
+# capture du régime riche, et elle ne peut pas servir à éprouver les prix
+# d'agence.
+
+def test_la_page_du_lendemain_resout_ses_DIX_SEPT_lignes():
+    """Le contre-exemple, gardé.
+
+    Si un jour `lignes_tronquees` se met à compter sur cette page, c'est le
+    lecteur qui aura régressé — et plus la réponse, puisque celle-ci est
+    figée.
+    """
+    html = _lire("recherche_chaines_completes.html")
+    assert len(ffp.extract_segments_from_html(html, compter=False)) == 17
+    assert lignes_tronquees(html) == 0
+
+
+def test_la_chaine_LUE_PAR_UN_HUMAIN_est_bien_celle_qu_on_extrait():
+    """Vérité terrain, et la seule du dépôt qui vienne d'un œil.
+
+    Le propriétaire a lu sur cette page, capture d'écran à l'appui :
+    ORY→MAD en `IB 570`, puis MAD→LIM en `IB 125`. Le run de la veille avait
+    produit l'amorce `ORY-MAD-IB-576` — un chiffre d'écart — et ne trouvait
+    aucune continuation. Ce test épingle l'accord entre la page et nous.
+    """
+    from scrapers import booking_panel as bp
+
+    index = bp.parse_segment_index(_lire("recherche_chaines_completes.html"))
+    par_numeros = {tuple(f"{s.carrier}{s.number}" for s in c): c
+                   for c in index.refs.values()}
+    assert ("IB570", "IB125") in par_numeros, sorted(par_numeros)
+
+    chaine = par_numeros[("IB570", "IB125")]
+    assert (chaine[0].from_iata, chaine[0].to_iata) == ("ORY", "MAD")
+    assert (chaine[-1].from_iata, chaine[-1].to_iata) == ("MAD", "LIM")
+
+
+def test_la_fixture_ne_porte_aucune_donnee_personnelle():
+    """Une page authentifiée porte le nom et l'adresse de son propriétaire —
+    MESURÉ sur l'original : 11 fois le prénom, 7 fois l'e-mail, 3 URL de
+    photo de profil. `tests/fixtures/` part dans git, publiquement.
+
+    Ce test est la garde qui survit à la mémoire : il échouera si quelqu'un
+    remplace un jour cette fixture par une capture non lavée.
+    """
+    import re
+
+    html = _lire("recherche_chaines_completes.html")
+    for nom, motif in (
+        ("e-mail", r"[\w.+-]+@[\w-]+\.[\w.]+"),
+        ("photo de profil", r"lh\d\.googleusercontent\.com/[\w\-/=]+"),
+        ("jeton de session", r"(?i)\b(?:SAPISID|APISID|SSID|HSID)\b"),
+        ("jeton xsrf", r'"(?:at|xsrf|FdrFJe|SNlM0e)"\s*:\s*"[^"]{10,}"'),
+        ("identifiant de compte", r"(?i)authuser|gaia|obfuscated"),
+    ):
+        assert not re.search(motif, html), f"{nom} présent dans la fixture"
