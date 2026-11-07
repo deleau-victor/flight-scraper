@@ -777,7 +777,30 @@ def patch_fast_flights_timeout(
             await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
             # Le marqueur vient trop tôt : les prix d'agence arrivent après.
             await attendre_prix_stables(page)
-            return await page.content()
+
+            async def relire() -> str:
+                """Recharge la recherche et la relit, marqueurs compris.
+
+                Un SECOND chargement sur le compte, que `contexte_connecte`
+                n'a pas vu — il ne compte qu'à l'OUVERTURE du contexte. Même
+                geste et même raison que `_recharger` pour les panneaux, qui
+                compte aussi explicitement.
+
+                Ré-attendre `.eQ35Ce` PUIS les prix stables : une page
+                rechargée repart sans résultats, et lire son contenu tout de
+                suite rendrait une page vide — qu'on prendrait pour une
+                réponse plus pauvre, donc qu'on écarterait, rendant le
+                rechargement inutile en silence.
+                """
+                from scrapers.charge import compter_chargement
+
+                compter_chargement()
+                await page.reload(timeout=goto_timeout_ms)
+                await page.locator(".eQ35Ce").wait_for(timeout=wait_timeout_ms)
+                await attendre_prix_stables(page)
+                return await page.content()
+
+            return await page_appariee(await page.content(), relire=relire)
 
     fl_pw.fetch_with_playwright = fetch_with_playwright_patched
     print(
@@ -1229,6 +1252,93 @@ def extract_segments_from_html(
             # plutôt que d'épingler un itinéraire différent.
             out.append(chaine if chaine is not None else first_segments)
     return out
+
+
+# Drapeau d'une famille nouvelle : les autres du dépôt parlent d'une LECTURE
+# qui a échoué (blob, retour, panneau). Celui-ci annonce qu'une RÉPONSE DE
+# RECHERCHE incomplète a été rattrapée.
+_recherche_rechargee_warned = False
+
+
+def _warn_recherche_rechargee(avant: int, apres: int) -> None:
+    """Annonce qu'une réponse sans chaînes a été rattrapée par rechargement.
+
+    Le taux vient du SERVEUR et peut changer sans nous : il mérite d'être
+    visible, comme celui des panneaux. Un rattrapage réussi n'est pas une
+    dégradation — les chaînes récupérées sont les bonnes — donc `ℹ️` et non
+    `⚠️`. Une seule fois par process, comme les sept autres drapeaux.
+    """
+    global _recherche_rechargee_warned
+    if _recherche_rechargee_warned:
+        return
+    _recherche_rechargee_warned = True
+    print(
+        f"ℹ️  recherche:rechargee — réponse dont le blob ds:1 ne portait pas "
+        f"les chaînes de ses lignes ({avant} tronquée(s)), rattrapée par "
+        f"rechargement ({apres} après). MESURÉ le 2026-11-06 : 6 offres sur "
+        f"60 perdues en `not-pinnable` faute de chaîne ; le 2026-11-07 la "
+        f"même route au même jour se résout 17 fois sur 17. C'est la RÉPONSE "
+        f"qui varie, pas le lecteur (information unique par process)."
+    )
+
+
+def lignes_tronquees(html: str) -> int:
+    """Combien de lignes de vol portent une chaîne que le blob n'a pas rendue.
+
+    Une chaîne complète a un segment de plus que d'escales. Quand le blob
+    `ds:1` ne porte pas celle d'une ligne, `extract_segments_from_html` se
+    replie sur le premier segment seul — pendant que la ligne, elle, annonce
+    toujours ses escales. D'où `len(segments) <= len(escales)`.
+
+    Le VOL DIRECT est le cas qui discrimine, et c'est pour lui que le test
+    est `<=` et non `!=` : un segment, zéro escale, donc `1 <= 0` est faux et
+    il n'est pas compté. Le compter déclencherait un rechargement sur presque
+    toutes les pages, puisque presque toutes en portent un.
+
+    Les deux lecteurs itèrent la page à l'identique — leurs docstrings en
+    font une contrainte dure — donc `zip` apparie bien ligne à ligne. Sans
+    cette garantie, on attribuerait les escales d'un itinéraire à un autre,
+    la classe d'erreur que ce dépôt existe à éviter.
+
+    `compter=False` : le comptage du plancher a UN propriétaire, l'appel de
+    `parse_response`. Compter ici doublerait un chiffre qui sert à décider
+    quoi corriger ensuite.
+    """
+    segments = extract_segments_from_html(html, compter=False)
+    escales = extract_layovers_from_html(html)
+    return sum(1 for s, e in zip(segments, escales) if len(s) <= len(e))
+
+
+async def page_appariee(premiere: str, *, relire, compter=None) -> str:
+    """La page de recherche, relue UNE fois si son blob est incomplet.
+
+    MESURÉ : le run du 2026-11-06 a perdu 6 offres sur 60 faute de chaîne,
+    et la même route le lendemain s'est résolue 17 fois sur 17. Le défaut
+    est dans la réponse, pas dans le lecteur — même phénomène que les 31 %
+    de réponses sans panneau, dont le remède mesuré est le rechargement
+    (fiabilité 2/9 → 8/9), pas l'attente.
+
+    On garde la MEILLEURE des deux et jamais la dernière : un rechargement
+    peut rendre une réponse plus pauvre, et garder la seconde parce qu'elle
+    est seconde perdrait des chaînes déjà acquises.
+
+    UNE relecture, jamais deux : chaque chargement coûte au compte Google,
+    déjà bridé une fois par le volume (`scrapers.charge`).
+
+    `compter` est la couture de test, résolue AU MOMENT DE L'APPEL comme
+    ailleurs dans le dépôt : liée à l'import, elle échapperait au
+    monkeypatch.
+    """
+    compter = compter or lignes_tronquees
+    manquantes = compter(premiere)
+    if not manquantes:
+        return premiere
+    seconde = await relire()
+    apres = compter(seconde)
+    if apres < manquantes:
+        _warn_recherche_rechargee(manquantes, apres)
+        return seconde
+    return premiere
 
 
 def extract_segment_facts_from_html(html: str) -> list[dict]:
