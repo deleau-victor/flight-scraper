@@ -165,6 +165,10 @@ def test_aucune_capture_ne_porte_de_donnee_personnelle():
 
     captures = sorted(FIXTURES.glob("recherche_*.html"))
     assert len(captures) >= 3, "les captures de recherche ont disparu"
+    # Les panneaux capturés SOUS SESSION (2026-11-30) : le riche est une page
+    # authentifiée réduite, le captcha imprime l'IP du demandeur en clair.
+    captures += [FIXTURES / "booking_panel_riche.html",
+                 FIXTURES / "booking_panel_captcha.html"]
 
     for capture in captures:
         html = capture.read_text(encoding="utf-8")
@@ -174,5 +178,7 @@ def test_aucune_capture_ne_porte_de_donnee_personnelle():
             ("jeton de session", r"(?i)\b(?:SAPISID|APISID|SSID|HSID)\b"),
             ("jeton xsrf", r'"(?:at|xsrf|FdrFJe|SNlM0e)"\s*:\s*"[^"]{10,}"'),
             ("identifiant de compte", r"(?i)authuser|gaia|obfuscated"),
+            # 2001:db8::/32 est le préfixe RÉSERVÉ à la documentation.
+            ("adresse IP", r"IP address:\s*(?!2001:db8::)\S+"),
         ):
             assert not re.search(motif, html), f"{nom} dans {capture.name}"

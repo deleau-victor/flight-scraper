@@ -4,14 +4,14 @@
   "departure_to": "2027-05-21",
   "legs": [
     {
-      "origins": ["CDG", "ORY", "BVA", "CRL", "BRU"],
-      "destinations": ["LIM", "CUZ", "AQP"],
+      "origins": ["CDG", "BVA", "CRL", "ORY"],
+      "destinations": ["LIM"],
       "weekdays": ["wed", "thu", "fri", "sat"],
       "nights": [21, 22, 23, 24, 25, 26, 27]
     },
     {
-      "origins": ["LIM", "CUZ", "AQP"],
-      "destinations": ["CDG", "ORY", "BVA", "CRL", "BRU"],
+      "origins": ["LIM"],
+      "destinations": ["CDG", "BVA", "CRL", "ORY"],
       "weekdays": ["fri", "sat", "sun", "mon"]
     }
   ],

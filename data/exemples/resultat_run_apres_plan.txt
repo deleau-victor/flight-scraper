@@ -1,0 +1,512 @@
+⚙️  fast-flights patché : goto 12000ms + wait_for 12000ms + consent RGPD + locale en-US + playwright-stealth
+⚙️  fast-flights patché : Airport.type=1 (IATA) injecté → fixe CUZ/AQP/exotiques
+⚙️  fast-flights patché : Flight.layover_codes (escales réelles capturées)
+⚙️  fast-flights patché : Flight.segments (numéros de vol capturés)
+
+════════════════════════════════════════════════════════════════════════════════
+                      🔍 PRÉFILTRAGE DES ROUTES (hot zones)                      
+════════════════════════════════════════════════════════════════════════════════
+
+ 📦 4 routes en cache (2 
+   ✅ vivantes / 2 ❌    
+         mortes)         
+┏━━━━━━━━━━━┳━━━━━━━━━━━┓
+┃ From \ To ┃    LIM    ┃
+┡━━━━━━━━━━━╇━━━━━━━━━━━┩
+│       CDG │ ✅ 1 zone │
+│       BVA │ ❌ morte  │
+│       CRL │ ❌ morte  │
+│       ORY │ ✅ 1 zone │
+└───────────┴───────────┘
+
+✨ Toutes les routes sont en cache, pas de test à faire
+
+
+════════════════════════════════════════════════════════════════════════════════
+                          📅 PHASE 1 — CALENDAR PICKER                           
+════════════════════════════════════════════════════════════════════════════════
+
+🔍 2 routes | 5 workers
+
+📅 [████████████████████████████████████████] 2/2 (100%) | écoulé 0s
+🧮 112 cellules  📦 2 cache  🌐 0 net  ❌ 0 err
+
+ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+📦 ✅ CDG→LIM: 63 cellules (0.0s)
+📦 ✅ ORY→LIM: 49 cellules (0.0s)
+✅ Phase 1 terminée : 112 cellules brutes pour 2 routes
+
+🎯 Phase 1 → Phase 2 : 30 combos sélectionnés (top-25/route après filtre weekday/durée/prix)
+
+════════════════════════════════════════════════════════════════════════════════
+                    🛫 SCRAPER GOOGLE FLIGHTS (async + cache)                    
+════════════════════════════════════════════════════════════════════════════════
+
+🎯 Mode ciblé : 30 combos passés en override (skip prefilter)
+
+
+🔍 30 combinaisons | 5 workers
+⏱️  Estimation initiale : ~0.8 min (raffinée en live)
+📦 Cache : 522 round-trip + 407 one-way + 11 calendar (17031.7 KB)
+
+🛫 [████████████████████████████████████████] 30/30 (100%) | écoulé 0s | ETA 0s
+📦 30 cache  🌐 0 net  ⚠️  0 vides  ❌ 0 err
+
+[ 21/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-21(Fri) (22j) | min: €1074 (16 hr, 1esc)
+[ 22/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-23(Sun) (24j) | min: €1074 (16 hr, 1esc)
+[ 23/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-24(Mon) (25j) | min: €1074 (15 hr 10 min, 1esc)
+[ 24/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-21(Fri) (21j) | min: €1074 (16 hr, 1esc)
+[ 25/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-23(Sun) (23j) | min: €1074 (16 hr, 1esc)
+[ 26/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-24(Mon) (24j) | min: €1074 (16 hr, 1esc)
+[ 27/30] 📦 ✅ ORY→LIM 2027-04-29(Thu) → 2027-05-22(Sat) (23j) | min: €1129 (16 hr, 1esc)
+[ 28/30] 📦 ✅ ORY→LIM 2027-04-30(Fri) → 2027-05-22(Sat) (22j) | min: €1129 (16 hr, 1esc)
+[ 29/30] 📦 ✅ ORY→LIM 2027-04-28(Wed) → 2027-05-22(Sat) (24j) | min: €1129 (16 hr, 1esc)
+[ 30/30] 📦 ✅ ORY→LIM 2027-05-01(Sat) → 2027-05-22(Sat) (21j) | min: €1129 (16 hr, 1esc)
+✅ Google Flights terminé : 90 offres
+📊 Stats : 📦 30 cache | 🌐 0 réseau | ⚠️  0 vides | ❌ 0 erreurs
+💾 Google Flights sauvé : data/google_flights.csv
+
+════════════════════════════════════════════════════════════════════════════════
+                       🛰️  PHASE 0 — DÉCOUVERTE DES HUBS                        
+════════════════════════════════════════════════════════════════════════════════
+
+📦 Hubs en cache (data/hub_discovery.json) : ['BCN', 'MAD', 'AMS']
+
+════════════════════════════════════════════════════════════════════════════════
+                            🔀 SELF-TRANSFER BUILDER                             
+════════════════════════════════════════════════════════════════════════════════
+
+🛰️  Hubs : ['BCN', 'MAD', 'AMS']
+📊 30 meilleures combinaisons sélectionnées du run Google
+
+🔍 105 recherches uniques (45 aller-retour long-courrier, 60 allers simples court-courrier) contre 450 sans déduplication | 5 workers
+
+⚠️  parse_segment_chains : clé en double ('MAD', 'BOG', 'AV', '47', ('BOG',)) — nouvelle chaîne ignorée, la première conservée (avertissement unique par process).
+⚠️  parse_segment_chains : chains-dropped:1/87 — segment de forme inattendue ou chaîne non contiguë, ignorée(s) individuellement ; les autres chaînes de cette page restent exploitables (avertissement unique par process).
+⚠️  escale [MAD-BOG AV47 2027-04-28, escale n°1 à BOG (El Dorado International Airport)] : 105 min dérivée des heures contre 470 min annoncées par le DOM (écart 365 min) — la dérivée est retenue. 1er désaccord de ce process ; les suivants sont comptés (_layover_disagreement_count), pas affichés.
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:irresolu MAD⇄LIM 2027-05-01 (ValueError: aller non épinglable)
+⚠️  retour:aucun MAD⇄LIM 2027-05-01 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-30 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-30 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-28 — aucune option complétée sur 2
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:irresolu BCN⇄LIM 2027-04-29 (ValueError: aller non épinglable)
+⚠️  retour:aucun BCN⇄LIM 2027-04-29 — aucune option complétée sur 2
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:irresolu AMS⇄LIM 2027-04-28 (ValueError: aller non épinglable)
+⚠️  retour:aucun AMS⇄LIM 2027-04-28 — aucune option complétée sur 2
+📥 87/105 clés avec au moins un vol
+
+✅ Self-transfer builder terminé : 35 offres construites
+💾 Self-transfer sauvé : data/self_transfer.csv
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 🔀 AGGREGATION & RANKING ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+📥 Google Flights         : 90 offres
+📥 Self-transfer construit : 35 offres
+📊 Total avant dédup : 125
+✨ Total après dédup : 75 (50 doublons)
+⚠️  panneau:appauvri — Google a servi l'ancien gabarit (~4 vendeurs au lieu de ~13) pour CETTE réponse. Mesuré à ~20 % des réponses avec une session valide, donc une occurrence isolée ne prouve rien. 1er de ce process ; les suivants sont comptés, pas affichés, et le total est rapporté en fin de passe. Ne soupçonner la session (FLIGHT_SCRAPER_FIREFOX_PROFILE) que si ce total approche le nombre de panneaux lus.
+ℹ️  panel:reloaded — réponse sans panneau rattrapée par rechargement. Mesuré à 31 % des réponses le 2026-10-10 ; le rattrapage coûte ~4 s là où l'attente seule échouait au bout de 30 s (information unique par process).
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-29
+⚠️  baggage-unknown CDG→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-29
+⚠️  baggage-unknown CDG→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-29
+⚠️  price-above-displayed CDG→LIM 2027-04-29 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-29
+⚠️  price-above-displayed CDG→LIM 2027-04-29 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-29
+⚠️  price-above-displayed CDG→LIM 2027-04-29 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 3 tentative(s)) (reprise interrompue : TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.) CDG→LIM 2027-04-30
+⚠️  price-above-displayed CDG→LIM 2027-04-30 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 2 tentative(s)) (reprise interrompue : TimeoutError: Locator.wait_for: Timeout 12000ms exceeded.) CDG→LIM 2027-04-30
+⚠️  price-above-displayed CDG→LIM 2027-04-30 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-28
+⚠️  price-above-displayed CDG→LIM 2027-04-28 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-28
+⚠️  price-above-displayed CDG→LIM 2027-04-28 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-28
+⚠️  price-above-displayed CDG→LIM 2027-04-28 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-05-01
+⚠️  price-above-displayed CDG→LIM 2027-05-01 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-05-01
+⚠️  price-above-displayed CDG→LIM 2027-05-01 : réservable 741 € > affiché 704 € — soit Google a rendu un autre itinéraire que celui classé, soit le prix affiché vient d'un CSV et n'est plus contemporain du panneau
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  not-pinnable:ORY→LIM 2027-04-29
+⚠️  not-pinnable:ORY→LIM 2027-04-29
+⚠️  not-pinnable:ORY→LIM 2027-04-27
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-27
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-27
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-27
+⚠️  baggage-unknown ORY→LIM 2027-04-27 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  not-pinnable:ORY→LIM 2027-04-27
+⚠️  not-pinnable:ORY→LIM 2027-04-27
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+⚠️  not-pinnable:CDG→LIM 2027-04-28
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-27
+⚠️  not-pinnable:CDG→LIM 2027-04-27
+⚠️  not-pinnable:CDG→LIM 2027-04-27
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-27
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-27
+⚠️  ok (panneau:appauvri après 3 tentative(s)) CDG→LIM 2027-04-27
+⚠️  baggage-unknown CDG→LIM 2027-04-27 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  not-pinnable:ORY→LIM 2027-04-28
+⚠️  not-pinnable:ORY→LIM 2027-04-28
+⚠️  not-pinnable:ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  not-pinnable:ORY→LIM 2027-04-30
+⚠️  not-pinnable:ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  baggage-unknown ORY→LIM 2027-04-28 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-05-01
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-05-01
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  baggage-unknown ORY→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  baggage-unknown ORY→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  baggage-unknown ORY→LIM 2027-04-29 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-05-01
+⚠️  baggage-unknown ORY→LIM 2027-05-01 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  not-pinnable:ORY→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-05-01
+⚠️  baggage-unknown ORY→LIM 2027-05-01 : franchise non reconnue, aucune pénalité appliquée. Texte brut : ''
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-29
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-30
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-04-28
+⚠️  ok (panneau:appauvri après 3 tentative(s)) ORY→LIM 2027-05-01
+⚠️  not-pinnable:CDG→LIM 2027-04-30
+⚠️  not-pinnable:ORY→LIM 2027-04-30
+⚠️  not-pinnable:ORY→LIM 2027-04-29
+⚠️  not-pinnable:ORY→LIM 2027-04-28
+⚠️  not-pinnable:ORY→LIM 2027-05-01
+⚠️  not-pinnable:ORY→LIM 2027-04-30
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  not-pinnable:CDG→LIM 2027-05-01
+⚠️  not-pinnable:CDG→LIM 2027-04-27
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-29
+⚠️  not-pinnable:CDG→LIM 2027-04-27
+💳 37/75 offres enrichies du prix réservable
+📉 161 panneau(x) appauvri(s) rencontré(s) — à ~20 % de variance c'est attendu ; ne soupçonner la session que si ce nombre approche les 75 lectures demandées.
+📉 plancher : 2 chaîne(s) absente, 14 chaîne(s) ambigue, 120 reprise(s) appauvri
+💾 Ranking final sauvé : data/final_ranking.csv
+
+╭─────────────────────────────────────────────────────────────────────────────────────────────── 🏆 RANKING FINAL ───────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                                                                                                │
+│  Total offres : 75      Fenêtre : 2027-04-27 → 2027-05-24                                                                                                                                                      │
+│  Sources      : 41 GF + 34 ST                                                                                                                                                                                  │
+│                                                                                                                                                                                                                │
+│  Meilleur prix retenu : €652  (ORY → LIM, 20 nuits)                                                                                                                                                            │
+│  Meilleur score      : 760   (CDG → LIM, 21 nuits)                                                                                                                                                             │
+│  Plus rapide         : 15h10 (ORY → LIM)                                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+                                                                                      🏆 TOP 30 — RANKING FINAL (par score)                                                                                      
+                                                                                                                                                                                                                 
+      #   Score   Retenu   Billet   Réserv.   Vendeur       Bag.   Aller            Retour            N   AP↑   AP↓   Durée   E   ST   Compagnie                   Escale                         Source         
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+   ⭐ 1     760     €733     €733       733   Air Canada     ?     2027-04-29 Thu   2027-05-21 Fri   21   CDG   LIM   16h55   1        Air Canada                  Montréal (YUL) / Toro…          🛫 GF         
+   ⭐ 2     786     €758     €758       758   Air Canada     ?     2027-04-29 Thu   2027-05-23 Sun   23   CDG   LIM   16h55   1        Air Canada                  Montréal (YUL) / Toro…          🛫 GF         
+   ⭐ 3     792     €704     €704       704   —              ?     2027-04-29 Thu   2027-05-24 Mon   24   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+   ⭐ 4     792     €704     €704       704   —              ?     2027-04-30 Fri   2027-05-21 Fri   20   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+   ⭐ 5     792     €704     €704       704   —              ?     2027-04-30 Fri   2027-05-23 Sun   22   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+   ⭐ 6     792     €704     €704       704   —              ?     2027-04-28 Wed   2027-05-22 Sat   23   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+   ⭐ 7     792     €704     €704       704   —              ?     2027-05-01 Sat   2027-05-23 Sun   21   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+   ⭐ 8     810     €783     €783       783   —              ?     2027-05-01 Sat   2027-05-23 Sun   21   CDG   LIM   16h55   1        Air Canada                  Montréal (YUL) / Toro…          🛫 GF         
+   ⭐ 9     898     €741     €704       741   Justfly.com   +70€   2027-04-29 Thu   2027-05-21 Fri   21   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 10     898     €741     €704       741   wego          +70€   2027-04-29 Thu   2027-05-22 Sat   22   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 11     898     €741     €704       741   Justfly.com   +70€   2027-04-29 Thu   2027-05-23 Sun   23   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 12     898     €741     €704       741   Justfly.com   +70€   2027-04-30 Fri   2027-05-22 Sat   21   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 13     898     €741     €704       741   Justfly.com   +70€   2027-04-30 Fri   2027-05-24 Mon   23   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 14     898     €741     €704       741   Justfly.com   +70€   2027-04-28 Wed   2027-05-21 Fri   22   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 15     898     €741     €704       741   Justfly.com   +70€   2027-04-28 Wed   2027-05-23 Sun   24   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 16     898     €741     €704       741   Justfly.com   +70€   2027-04-28 Wed   2027-05-24 Mon   25   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 17     898     €741     €704       741   Justfly.com   +70€   2027-05-01 Sat   2027-05-22 Sat   20   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+  ⭐ 18     898     €741     €704       741   Justfly.com   +70€   2027-05-01 Sat   2027-05-24 Mon   22   CDG   LIM   18h55   1        Avianca                     Bogotá (BOG)                    🛫 GF         
+     19     914     €667     €667       667   —              ?     2027-04-29 Thu   2027-05-24 Mon   23   ORY   LIM   21h35   1   ⚠️   Iberia + Avianca + Trans…   MAD (self-transfer)      self_transfer_built  
+     20     926     €678     €678       678   —              ?     2027-04-29 Thu   2027-05-23 Sun   22   ORY   LIM   21h35   1   ⚠️   Iberia + Avianca + Trans…   MAD (self-transfer)      self_transfer_built  
+     21     940     €662     €662       662   —              ?     2027-04-27 Tue   2027-05-21 Fri   22   ORY   LIM   22h35   1   ⚠️   Iberia + Avianca + Trans…   MAD (self-transfer)      self_transfer_built  
+     22     940     €662     €662       662   —              ?     2027-04-27 Tue   2027-05-22 Sat   23   ORY   LIM   22h35   1   ⚠️   Iberia + Avianca + Trans…   MAD (self-transfer)      self_transfer_built  
+     23     950     €673     €673       673   —              ?     2027-04-27 Tue   2027-05-23 Sun   24   ORY   LIM   22h35   1   ⚠️   Iberia + Avianca + Trans…   MAD (self-transfer)      self_transfer_built  
+     24     954     €672     €672       672   —              ?     2027-04-28 Wed   2027-05-23 Sun   23   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+     25     954     €672     €672       672   —              ?     2027-04-28 Wed   2027-05-22 Sat   22   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+     26     954     €672     €672       672   —              ?     2027-04-28 Wed   2027-05-24 Mon   24   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+     27     954     €672     €672       672   —              ?     2027-04-29 Thu   2027-05-23 Sun   22   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+     28     954     €672     €672       672   —              ?     2027-04-29 Thu   2027-05-24 Mon   23   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+     29     964     €681     €681       681   —              ?     2027-04-27 Tue   2027-05-21 Fri   22   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+     30     964     €681     €681       681   —              ?     2027-04-27 Tue   2027-05-22 Sat   23   CDG   LIM   22h45   1   ⚠️   Iberia + Avianca            MAD (self-transfer)      self_transfer_built  
+                                                                                                                                                                                                                 
+
+                                                                             💰 TOP 15 PAR PRIX TOTAL                                                                             
+                                                                                                                                                                                  
+   #   Retenu   Billet   Réserv.   Vendeur                        Aller            Retour            N   AP↑   AP↓   Durée   E   Compagnie                         Source         
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+   1     €652     €652       652   —                              2027-04-30 Fri   2027-05-22 Sat   20   ORY   LIM     26h   1   Transavia + Avianca         self_transfer_built  
+   2     €662     €662       662   —                              2027-04-27 Tue   2027-05-21 Fri   22   ORY   LIM   22h35   1   Iberia + Avianca + Trans…   self_transfer_built  
+   3     €662     €662       662   —                              2027-04-27 Tue   2027-05-22 Sat   23   ORY   LIM   22h35   1   Iberia + Avianca + Trans…   self_transfer_built  
+   4     €662     €662       662   Iberia + Avianca + Transavia   2027-04-27 Tue   2027-05-24 Mon   25   ORY   LIM   22h35   1   Iberia + Avianca + Trans…   self_transfer_built  
+   5     €667     €667       667   —                              2027-04-29 Thu   2027-05-24 Mon   23   ORY   LIM   21h35   1   Iberia + Avianca + Trans…   self_transfer_built  
+   6     €667     €667       667   —                              2027-04-28 Wed   2027-05-24 Mon   24   ORY   LIM   24h15   1   Iberia + Avianca + Trans…   self_transfer_built  
+   7     €667     €667       667   —                              2027-04-28 Wed   2027-05-22 Sat   22   ORY   LIM   24h15   1   Iberia + Avianca + Trans…   self_transfer_built  
+   8     €672     €672       672   —                              2027-04-28 Wed   2027-05-23 Sun   23   CDG   LIM   22h45   1   Iberia + Avianca            self_transfer_built  
+   9     €672     €672       672   —                              2027-04-28 Wed   2027-05-22 Sat   22   CDG   LIM   22h45   1   Iberia + Avianca            self_transfer_built  
+  10     €672     €672       672   —                              2027-04-28 Wed   2027-05-24 Mon   24   CDG   LIM   22h45   1   Iberia + Avianca            self_transfer_built  
+  11     €672     €672       672   —                              2027-04-29 Thu   2027-05-23 Sun   22   CDG   LIM   22h45   1   Iberia + Avianca            self_transfer_built  
+  12     €672     €672       672   —                              2027-04-29 Thu   2027-05-24 Mon   23   CDG   LIM   22h45   1   Iberia + Avianca            self_transfer_built  
+  13     €672     €672       672   —                              2027-04-30 Fri   2027-05-22 Sat   20   CDG   LIM   28h40   1   Iberia + Avianca            self_transfer_built  
+  14     €673     €673       673   —                              2027-04-27 Tue   2027-05-23 Sun   24   ORY   LIM   22h35   1   Iberia + Avianca + Trans…   self_transfer_built  
+  15     €678     €678       678   —                              2027-04-29 Thu   2027-05-23 Sun   22   ORY   LIM   21h35   1   Iberia + Avianca + Trans…   self_transfer_built  
+                                                                                                                                                                                  
+
+                               ⚡ TOP 10 LES PLUS RAPIDES                                
+                                                                                         
+   #   Durée   Retenu   Aller            AP↑   AP↓   Compagnie    Escale         Source  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+   1   15h10    €1074   2027-04-29 Thu   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF   
+   2   15h10    €1083   2027-04-29 Thu   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF   
+   3   15h10    €1091   2027-04-29 Thu   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF   
+   4   15h10    €1110   2027-05-01 Sat   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF   
+   5   15h10    €1127   2027-05-01 Sat   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF   
+   6   15h35    €1074   2027-04-28 Wed   ORY   LIM   Iberia       Madrid (MAD)   🛫 GF   
+   7     16h    €1074   2027-04-28 Wed   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF   
+   8     16h    €1074   2027-04-28 Wed   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF   
+   9     16h    €1074   2027-05-01 Sat   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF   
+  10     16h    €1074   2027-05-01 Sat   ORY   LIM   Air Europa   Madrid (MAD)   🛫 GF   
+                                                                                         
+
+                 🎯 STATS PAR AÉROPORT D'ARRIVÉE                  
+                                                                  
+  AP↓   Billet min   Retenu min   Δ vs min   Durée min   Nb vols  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  LIM         €652         €652       0.0%       15h10        75  
+                                                                  
+
+                 🛫 STATS PAR AÉROPORT DE DÉPART                  
+                                                                  
+  AP↑   Billet min   Retenu min   Δ vs min   Durée min   Nb vols  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  ORY         €652         €652       0.0%       15h10        40  
+  CDG         €672         €672      +3.1%       16h55        35  
+                                                                  
+
+                          🛬 STATS PAR ROUTE                          
+                                                                      
+  Route     Billet min   Retenu min   Δ vs min   Durée min   Nb vols  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+  ORY→LIM         €652         €652       0.0%       15h10        40  
+  CDG→LIM         €672         €672      +3.1%       16h55        35  
+                                                                      
+
+                    📊 STATS PAR SOURCE                    
+                                                           
+        Source          Nb vols   Retenu min   Retenu moy  
+ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+         🛫 GF               41         €704         €925  
+  self_transfer_built        34         €652         €798  
+                                                           
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 🔀 TOP 10 SELF-TRANSFER — à réserver en 2 billets séparés                                                                                                                                                      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #1 · €652 retenu · ORY → LIM · 20 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-30 (Fri) → 2027-05-22 (Sat)  ·  20 nuits                                                                                                                                                            │
+│ 💶 652€ billet  =  652€                                                                                                                                                                                        │
+│ ✈️  Transavia + Avianca                                                                                                                                                                                        │
+│ ⏱️  Durée aller : 26h  ·  Escale : MAD (self-transfer)                                                                                                                                                         │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-30): ORY→MAD (Transavia, €73, 9:30 PM on Fri, Apr 30→11:40 PM on Fri, Apr 30) + 8h30 escale + leg2 (2027-05-01): MAD→LIM (Avianca, €524, 8:10 AM on Sat, May 1→4:30 PM on Sat, May 1) │
+│    • Retour leg3 (2027-05-22): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 12h15 escale + leg4 (2027-05-23): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #2 · €662 retenu · ORY → LIM · 22 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-21 (Fri)  ·  22 nuits                                                                                                                                                            │
+│ 💶 662€ billet  =  662€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca + Transavia                                                                                                                                                                               │
+│ ⏱️  Durée aller : 22h35  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-27): ORY→MAD (Iberia, €83, 7:00 PM on Tue, Apr 27→9:05 PM on Tue, Apr 27) + 5h15 escale + leg2 (2027-04-28): MAD→LIM (Avianca, €524, 2:20 AM on Wed, Apr 28→10:35 AM on Wed, Apr 28)  │
+│    • Retour leg3 (2027-05-21): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 10h35 escale + leg4 (2027-05-22): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #3 · €662 retenu · ORY → LIM · 23 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-22 (Sat)  ·  23 nuits                                                                                                                                                            │
+│ 💶 662€ billet  =  662€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca + Transavia                                                                                                                                                                               │
+│ ⏱️  Durée aller : 22h35  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-27): ORY→MAD (Iberia, €83, 7:00 PM on Tue, Apr 27→9:05 PM on Tue, Apr 27) + 5h15 escale + leg2 (2027-04-28): MAD→LIM (Avianca, €524, 2:20 AM on Wed, Apr 28→10:35 AM on Wed, Apr 28)  │
+│    • Retour leg3 (2027-05-22): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 12h15 escale + leg4 (2027-05-23): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #4 · €662 retenu · ORY → LIM · 25 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-27 (Tue) → 2027-05-24 (Mon)  ·  25 nuits                                                                                                                                                            │
+│ 💶 662€ billet  →  662€ réservable (Iberia + Avianca + Transavia)  =  662€                                                                                                                                     │
+│ ✈️  Iberia + Avianca + Transavia                                                                                                                                                                               │
+│ ⏱️  Durée aller : 22h35  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-27): ORY→MAD (Iberia, €83, 7:00 PM on Tue, Apr 27→9:05 PM on Tue, Apr 27) + 5h15 escale + leg2 (2027-04-28): MAD→LIM (Avianca, €524, 2:20 AM on Wed, Apr 28→10:35 AM on Wed, Apr 28)  │
+│    • Retour leg3 (2027-05-24): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 15h00 escale + leg4 (2027-05-25): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #5 · €667 retenu · ORY → LIM · 23 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-29 (Thu) → 2027-05-24 (Mon)  ·  23 nuits                                                                                                                                                            │
+│ 💶 667€ billet  =  667€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca + Transavia                                                                                                                                                                               │
+│ ⏱️  Durée aller : 21h35  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-29): ORY→MAD (Iberia, €88, 8:00 PM on Thu, Apr 29→10:05 PM on Thu, Apr 29) + 4h15 escale + leg2 (2027-04-30): MAD→LIM (Avianca, €524, 2:20 AM on Fri, Apr 30→10:35 AM on Fri, Apr 30) │
+│    • Retour leg3 (2027-05-24): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 15h00 escale + leg4 (2027-05-25): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #6 · €667 retenu · ORY → LIM · 24 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-24 (Mon)  ·  24 nuits                                                                                                                                                            │
+│ 💶 667€ billet  =  667€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca + Transavia                                                                                                                                                                               │
+│ ⏱️  Durée aller : 24h15  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-28): ORY→MAD (Iberia, €88, 5:20 PM on Wed, Apr 28→7:25 PM on Wed, Apr 28) + 6h55 escale + leg2 (2027-04-29): MAD→LIM (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)  │
+│    • Retour leg3 (2027-05-24): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 15h00 escale + leg4 (2027-05-25): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #7 · €667 retenu · ORY → LIM · 22 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-22 (Sat)  ·  22 nuits                                                                                                                                                            │
+│ 💶 667€ billet  =  667€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca + Transavia                                                                                                                                                                               │
+│ ⏱️  Durée aller : 24h15  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-28): ORY→MAD (Iberia, €88, 5:20 PM on Wed, Apr 28→7:25 PM on Wed, Apr 28) + 6h55 escale + leg2 (2027-04-29): MAD→LIM (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)  │
+│    • Retour leg3 (2027-05-22): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 12h15 escale + leg4 (2027-05-23): MAD→ORY (Transavia, €55)                                                                            │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #8 · €672 retenu · CDG → LIM · 23 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-23 (Sun)  ·  23 nuits                                                                                                                                                            │
+│ 💶 672€ billet  =  672€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca                                                                                                                                                                                           │
+│ ⏱️  Durée aller : 22h45  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-28): CDG→MAD (Iberia, €84, 6:50 PM on Wed, Apr 28→9:00 PM on Wed, Apr 28) + 5h20 escale + leg2 (2027-04-29): MAD→LIM (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)  │
+│    • Retour leg3 (2027-05-23): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 21h25 escale + leg4 (2027-05-24): MAD→CDG (Iberia, €64)                                                                               │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #9 · €672 retenu · CDG → LIM · 22 nuits ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-22 (Sat)  ·  22 nuits                                                                                                                                                            │
+│ 💶 672€ billet  =  672€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca                                                                                                                                                                                           │
+│ ⏱️  Durée aller : 22h45  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-28): CDG→MAD (Iberia, €84, 6:50 PM on Wed, Apr 28→9:00 PM on Wed, Apr 28) + 5h20 escale + leg2 (2027-04-29): MAD→LIM (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)  │
+│    • Retour leg3 (2027-05-22): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 21h25 escale + leg4 (2027-05-23): MAD→CDG (Iberia, €64)                                                                               │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ #10 · €672 retenu · CDG → LIM · 24 nuits ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 📅 2027-04-28 (Wed) → 2027-05-24 (Mon)  ·  24 nuits                                                                                                                                                            │
+│ 💶 672€ billet  =  672€                                                                                                                                                                                        │
+│ ✈️  Iberia + Avianca                                                                                                                                                                                           │
+│ ⏱️  Durée aller : 22h45  ·  Escale : MAD (self-transfer)                                                                                                                                                       │
+│                                                                                                                                                                                                                │
+│ 📋 Détail :                                                                                                                                                                                                    │
+│    • Aller leg1 (2027-04-28): CDG→MAD (Iberia, €84, 6:50 PM on Wed, Apr 28→9:00 PM on Wed, Apr 28) + 5h20 escale + leg2 (2027-04-29): MAD→LIM (Avianca, €524, 2:20 AM on Thu, Apr 29→10:35 AM on Thu, Apr 29)  │
+│    • Retour leg3 (2027-05-24): LIM→MAD (Avianca, inclus dans l'A/R) + 🛏️ 21h25 escale + leg4 (2027-05-25): MAD→CDG (Iberia, €64)                                                                               │
+│                                                                                                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ ⚠️  À LIRE ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Ces offres sont des CONSTRUCTIONS, à réserver en 2 billets séparés.                                                                                                                                            │
+│ Marge d'escale : 4–28h pour absorber retards et bagages.                                                                                                                                                       │
+│ En cas de retard du 1er vol, le 2ème n'est PAS garanti.                                                                                                                                                        │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+✅ Terminé. CSVs disponibles dans data/

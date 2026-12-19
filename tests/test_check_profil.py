@@ -287,6 +287,79 @@ def test_le_gabarit_du_verdict_est_derive_du_HTML_du_panneau():
     assert "ancien gabarit" in v_pauvre.resume.lower()
 
 
+def _fixture(nom):
+    import pathlib
+
+    return (pathlib.Path(__file__).parent / "fixtures" / nom).read_text(
+        encoding="utf-8")
+
+
+def _mesurer_sur(html):
+    import asyncio
+
+    import check_profil
+    from scrapers.booking_panel import TfsLeg
+
+    legs = [TfsLeg(date="2027-04-28", from_iata="MAD", to_iata="LIM")]
+    return asyncio.run(check_profil._mesurer(_CtxDePanneau(html), legs))
+
+
+# ════════ le 2026-11-30 : un CAPTCHA lu comme « gabarit riche, 0 vendeur » ════
+#
+# Après trois semaines SANS run, `--panneau` a rendu « 0 vendeur(s) sur le
+# gabarit RICHE → bridage lié au VOLUME ». La page servie était un reCAPTCHA
+# « unusual traffic ». « Riche » se déduisait de l'ABSENCE du marqueur pauvre :
+# toute page sans panneau devenait riche, et le remède nommé était faux.
+
+
+def test_un_captcha_a_la_place_du_panneau_est_nomme_comme_tel():
+    """La capture réelle du 2026-11-30, lavée. Casse si le captcha n'est pas
+    détecté, OU si « riche » redevient l'absence du pauvre."""
+    v = _mesurer_sur(_fixture("booking_panel_captcha.html"))
+    resume = v.resume.lower()
+    assert "captcha" in resume
+    assert v.gabarit_pauvre is None, "aucun gabarit n'a été servi"
+    assert "riche" not in resume
+    assert "volume" not in resume, "aucun volume n'établit ce symptôme"
+    assert "travel/flights/booking?tfs=" in resume, (
+        "l'URL du panneau, pour la comparer dans le Firefox du propriétaire")
+    assert not v.pret
+
+
+def test_une_page_sans_panneau_n_est_pas_un_gabarit_riche():
+    """Ni panneau, ni captcha — l'enveloppe d'une page Flights dont le panneau
+    n'est pas venu. Deux pièges de CHAÎNE, tous deux réels :
+    - les noms de classe des gabarits figurent dans les feuilles de style de
+      toute page Google (mesuré le 2026-10-10) ;
+    - un script de la page réelle cite `/recaptcha/challenge` dans une liste
+      de routes (extrait VERBATIM du panneau riche du 2026-11-30).
+    Un détecteur à la chaîne y verrait un gabarit riche, ou un captcha."""
+    html = ("<html><head><style>.AnvSgb{display:block}.VUq8W{margin:0}"
+            ".UUyzUc{padding:0}</style>"
+            '<script>var r=["/producer","/producer/*",'
+            '"/recaptcha/challenge","/recaptcha/challenge/*"];</script>'
+            "</head><body></body></html>")
+    v = _mesurer_sur(html)
+    resume = v.resume.lower()
+    assert v.gabarit_pauvre is None
+    assert "aucun panneau" in resume
+    assert "riche" not in resume
+    assert "volume" not in resume
+    assert "captcha" not in resume, "ce n'en est pas un : ne pas l'affirmer"
+    assert "travel/flights/booking?tfs=" in resume
+    assert not v.pret
+
+
+def test_le_gabarit_riche_reel_est_reconnu_par_ses_propres_marqueurs():
+    """Le panneau riche RÉEL du 2026-11-30 (12 vendeurs, réduit à ses options
+    puis lavé), et non plus l'ancien fabriqué par `replace`. Casse si le
+    détecteur positif vise une classe que le vrai gabarit ne porte pas."""
+    v = _mesurer_sur(_fixture("booking_panel_riche.html"))
+    assert v.gabarit_pauvre is False
+    assert v.vendeurs == 12
+    assert v.pret
+
+
 def test_sans_legs_aucun_panneau_n_est_charge_ni_juge():
     """Le mode rapide : pas de panneau, donc ni compte ni gabarit."""
     import asyncio

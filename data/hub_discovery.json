@@ -1,12 +1,20 @@
 {
-  "checked_at": "2026-10-07T19:34:47.700095",
+  "checked_at": "2026-10-17T18:46:14.988814",
   "arrivals": [
-    "AQP",
-    "CUZ",
     "LIM"
   ],
+  "departures": [
+    "BVA",
+    "CDG",
+    "CRL",
+    "ORY"
+  ],
+  "max_leg1_price": 150,
+  "max_hubs": 6,
+  "probe_date": "2027-05-09",
   "hubs": [
     "BCN",
-    "MAD"
+    "MAD",
+    "AMS"
   ]
 }

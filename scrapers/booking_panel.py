@@ -1879,6 +1879,31 @@ def gabarit_pauvre_servi(html: str) -> bool:
     return _session_inoperante(html)
 
 
+def gabarit_riche_servi(html: str) -> bool:
+    """Le gabarit RICHE a-t-il été servi — constaté, et non déduit ?
+
+    « Riche » se déduisait de l'absence de `div.UUyzUc`, donc toute page SANS
+    panneau devenait riche. Le 2026-11-30, un captcha a été lu ainsi :
+    « 0 vendeur sur le gabarit riche → bridage par volume », après trois
+    semaines sans un seul run. On cherche donc ses PROPRES conteneurs,
+    `.AnvSgb` et `.VUq8W` (mesurés le 2026-10-10, revus le 2026-11-30 sur un
+    panneau réel à 12 vendeurs). L'élément, jamais la chaîne : les deux noms
+    figurent aussi dans les feuilles de style.
+    """
+    arbre = LexborHTMLParser(html)
+    return (arbre.css_first("div.AnvSgb") is not None
+            or arbre.css_first("div.VUq8W") is not None)
+
+
+def captcha_servi(html: str) -> bool:
+    """Google a-t-il servi son captcha « unusual traffic » à la place de la page ?
+
+    Reconnu au formulaire `#captcha-form`, capturé le 2026-11-30 sur une URL
+    `google.com/sgsync?url=…` : l'URL ne dit donc pas `/sorry/`, et ne suffit pas.
+    """
+    return LexborHTMLParser(html).css_first("form#captcha-form") is not None
+
+
 def _cause_courte(message: str) -> str:
     """La première ligne ACTIONNABLE de `str(exception)`.
 

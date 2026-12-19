@@ -126,9 +126,43 @@ def _pourquoi_le_panneau_est_pauvre(vendeurs: int,
         f"  → refaire CE contrôle avant de relancer un run complet.")
 
 
+def _pas_de_panneau_a_lire(captcha: bool, url_panneau: str | None) -> str:
+    """Ni captcha ni panneau ne sont des MESURES de vendeurs : les nommer.
+
+    Le 2026-11-30, un captcha est passé pour « 0 vendeur sur le gabarit riche »
+    et le message accusait un volume qui n'existait pas (trois semaines sans
+    run). Un zéro qui n'a rien lu ne doit pas recevoir de remède — seulement de
+    quoi aller voir : l'URL, à ouvrir dans le Firefox du propriétaire.
+    """
+    voir = (f"\n  → comparer : ouvrir dans TON Firefox {url_panneau}"
+            if url_panneau else "")
+    if captcha:
+        return (
+            "session vivante, navigateur non détecté, mais Google a servi un "
+            "CAPTCHA (« unusual traffic ») à la place du panneau : 0 vendeur "
+            "n'est PAS une mesure.\n"
+            "  → mesuré le 2026-11-30 : passager — la même sonde pilotée, "
+            "refaite après coup, rendait 12 vendeurs. UNE occurrence ne prouve "
+            "donc rien.\n"
+            "  → ne PAS recopier le profil : la session est vivante, et la "
+            "recopier coûte une déconnexion sans lever un captcha.\n"
+            "  → refaire CE contrôle avant tout run ; le captcha à chaque fois "
+            "= un RÉGIME, et c'est alors le pilotage qu'il faut examiner."
+            f"{voir}")
+    return (
+        "session vivante, navigateur non détecté, mais AUCUN panneau reconnu : "
+        "la page reçue ne porte ni l'ancien gabarit, ni le nouveau, ni la "
+        "page « unusual traffic » connue. 0 vendeur n'est donc PAS une "
+        "mesure.\n"
+        "  → ce qui trancherait : regarder la page elle-même."
+        f"{voir}")
+
+
 def juger(url_finale: str, *, webdriver: bool,
           vendeurs: int | None = None,
-          gabarit_pauvre: bool | None = None) -> Verdict:
+          gabarit_pauvre: bool | None = None,
+          captcha: bool = False,
+          url_panneau: str | None = None) -> Verdict:
     """Le verdict, séparé de toute navigation — donc testable.
 
     Seule `myaccount.google.com` atteste la session. Une redirection
@@ -147,6 +181,9 @@ def juger(url_finale: str, *, webdriver: bool,
         resume = ("session vivante, mais navigator.webdriver = True : "
                   "Google sert 4 vendeurs à un navigateur piloté.\n"
                   "  → le furtif n'est pas appliqué au contexte")
+    elif vendeurs == 0 and gabarit_pauvre is None:
+        # Le captcha en est un cas : il ne porte ni gabarit ni vendeur.
+        resume = _pas_de_panneau_a_lire(captcha, url_panneau)
     elif vendeurs is not None and vendeurs < SEUIL_PANNEAU_RICHE:
         resume = _pourquoi_le_panneau_est_pauvre(vendeurs, gabarit_pauvre)
     elif vendeurs is not None:
@@ -207,17 +244,20 @@ async def _mesurer(ctx, legs=None) -> Verdict:
 
     vendeurs = None
     gabarit_pauvre = None
+    captcha = False
+    url_panneau = None
     if legs is not None:
         # UNE page. Le contrôle doit pouvoir se refaire souvent sans peser :
         # c'est précisément le volume qui est en cause.
         from scrapers.booking_panel import (
-            PANEL_READY, booking_url, build_tfs, gabarit_pauvre_servi,
-            parse_booking_options,
+            PANEL_READY, booking_url, build_tfs, captcha_servi,
+            gabarit_pauvre_servi, gabarit_riche_servi, parse_booking_options,
         )
 
-        await page.goto(
-            booking_url(build_tfs(legs, trip="round-trip"), locale="en-US"),
-            wait_until="domcontentloaded", timeout=30000)
+        url_panneau = booking_url(build_tfs(legs, trip="round-trip"),
+                                  locale="en-US")
+        await page.goto(url_panneau, wait_until="domcontentloaded",
+                        timeout=30000)
         try:
             await page.locator(PANEL_READY).first.wait_for(timeout=15000)
         except Exception:
@@ -227,10 +267,17 @@ async def _mesurer(ctx, legs=None) -> Verdict:
         # tomber sur deux états de la page.
         html = await page.content()
         vendeurs = len(parse_booking_options(html))
-        gabarit_pauvre = gabarit_pauvre_servi(html)
+        # Les DEUX gabarits constatés, chacun par ses marqueurs : ni l'un ni
+        # l'autre (`None`) est un troisième cas, pas un gabarit riche.
+        if gabarit_pauvre_servi(html):
+            gabarit_pauvre = True
+        elif gabarit_riche_servi(html):
+            gabarit_pauvre = False
+        captcha = captcha_servi(html)
 
     return juger(url_session, webdriver=automatise, vendeurs=vendeurs,
-                 gabarit_pauvre=gabarit_pauvre)
+                 gabarit_pauvre=gabarit_pauvre, captcha=captcha,
+                 url_panneau=url_panneau)
 
 
 async def _sonder_sur_copie(vivant: str, legs=None) -> Verdict:
